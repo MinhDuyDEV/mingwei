@@ -5,6 +5,15 @@ Ngày: 2026-12-06 · Trạng thái: **bản nháp để review, chưa triển kh
 > Thiết kế để dựng nằm ở `system-design.md` (v2). File đó thay phần 5–9 của file này. Bảng model 7.2 ở đây đã
 > cũ. Chữ "mandate" ở đây nay gọi là **goal** (theo poteto-kit), và mô hình vai đã đổi thành Supervisor → Lead → Peer.
 
+> **Đính chính sau review độc lập** (chi tiết ở `experiments.md`; thân file giữ nguyên làm dữ liệu gốc):
+> - Mã Paseo trích ở đây đọc tại `1704ba4`, tức nhánh `main`, không phải tag `v0.19.2` (`47f784a`).
+>   `system-design.md` đã ghim lại theo tag.
+> - §13.1 A5 ("tin trong hàng đợi mất khi restart"): chính tropero ghi "Documentation disagrees", và tài liệu
+>   Paseo 0.19.2 nói hàng đợi được lưu. Coi là chưa kiểm (`system-design.md` §21, U13).
+> - §13.1 A6 và §13.5: U9 và U11 đã có câu trả lời từ tài liệu Paseo; còn thiếu một lần chạy xác nhận.
+> - §2 và §12.3: tỷ lệ rework 0,11 chưa đối chiếu được; `litter/README.md:144` ghi "Chưa chạy với một team thật".
+> - §13.1 A4 nhắc tick 45 phút; v2 dùng 30 phút, vì cron `*/45` không đều.
+
 ## 0. Giả định và phạm vi
 
 - `mingwei` là repo mới chứa **bộ quy trình (kit)** để làm việc với agent trên Paseo. Nó thay cho
@@ -554,9 +563,9 @@ pi 1.8.0 hoặc máy của bạn. **Chưa chạy thử** cái nào.
 | hoangnb24/paseo-supervision | 0ea5d7f | README |
 | hoangnb24/codex-room-setup | 8025d15 | README |
 | epistex-dev/poteto-kit | 7d0e290 | README, 01, 06 (correction ladder) |
-| getpaseo/paseo | 1704ba4 (0.19.2) | public-docs: orchestration, orchestration-workflows, parallel-development, worktrees, worktreeinclude, agent-profiles, skills, mcp, custom-providers, supported-providers/pi, hub/concepts, plugins/hooks; docs: agent-lifecycle; protocol agent-profile.ts; skills/* |
+| getpaseo/paseo | 1704ba4 (nhánh `main` ngày 2026-12-06; tag `v0.19.2` là `47f784a`) | public-docs: orchestration, orchestration-workflows, parallel-development, worktrees, worktreeinclude, agent-profiles, skills, mcp, custom-providers, supported-providers/pi, hub/concepts, plugins/hooks; docs: agent-lifecycle; protocol agent-profile.ts; skills/* |
 | pi 1.8.0 | — | docs: security (project trust), skills, configuration; cli (`--tools`, `--exclude-tools`, `--append-system-prompt`), extensions (`tool_call`, `setActiveTools`) |
-| Paseo 0.19.2, mã server | 1704ba4 | `providers/pi/runtime.ts`, `cli-runtime.ts`, `provider-launch-config.ts` (cách chạy pi, `command`, `env`) |
+| Paseo, mã server | 1704ba4 (`main`); đã đối chiếu lại ở tag `v0.19.2` | `providers/pi/runtime.ts`, `cli-runtime.ts`, `provider-launch-config.ts` (cách chạy pi, `command`, `env`) |
 | Bản orchion | upload 2026-12-06 | `ANALYSIS.md`, `DESIGN.md`, `EPISTEX.md` (§13) |
 | Journal | 12 file upload + `~/.litter/journal/*` | Lọc theo chủ đề; số đếm gần đúng |
 

@@ -5,7 +5,7 @@ Ngày: 2026-12-06 · Trạng thái: **bản nháp để review, chưa dựng gì
 v2 khác v1 ở ba điểm:
 1. Đây là **bộ mới**: tổng hợp từ mọi nguồn theo từng chức năng, không neo vào cách làm cũ.
 2. Dùng khái niệm **goal** của poteto-kit thay cho "card/mandate".
-3. Mô hình vai dựng lại theo chức năng; mọi điểm khớp Paseo đã kiểm bằng mã hoặc thí nghiệm.
+3. Mô hình vai dựng lại theo chức năng; các điểm khớp Paseo đã kiểm bằng mã hoặc thí nghiệm, trừ những mục còn ⚠️ (§21).
 
 Cập nhật cùng ngày, sau khi đối chiếu bản orchion (`analysis.md` §13):
 - luật vai gắn vào provider;
@@ -15,9 +15,20 @@ Cập nhật cùng ngày, sau khi đối chiếu bản orchion (`analysis.md` §
 - câu trả lời ghi vào file trước khi gửi tin;
 - thêm lệnh `mw push`.
 
+Cập nhật sau review độc lập (đối chiếu 10 repo nguồn và Paseo ở tag `v0.19.2`; chi tiết ở `experiments.md`):
+- trích dẫn mã Paseo ghim lại theo tag `v0.19.2`; các điểm chỉ có trên `main` được đánh dấu (§3, U12);
+- dòng trạng thái chuyển lên đầu tin cuối, vì Paseo chỉ chuyển 4.000 ký tự đầu (§8.11, D07);
+- `met` phải có đúng loại bằng chứng brief yêu cầu, mặc định là receipt (§10.2, D21);
+- thêm luật hạ cánh khi base dịch chuyển (§8.8, Q14);
+- "tin `queue` mất khi restart" hạ từ ✅ xuống ⚠️ (U13); U9 và U11 đã có câu trả lời từ tài liệu;
+- thêm §13 (từ vựng trạng thái); tách pha 2 thành 2a và 2b (§19.3).
+
 Vị trí của file này:
 - `analysis.md` giữ dữ liệu ban đầu. File này là bản thiết kế để dựng.
 - Ghi chú đọc sâu kèm `path:line` (116 mục) nằm ở `docs/research/`.
+- `experiments.md` ghi thí nghiệm và các lần đối chiếu nguồn: máy, phiên bản, lệnh, kết quả.
+- `analysis.md` và ghi chú research còn dùng từ của v1: card, mandate = goal; `pi-worker` = `mw-peer`,
+  `mw-reviewer`; Điều phối = Director; mô hình hai tầng "bạn ⇄ Lead → Peer" = Supervisor → Lead → Peer.
 
 Cách đọc:
 
@@ -44,7 +55,8 @@ Ký hiệu nguồn (commit ghim ở `analysis.md` phụ lục A):
 | [A] | alliance-work | **Không có license** | Chỉ lấy ý, viết lại |
 
 Mức ưu tiên: **Must / Should / Could** (cho v1). Trạng thái kiểm:
-- ✅ đã kiểm (mã Paseo 0.19.2, tài liệu pi 1.8.0, hoặc thí nghiệm ngày 2026-12-06);
+- ✅ đã kiểm (mã Paseo ở tag `v0.19.2`, commit `47f784a`; tài liệu pi 1.8.0; hoặc thí nghiệm ngày 2026-12-06, chưa
+  có log, xem `experiments.md`);
 - ⚠️ chưa kiểm (§21).
 
 ---
@@ -75,11 +87,12 @@ Mức ưu tiên: **Must / Should / Could** (cho v1). Trạng thái kiểm:
   - Reviewer không có công cụ ghi.
   - Extension `mw-guard` chặn `git push` và chặn Supervisor ghi code.
   - Skill chỉ ở cấp user, vì skill dự án **không được nạp trong worktree** ✅.
-- **Mỗi lượt của agent cấp dưới kết thúc bằng đúng một dòng trạng thái:** `HANDBACK` / `QUESTION` /
-  `WAITING`. Cấp trên chỉ hành động khi thấy `HANDBACK` hoặc `QUESTION`.
+- **Tin cuối mỗi lượt của agent cấp dưới mở đầu bằng đúng một dòng trạng thái:** `HANDBACK` / `QUESTION` /
+  `WAITING`. Tin này ngắn, vì Paseo chỉ chuyển 4.000 ký tự đầu về cấp trên ✅. Cấp trên chỉ hành động khi thấy
+  `HANDBACK` hoặc `QUESTION`.
 - **Ba việc cần làm trước khi dùng:**
   1. Sửa chế độ tự cập nhật của oh-my-zsh: hiện nó đang làm **mọi service Paseo khởi động hỏng** ✅ (§20).
-  2. Cài 5 provider `mw-*`, profile và `mw-guard`.
+  2. Cài 5 provider `mw-*` và profile (`mw-guard` là Should, thêm ở pha 3).
   3. Bật `resumeOnStartup`.
 
 ---
@@ -129,9 +142,10 @@ Mỗi dòng là một chức năng mà bộ quy trình nào cũng phải giải.
 | Nhu cầu | Cơ chế Paseo | Kiểm |
 |---|---|---|
 | Luật vai còn nguyên sau compaction và restart | Chính: provider `mw-<vai>` chạy `pi --append-system-prompt`, nằm trong system prompt nên không bị compaction. Dự phòng: `systemPrompt` của profile, nối ở mỗi lượt, giữ khi resume (`providers/pi/agent.ts:746-748`, `:2883`) | ⚠️ chính (U8); ✅ mã cho dự phòng |
-| Subagent nhận đúng luật vai | Luật đi theo provider: `command` dạng mảng thay lệnh `pi`, sau đó Paseo thêm `--mode rpc` (`providers/pi/runtime.ts:90-97`); `env` được truyền vào tiến trình (`:102-107`). Người gọi chỉ chọn `mw-peer/<model>`. Dự phòng: `list_profiles` trả về `systemPrompt` và agent tự chép vào `create_agent` (không có tham số `profile`) (`paseo-tools.ts:3545-3553`) | ✅ mã + thí nghiệm (con nhận được system prompt truyền vào) |
+| Subagent nhận đúng luật vai | Luật đi theo provider: `command` dạng mảng thay lệnh `pi`, sau đó Paseo thêm `--mode rpc` (`providers/pi/runtime.ts:90-97`); `env` được truyền vào tiến trình (`:102-107`). Người gọi chỉ chọn `mw-peer/<model>`. Dự phòng: `list_profiles` trả về `systemPrompt` và agent tự chép vào `create_agent` (không có tham số `profile`) (`paseo-tools.ts:3391-3399`) | ✅ mã + thí nghiệm (con nhận được system prompt truyền vào) |
 | Lồng 3 tầng | Agent tạo agent; thông báo về đúng cha trực tiếp | ✅ thí nghiệm: tôi → M → C; M nhận thông báo của C |
 | Phân biệt "xong lượt" với "xong hẳn" | Thông báo của cha ghi "still has agents it is waiting on… notified again when it settles" | ✅ thí nghiệm |
+| Cấp trên nhận được gì khi cấp dưới xong lượt | Thông báo mang tin cuối của con, cắt còn 4.000 ký tự **đầu** (`finish-subscriptions/internal/notification.ts:31`, `:82-84`). Nếu trong lượt đó con đã nhắn cha bằng `send_agent_prompt` rồi không gọi thêm công cụ nào, Paseo bỏ thông báo `finished` (`docs/agent-lifecycle.md:239`) | ✅ mã + tài liệu → §8.11 |
 | Lane chạy trong worktree từ nhánh local | `create_workspace { isolation: worktree, baseBranch: <nhánh local>, branchName }` | ✅ thí nghiệm (base `main` local) |
 | `AGENTS.md` của repo trong worktree | pi nạp context file mà không cần trust | ✅ thí nghiệm |
 | Skill dự án trong worktree | **Không** được nạp (worktree ở `~/.paseo/worktrees`, chưa trust) | ✅ thí nghiệm → mọi skill để ở cấp user |
@@ -143,12 +157,12 @@ Mỗi dòng là một chức năng mà bộ quy trình nào cũng phải giải.
 | Bớt công cụ cho Peer | Provider tuỳ biến + `paseoTools.disabledTools`; không kế thừa qua `extends` (`mcp.md:72`). `cancel/archive/kill_agent` **không** kiểm quan hệ cha-con | ✅ mã. ⚠️ chưa thử provider tuỳ biến |
 | Reviewer không có công cụ ghi | `--exclude-tools edit,write` trong `command` của provider (pi `cli.md:125`). `bash` vẫn ghi được | ✅ tài liệu. ⚠️ U10 |
 | Chặn lệnh theo vai | Extension pi: `tool_call` trả `{ block: true }` (`extensions.md:973-1004`). Extension cấp user được nạp cả trong phiên pi do Paseo mở | ✅ tài liệu + quan sát (phiên viết tài liệu này) |
-| `update_agent` (đổi model khi lỗi) | Chỉ cho chính mình hoặc con cháu (`paseo-tools.ts:2577`) | ✅ mã |
-| Gửi thư giữa các agent | `send_agent_prompt` không kiểm quan hệ cha-con. `steer` có thể mất; `queue` thì không, trừ khi daemon restart (dòng dưới) | ✅ mã. ⚠️ chưa thử gửi giữa hai Supervisor |
-| Archive | Cha bị archive thì con **cùng workspace** bị archive theo; con **khác workspace** bị tách khỏi cha (`agent-manager.ts:1073-1082`, `:3656-3697`). `archive_workspace` archive agent trong đó, xoá thư mục, giữ worktree có thay đổi chưa commit trừ khi `force` | ✅ mã + thí nghiệm |
-| Restart daemon | `agents.resumeOnStartup` + `agents.resumePrompt` (mặc định "Resume working."). Tin `queue` chưa xử lý thì bị mất ([T] `paseo-notes.md:138`) | ✅ mã; việc mất tin do [T] đo trên 0.19.1 |
-| Goal dài | `create_heartbeat { cron, expiresIn, maxRuns }` (gắn với agent gọi nó); `create_schedule` (agent mới, **không** có `systemPrompt`; có nhận provider `mw-*` không là U11) | ✅ khai báo công cụ |
-| Chọn model theo mức dùng | `list_profiles` có thể kèm mức dùng, cạn quota, thời điểm reset của provider | ✅ mã (khi host bật báo cáo mức dùng) |
+| `update_agent` (đổi model khi lỗi) | Bản `v0.19.2` không kiểm quan hệ cha-con. Trên `main` (PR #11862, chưa phát hành) chỉ cho chính mình hoặc con cháu | ✅ mã (`v0.19.2`); thay đổi sắp tới: U12 |
+| Gửi thư giữa các agent | `send_agent_prompt` không kiểm quan hệ cha-con. `steer` có thể mất nếu lượt dừng trước khi agent đọc (skill `paseo`, `SKILL.md:107`); `queue` chờ hết lượt. Sau restart: xem dòng "Restart daemon" | ✅ mã. ⚠️ chưa thử gửi giữa hai Supervisor |
+| Archive | Cha bị archive thì con **cùng workspace** bị archive theo; con **khác workspace** bị tách khỏi cha (`agent-manager.ts:1066-1075`, `:3601-3657`). `archive_workspace` archive agent trong đó, xoá thư mục, giữ worktree có thay đổi chưa commit trừ khi `force` | ✅ mã + thí nghiệm |
+| Restart daemon | `agents.resumeOnStartup` + `agents.resumePrompt` (mặc định "Resume working."). Hàng đợi: tài liệu 0.19.2 nói được lưu trong `paseo.db` và gửi lại sau resume prompt (`docs/agent-lifecycle.md:181-200`); [T] đo trên 0.18.2 và 0.19.1 thấy mất tin, và tự ghi "Documentation disagrees" (`paseo-notes.md:138`) | ✅ mã cho resume. ⚠️ hàng đợi sau restart (U13) |
+| Goal dài | `create_heartbeat { cron, expiresIn, maxRuns }` (gắn với agent gọi nó); `create_schedule` (agent mới, **không** có `systemPrompt`; có tham số `provider`, mặc định là provider của agent gọi: `paseo-tools.ts:2907`) | ✅ khai báo công cụ. ⚠️ chưa chạy với `mw-*` (U11) |
+| Chọn model theo mức dùng | `list_profiles` kèm mức dùng, cạn quota, thời điểm reset của provider: chỉ có trên `main`, bản `v0.19.2` chưa có | ⚠️ chưa phát hành |
 | Theo dõi PR | `subscribe_change_request` | ✅ khai báo công cụ |
 
 ---
@@ -233,7 +247,8 @@ Luật kiến trúc (Must):
 - Không dùng `daemon.appendSystemPrompt` (không có trong tài liệu) và `~/.pi/agent/AGENTS.md` (áp cho mọi
   phiên pi). Câu hỏi Q5.
 - `create_schedule` không có `systemPrompt`, nên prompt của schedule phải mở bằng "đọc
-  `~/.mingwei/kit/roles/<vai>.md`". Nếu schedule nhận được provider `mw-*` (U11) thì bỏ được câu này.
+  `~/.mingwei/kit/roles/<vai>.md`". Công cụ này có tham số `provider`; chạy thử với `mw-*` thành công (U11) thì bỏ
+  được câu này.
 
 ## 6. Vai, quyền, phanh
 
@@ -250,12 +265,12 @@ Lead tự làm hay chia cho Peer thì Supervisor cũng không cần biết ([T] 
 
 ### 6.2 Vai
 
-| Vai | Sống bao lâu | Sở hữu | Tự quyết được | Không bao giờ | Dòng cuối của lượt |
+| Vai | Sống bao lâu | Sở hữu | Tự quyết được | Không bao giờ | Dòng trạng thái (§8.11) |
 |---|---|---|---|---|---|
 | **Bạn** | — | Ý định; D1…Dn; Granted; phanh | Mọi thứ | — | — |
 | **Director** (tuỳ chọn) | Một goal nhiều repo | Chia goal theo repo; contract chung giữa repo | Thứ tự, repo nào làm gì | Viết code; kể lại lời bạn | Báo cáo cho bạn |
 | **Supervisor** | Suốt goal (giờ đến ngày) | Goal, roadmap, chọn người cho lane, nghiệm thu lane, nhánh goal, journal, tick | Mọi thứ trong goal và Granted, trừ phanh (§6.4) | Viết code (`mw-guard` chặn ghi file ngoài `~/.mingwei`); tạo Peer; sửa D#; push (trừ khi Granted); archive khi con còn chạy; ngồi đọc dữ liệu lớn | Báo cáo cho bạn (không dùng dòng trạng thái) |
-| **Lead** | Một lane | Kế hoạch lane; chia scope; nghiệm thu scope bằng đọc diff; nhánh lane | Cách làm lane; tự viết code; tạo Peer/Reviewer | Đổi mục tiêu lane; nói thẳng với bạn | `HANDBACK` / `QUESTION` / `WAITING` |
+| **Lead** | Một lane | Kế hoạch lane; chia scope; nghiệm thu scope bằng đọc diff; nhánh lane | Cách làm lane; tự viết code; tạo Peer/Reviewer | Đổi mục tiêu lane; nói thẳng với bạn; nhắn cấp trên bằng `send_agent_prompt` (§8.11) | `HANDBACK` / `QUESTION` / `WAITING` |
 | **Peer** | Một scope | Cách làm, code, test, receipt | Mọi tầng mà outcome cần (sửa ngoài vùng thì khai báo) | Tạo agent; push/merge; tự đặt contract công khai | `HANDBACK` / `QUESTION` / `WAITING` |
 | **Reviewer** | Một câu hỏi | Trả lời trên một sha | Phạm vi đọc | Sửa repo (không có `edit`/`write`; bên giao vẫn kiểm `git status`) | `HANDBACK` (verdict) |
 
@@ -289,7 +304,7 @@ Phép thử trước khi thêm vai hay tầng: "bỏ nó đi thì có quyết đ
 | P4 | Tiền, billing, quota trả phí | Gọi API tính tiền |
 | P5 | Push, merge vào nhánh chung trên remote, deploy, release, tag, publish | `git push` |
 | P6 | Gửi tin ra người ngoài nhóm | Email, comment PR/issue |
-| P7 | Đổi định nghĩa "xanh" | Sửa CI/gate/lint config; nới hoặc xoá test; sửa `.mingwei.json`, `AGENTS.md`, prompt của kit ([T] D74: agent từng sửa 3 script kiểm để qua commit) |
+| P7 | Đổi định nghĩa "xanh" | Sửa CI/gate/lint config; nới hoặc xoá test; sửa `.mingwei.json`, `paseo.json`, `AGENTS.md`, prompt của kit ([T] `design-background.md:63` thuật lại từ bộ khác: agent sửa 3 script kiểm để qua commit; D74 là cách [T] chặn) |
 | P8 | Cài đặt hoặc sửa cấu hình toàn máy | `brew install`, sửa `~/.zshrc`, `~/.paseo`, `~/.pi` |
 
 - P1–P5 là 6 phanh gốc của bạn (P1 gộp dữ liệu và migration). P6–P8 là đề xuất thêm (Q6).
@@ -299,7 +314,8 @@ Phép thử trước khi thêm vai hay tầng: "bỏ nó đi thì có quyết đ
 
 ### 6.4 Khi nào tự quyết
 
-Tự quyết khi **cả bốn** điều kiện đúng ([P] `supervisor.md:95-142`):
+Tự quyết khi **cả bốn** điều kiện đúng ([P] `supervisor.md:95-142`; điều kiện 1 của [P] là "phạm vi nhỏ: một
+file, một bước", mingwei thay bằng danh sách phanh nên rộng hơn nguồn):
 1. không chạm phanh, hoặc phanh đó nằm trong Granted;
 2. đảo ngược được bằng revert hoặc bỏ nhánh;
 3. dựa trên điều đã quan sát, không phải điều nghi ngờ;
@@ -342,7 +358,8 @@ Mỗi vai dùng một provider tuỳ biến `extends: "pi"`.
     "update_agent", "set_agent_mode", "respond_to_permission",
     "create_workspace", "archive_workspace", "rename_workspace", "update_workspace",
     "create_schedule", "update_schedule", "pause_schedule", "resume_schedule",
-    "delete_schedule", "run_schedule_once", "create_heartbeat", "delete_heartbeat" ] } }
+    "delete_schedule", "run_schedule_once", "create_heartbeat", "delete_heartbeat",
+    "create_terminal", "send_terminal_keys", "kill_terminal" ] } }
 ```
 
 - Danh sách tắt dùng ID chính xác theo `tool-metadata.ts:57-99`. `mw-peer` giống hệt mẫu trên, chỉ bỏ
@@ -352,7 +369,8 @@ Mỗi vai dùng một provider tuỳ biến `extends: "pi"`.
   đối. ✅ mã, ⚠️ chưa chạy (U8, U10).
 - `paseoTools` không kế thừa qua `extends` (`public-docs/mcp.md:72`), nên mỗi provider tự khai.
 - Peer vẫn giữ `list_workspace_scripts`, `start_workspace_script`, `stop_workspace_script` và các công
-  cụ chỉ-đọc, để tự dựng stack và lấy cổng.
+  cụ chỉ-đọc (kể cả `capture_terminal`), để tự dựng stack và lấy cổng. Ba công cụ terminal có ghi bị tắt, vì
+  gõ lệnh qua terminal vòng qua được `mw-guard`.
 - Đây không phải ranh giới bảo mật: `bash` vẫn ghi được ([X] `mcp.md`).
 - Nếu U8 hỏng: provider chỉ giữ `env` và công cụ; luật đi qua `systemPrompt` của profile, người gọi tự chép
   như bản trước ✅.
@@ -368,11 +386,13 @@ này).
 
 | Vai | Chặn | Lý do agent nhận được (nêu bước kế được phép, §12.1 quy tắc 8) |
 |---|---|---|
-| lead, peer, reviewer | `bash` chứa `git push`, `--force`, `reset --hard`, `clean -f` | "P5: nêu trong handback; push là việc của Supervisor" |
+| lead, peer, reviewer | `bash` chạy `git push` (kể cả `--force`), `git reset --hard`, `git clean -f` | "P5: nêu trong handback; push là việc của Supervisor" |
 | supervisor, director | `edit`/`write` ngoài `~/.mingwei/`; `bash` chứa `git push` (phải đi qua `mw push`) | "Giao việc này cho một Lead" / "Dùng `mw push --goal <id>`" |
 
+- Khớp theo lệnh `git` và lệnh con, không khớp chuỗi trần: `npm i --force` hay `docker rm --force` không bị chặn.
 - Đây là hàng rào ở mức công cụ, chặn lỗi do trôi vai, không chặn được một agent cố tình lách: `bash` vẫn ghi
-  được file. Các check cơ học (`git status`, `mw delta --protected`) vẫn giữ.
+  được file, và Supervisor, Lead còn công cụ terminal. Các check cơ học (`git status`, `mw delta --protected`)
+  vẫn giữ.
 - [P] làm cùng việc này với lõi chính sách khoảng 7.000 dòng. `mw-guard` chỉ làm hai việc trên.
 
 ## 7. Dữ liệu và nơi lưu
@@ -416,6 +436,9 @@ này).
 
 Có thể `git init ~/.mingwei` để có lịch sử (Could).
 
+Mỗi file một người ghi, nên không cần khoá: chỉ Supervisor ghi `grants.md`, `notes.md`, `decisions.md`, `journal/`
+và `goals/`. Lead và Peer chỉ ghi vào thư mục `lanes/` của lane hoặc scope mình giao hay nhận, và vào `receipts/`.
+
 Ba quy tắc giữ các file nhỏ. Lý do: journal litter thật đã lên 370–624 KB, với grants nằm ngay đầu file
 (`analysis.md` §13 A4).
 - **Đầu phiên, Supervisor chỉ đọc** `grants.md`, `notes.md` và goal đang mở. Journal thì tìm bằng `rg`, không
@@ -457,7 +480,8 @@ Ba quy tắc giữ các file nhỏ. Lý do: journal litter thật đã lên 370�
 - Contract giữa hai lane được chép **y hệt từng chữ** vào cả hai brief. Bên trong lane thì để bên nhận tự
   quyết ([P] `paseo-team-lead:83-119`).
 - Chỉ chạy song song khi vùng sửa tách biệt **và** máy còn stack (`max_stacks` trong `.mingwei.json`;
-  [K]: RAM cạn trước CPU; tối đa 3–4 theo [T]).
+  [K]: RAM cạn trước CPU; tối đa 3–4 theo [T]). `max_stacks` đếm số worktree đang có service chạy, không đếm số
+  worktree; worktree goal chỉ chiếm một stack trong lúc chạy tầng 2.
 - Điều chưa biết có thể đổi cách làm → lane đầu tiên là **thăm dò**: nhánh bỏ đi, receipt `analysis`,
   không merge.
 
@@ -486,7 +510,8 @@ Ba quy tắc giữ các file nhỏ. Lý do: journal litter thật đã lên 370�
 - **Bằng chứng:** commit, rồi chạy check **sau lần ghi cuối** bằng `mw verify`.
 - **Lead:** chia scope (nếu có), nghiệm thu scope (§8.5), merge vào nhánh lane, chạy check của lane trên
   nhánh lane, `wt-check` rồi archive các worktree scope (con trước).
-- **Kết thúc lượt:** viết handback, `mw check-handback`, dòng cuối `HANDBACK <đường dẫn> <status>`.
+- **Kết thúc lượt:** viết handback, `mw check-handback`, rồi một tin ngắn mở đầu bằng
+  `HANDBACK <đường dẫn> <status>` (§8.11).
 
 ### 8.5 Nghiệm thu
 
@@ -513,9 +538,10 @@ Ba quy tắc giữ các file nhỏ. Lý do: journal litter thật đã lên 370�
   ảnh hưởng chờ, phần khác chạy tiếp.
 - **QUESTION.** Bên giao **ghi câu trả lời trước** vào mục `## Answers` của brief hiện hành, rồi mới gửi
   `send_agent_prompt` với `activeTurnBehavior: "queue"`; tin nhắn chỉ trỏ tới mục đó.
-  - `steer` có thể mất tin.
-  - Tin `queue` chưa xử lý cũng mất khi daemon restart ([T] `paseo-notes.md:138`).
-  - Ghi vào file trước thì `resumePrompt` (§12.9) vẫn tìm lại được câu trả lời.
+  - `steer` có thể mất tin nếu lượt dừng trước khi agent đọc.
+  - Tin `queue` sau khi daemon restart: [T] đo thấy mất trên 0.18.2 và 0.19.1 (`paseo-notes.md:138`), còn tài
+    liệu 0.19.2 nói hàng đợi được lưu và gửi lại. Chưa thử lại (U13).
+  - Ghi vào file trước thì đúng trong cả hai trường hợp: `resumePrompt` (§12.9) vẫn tìm lại được câu trả lời.
 - **Rework** ([E][A]):
   - Một tin cho mỗi vòng, chỉ sau một handback hợp lệ. Tin chỉ trỏ tới brief của vòng mới
     (`brief-r<n>.md`, có mục Previous rounds). Tối đa 2 vòng.
@@ -545,7 +571,14 @@ Ba quy tắc giữ các file nhỏ. Lý do: journal litter thật đã lên 370�
 - Receipt `scope: full` còn hợp lệ trên cùng candidate thì không chạy lại ([S]).
 - Khoá (`mw lock`) chỉ dùng cho tài nguyên thật sự không tách được.
 - **Hạ cánh:** khi mọi D# đều `met`, Supervisor merge `mw/G07` vào base ở local (chỉ khi checkout chính
-  của bạn sạch). Push thuộc P5.
+  của bạn sạch). Push thuộc P5. Luật khi base đã dịch chuyển (đề xuất, Q14):
+  - Trước khi hạ cánh, so đỉnh base với điểm rẽ của `mw/G07`. Base đã đi trước (bạn commit thêm, hoặc một goal
+    khác hạ cánh trước): merge base vào nhánh goal trong worktree goal, chạy lại `gate.full` một lần, rồi mới
+    hạ cánh.
+  - Merge đó có conflict: mở một lane cho Lead giải. Supervisor không tự sửa.
+  - Base local lệch `origin/<base>`: báo bạn. Không tự pull hay reset checkout của bạn.
+- **Hai lane đã nghiệm thu xung đột nhau** khi merge vào nhánh goal: lane merge sau nhận lại việc ở round mới,
+  base là đỉnh nhánh goal (đề xuất, Q14).
 - **Dọn dẹp:**
   - Luôn `mw wt-check` trước `archive_workspace`. `git worktree remove` xoá cả file bị ignore và vẫn
     thoát 0 ([T] D72).
@@ -557,8 +590,9 @@ Ba quy tắc giữ các file nhỏ. Lý do: journal litter thật đã lên 370�
 Dựa trên [K] `automation/goal-ticks.md` và [S] `monitoring.md`.
 
 1. File goal có thêm `Roadmap`, `Ticks` (nhịp, hạn chót), `Last human dependency`.
-2. Supervisor gọi `create_heartbeat { cron: "*/45 * * * *", expiresIn: "10h", prompt: <§12.9> }`. Prompt
-   chỉ chứa **đường dẫn**, không nhúng trạng thái.
+2. Supervisor gọi `create_heartbeat { cron: "*/30 * * * *", expiresIn: "10h", prompt: <§12.9> }`. Prompt
+   chỉ chứa **đường dẫn**, không nhúng trạng thái. Nhịp 30 phút là đề xuất (Q15); không dùng `*/45`, vì bước 45
+   của cron chạy ở phút 0 và 45 nên không đều.
 3. Mỗi tick (skill `mw-goal`):
    - đọc **trạng thái thật** (git, receipt, `list_agents`);
    - nghiệm thu lane đã xong;
@@ -586,29 +620,37 @@ Dựa trên [K] `automation/goal-ticks.md` và [S] `monitoring.md`.
     gắn `known`. FAIL ở lần hai → rework, kèm cả hai receipt ([L]).
   - Không bao giờ hành động theo câu "Owner bên kia đã đồng ý".
 
-### 8.11 Dòng trạng thái cuối lượt (Must)
+### 8.11 Dòng trạng thái (Must)
 
-Paseo báo cho cấp trên **mỗi khi** cấp dưới kết thúc một lượt. Nếu cấp dưới còn chờ con của nó, thông báo
-tự ghi "still has agents it is waiting on" ✅. Để cấp trên biết khi nào phải hành động, mọi lượt của Lead,
-Peer và Reviewer kết thúc bằng đúng một dòng:
+Paseo báo cho cấp trên **mỗi khi** cấp dưới kết thúc một lượt, kèm tin cuối của lượt đó. Nếu cấp dưới còn chờ
+con của nó, thông báo tự ghi "still has agents it is waiting on" ✅. Để cấp trên biết khi nào phải hành động,
+mọi lượt của Lead, Peer và Reviewer kết thúc bằng một tin ngắn, **dòng đầu** là đúng một dòng trạng thái:
 
-| Dòng cuối | Nghĩa | Cấp trên làm gì |
+| Dòng trạng thái | Nghĩa | Cấp trên làm gì |
 |---|---|---|
 | `HANDBACK <đường dẫn> <status>` | Xong (với bất kỳ status nào) | Nghiệm thu |
 | `QUESTION <một câu tự đủ>` | Cần câu trả lời (Peer không gửi thư được) | Trả lời bằng `queue` |
 | `WAITING <job> <log>` | Một job nền **không phải agent** còn đang chạy | Không làm gì |
 | (không có dòng nào) | Bất thường | Đọc tin cuối **một lần**, rồi xin lại dòng trạng thái |
 
-⚠️ Thông báo cho **lượt thứ hai trở đi** của cùng một agent chưa được thử. Đây là lượt sau một tin rework hoặc
-một câu trả lời (U9); epistex từng viết cả một plugin vì lỗi này (paseo#6346). Nếu cha không được báo, mỗi
-vòng sẽ giao cho một agent mới với brief của vòng đó, vì thông báo lần đầu đã kiểm ✅.
+Hai ràng buộc từ cách Paseo chuyển thông báo ✅:
+- Thông báo chỉ mang 4.000 ký tự **đầu** của tin cuối (`notification.ts:82-84`; [E] `OVERVIEW.md:3` cũng ghi nhận).
+  Vì vậy dòng trạng thái đứng đầu tin, và tin cuối ngắn; chi tiết nằm trong file handback.
+- Nếu trong lượt đó cấp dưới đã nhắn cấp trên bằng `send_agent_prompt` rồi không gọi thêm công cụ nào, Paseo bỏ
+  thông báo `finished` (`docs/agent-lifecycle.md:239`). Vì vậy Lead không nhắn cấp trên bằng công cụ này; mọi
+  điều cần nói đi qua dòng trạng thái. Peer và Reviewer không có công cụ đó.
+
+⚠️ Thông báo cho **lượt thứ hai trở đi** của cùng một agent (sau một tin rework hoặc một câu trả lời): tài liệu
+và khai báo công cụ nói có, vì `notifyOnFinish` mặc định bật cho cả `send_agent_prompt`
+(`docs/agent-lifecycle.md:153`). Chưa chạy thử (U9); epistex từng viết cả một plugin vì lỗi này ở bản cũ
+(paseo#6346). Nếu chạy thử thấy cha không được báo, mỗi vòng sẽ giao cho một agent mới với brief của vòng đó.
 
 ## 9. Phục hồi và sự cố
 
 | Tình huống | Xử lý | Nguồn |
 |---|---|---|
 | Compaction | Luật vai còn (L1). Đọc lại goal/brief (đường dẫn trong tin đầu hoặc metadata `mw_brief`), `git status`, `list_agents` theo nhãn, receipt/handback đã có, **trước** mọi side-effect | [A][S][T] |
-| Daemon restart | `resumeOnStartup` + `resumePrompt` (§12.9). Tin `queue` chưa xử lý bị mất, nên câu trả lời và rework luôn nằm trong file (§8.6) | [X][T] |
+| Daemon restart | `resumeOnStartup` + `resumePrompt` (§12.9). Tin `queue` chưa xử lý có thể mất (U13), nên câu trả lời và rework luôn nằm trong file (§8.6) | [X][T] |
 | Thông báo đến hai lần | Kiểm theo (id, round, sha) trong journal và receipt | [E]; at-least-once |
 | Lane im lặng | Đọc activity **một lần**. Không tự khởi động lại. **Không tạo writer thứ hai khi chưa chắc writer cũ đã dừng** (đã archive, không commit/file/tiến trình mới) | [T][P][E] |
 | Không có dòng trạng thái hoặc handback | Đọc tin cuối một lần, rồi xin gửi lại **chỉ handback** cùng id/round. Không tự dựng lại từ timeline | [E] |
@@ -616,7 +658,7 @@ vòng sẽ giao cho một agent mới với brief của vòng đó, vì thông b
 | Service "running" mà cổng không trả lời | Đọc terminal bằng `capture_terminal`, sửa nguyên nhân, restart script | thí nghiệm ✅ |
 | Phiên Supervisor quá dài (≥2 lần compaction) | Chỉ làm mới khi **không còn con đang chạy**. Phiên mới dựng lại từ file; hỏi phiên cũ **một lần** những gì file không có | [T] D54 |
 | Bạn nói STOP | Dừng; giữ bằng chứng; `cancel_agent` con cháu (tìm theo nhãn); báo phần chưa rõ; không tạo agent dọn dẹp | [S] |
-| Xung đột khi tích hợp | Lỗi do lane nào thì trả về lane đó; lỗi không do lane nào thì hỏi | [G] |
+| Xung đột khi tích hợp | Lane merge sau nhận lại việc ở round mới (§8.8); lỗi không quy được cho lane nào thì hỏi | [G] |
 | Bàn giao từ ngoài (plan, journal cũ, `/paseo-handoff`) | Coi là lời khai: kiểm từng khẳng định, ghi `match / mismatch / not checked` | [E] |
 
 ## 10. Bằng chứng: CLI `mw`
@@ -627,14 +669,14 @@ BLOCKED.
 
 | Lệnh | Làm gì | Mức |
 |---|---|---|
-| `mw verify [--name] [--kind test\|runtime\|analysis] [--scope full\|partial] [--input] [--artifact] [--unverified] [--timeout] -- <lệnh>` | Chạy không qua shell, process group riêng. Băm HEAD + diff + file untracked trước và sau; khác nhau → `STALE`. Lệnh có pipe thì dùng `pipefail` | Must |
+| `mw verify [--name] [--kind test\|runtime\|analysis] [--scope full\|partial] [--input] [--artifact] [--unverified] [--timeout] -- <lệnh>` | Chạy argv trực tiếp, không qua shell, process group riêng. Băm HEAD + diff + file untracked trước và sau; khác nhau → `STALE`. Cần pipe thì gọi tường minh `-- bash -o pipefail -c '<lệnh>'`, vì pipe trả mã thoát của lệnh cuối ([T]) | Must |
 | `mw recheck <receipt> --head <sha>` | Từ chối nếu không PASS, sai commit hoặc tree bẩn | Must |
 | `mw delta BASE..HEAD [--protected]` | Đếm file/dòng; marker `TEMPORARY:`; đường bảo vệ bị chạm. `.mingwei.json` đọc **từ commit base** ([T] D74). Cảnh báo test bị làm yếu: thêm `.skip` / `.only` / `xit` / `@Disabled`, xoá file test, số assertion giảm (P7; cảm biến 0 token của [A]) | Must |
 | `mw check-handback <file>` | §10.2 | Must |
 | `mw wt-check <worktree> --target <nhánh>` | Chỉ đọc. Qua khi: không có file sửa/untracked; file ignore chỉ thuộc danh sách dựng lại được; mọi commit đã có trên nhánh đích | Must |
 | `mw check-brief <file>` | Trường bắt buộc; lint (giải sẵn cơ chế; pseudocode vi quản lý; pha trung gian giả; thiếu tiêu chí; thiên lệch) ở mức cảnh báo | Should |
 | `mw fail-on-base --base <sha> -- <lệnh>` | Test hồi quy phải **fail vì assertion** trên base (không phải lỗi compile, thiếu file, timeout) và pass trên candidate | Should |
-| `mw doctor` | Chỉ đọc: phiên bản Paseo (qua `$PASEO_CLI`), profile và provider, `resumeOnStartup`, skill, chế độ cập nhật của oh-my-zsh, `paseo.json` | Should |
+| `mw doctor` | Chỉ đọc: phiên bản Paseo (qua `$PASEO_CLI`), công cụ Paseo có đang bật (`daemon.tools.enabled`; thiếu khoá này thì đọc `daemon.mcp.injectIntoAgents`), profile và provider, `resumeOnStartup`, skill, chế độ cập nhật của oh-my-zsh, `paseo.json` | Should |
 | `mw new goal\|brief\|handback` | Sinh file từ template, điền sẵn id, round, base | Should |
 | `mw push --goal <id>` | Goal không có Granted P5 thì exit 3. Có thì: fetch → so với origin (không bị vượt) → quét secret trong diff → `recheck --head` các receipt của goal → push → `ls-remote` khớp sha. Đây là chuỗi bạn đã lặp tay nhiều lần trong journal litter. `mw-guard` chỉ cho push đi qua lệnh này | Should |
 | `mw lock <tên> -- <lệnh>` | Khoá file cho tài nguyên dùng chung | Could |
@@ -659,7 +701,8 @@ BLOCKED.
 1. Front matter có đủ `id`, `round`, `status`, `base`, `head`, `branch`; `id` và `round` khớp brief mới
    nhất.
 2. Đủ mọi A# của brief, không có A# lạ, không trùng.
-3. `met` phải kèm receipt (qua `recheck --head`) hoặc `path:line`.
+3. `met` phải kèm đúng loại bằng chứng mà dòng A# trong brief yêu cầu: `receipt` (mặc định; phải qua
+   `recheck --head`) hoặc `read` (`path:line`; chỉ khi brief ghi `proof: read`).
 4. `completed` chỉ khi mọi A# đều `met`. `partial`, `not_done`, `reopen`, `dependency`, `blocked` đều là
    kết thúc hợp lệ.
 5. Base là tổ tiên của head; tree sạch ở head.
@@ -701,10 +744,10 @@ Prompt viết bằng tiếng Anh (đồng bộ với SYSTEM.md và nguồn). Bá
 
 | File | Trần | Bản nháp |
 |---|---|---|
-| `contract/COMMON.md` | 600 | 448 |
-| `roles/supervisor.md` | 900 | 676 |
-| `roles/lead.md` | 700 | 435 |
-| `roles/peer.md` | 500 | 279 |
+| `contract/COMMON.md` | 600 | 469 |
+| `roles/supervisor.md` | 900 | 719 |
+| `roles/lead.md` | 700 | 452 |
+| `roles/peer.md` | 500 | 288 |
 | `roles/reviewer.md` | 300 | 197 |
 | `roles/director.md` | 600 | dàn ý |
 | Snippet `AGENTS.md` cho repo đích | 300 | — |
@@ -750,8 +793,9 @@ You work in a team on Paseo: the Owner (a human) ⇄ Supervisor → Leads → Pe
     source of truth: before any side effect, re-read it, run `git status`, check your children and existing receipts.
 
 ## Turn endings
-16. Unless you are talking to the Owner, end every turn with exactly one final line:
-    `HANDBACK <path> <status>`, `QUESTION <one self-contained question>`, or `WAITING <job> <log>`.
+16. Unless you are talking to the Owner, end every turn with a short final message whose first line is exactly one
+    of: `HANDBACK <path> <status>`, `QUESTION <one self-contained question>`, `WAITING <job> <log>`.
+    Your assigner receives only the first 4,000 characters of that message; detail goes in files.
 ```
 
 ### 12.4 `roles/supervisor.md` (bản nháp v0)
@@ -787,10 +831,11 @@ create Peers: every lane goes to a Lead, even a one-line lane. That keeps your t
 ## Briefs
 Give the outcome and why, not the method. Never name a file or function to create. A bug is the symptom as a user
 meets it. Keep MUST HOLD (with its source) apart from ALREADY DECIDED (your choice; the lane may reopen it with
-evidence). Each lane criterion A# names the goal criterion D# it serves. Run `mw check-brief`.
+evidence). Each lane criterion A# names the goal criterion D# it serves and its proof: a receipt, or `read` when
+only reading can show it. Run `mw check-brief`.
 
 ## Accepting a lane
-Act on a final line only: `HANDBACK` → accept; `QUESTION` → write the answer under `## Answers` in the brief,
+Act on the status line only: `HANDBACK` → accept; `QUESTION` → write the answer under `## Answers` in the brief,
 then point to it with `send_agent_prompt` (behavior `queue`);
 `WAITING` → nothing. On a handback: `mw check-handback`; `mw recheck --head` per receipt; `mw delta --protected`.
 The Lead has read the diff; read only the parts that touch protected paths. Protected paths or doubtful proof: ask
@@ -800,9 +845,9 @@ the brief if the same finding returns, or move the lane to another model family 
 
 ## Integrating
 Merge accepted lanes into the goal branch; after each batch run the full gate once there. When every D# is met,
-land the goal branch on the base branch locally if the Owner's checkout is clean; pushing is a brake: only with
-Granted P5, and only through `mw push`. Before any
-`archive_workspace`, `mw wt-check` must pass. Archive children before parents; never archive an agent whose
+land the goal branch on the base branch locally if the Owner's checkout is clean. If the base moved, first merge
+it into the goal branch and rerun the full gate; a conflict there is a lane for a Lead. Pushing is a brake:
+only with Granted P5, and only through `mw push`. Before any `archive_workspace`, `mw wt-check` must pass. Archive children before parents; never archive an agent whose
 children still run.
 
 ## Health
@@ -812,7 +857,8 @@ once; never start a second writer while the first may still be writing. The same
 `update_agent` to the fallback named in the profile notes.
 
 ## Reporting
-Log to `journal/` as things happen, one line per decision in `decisions.md`. To the Owner: status, checks with numbers, what needs the Owner (or nothing), and which
+Log to `journal/` as things happen (each acceptance with its `caught_by`), one line per decision in
+`decisions.md`. To the Owner: status, checks with numbers, what needs the Owner (or nothing), and which
 decisions you made alone; at most 10 lines, in the Owner's language. Detail goes in `reports/`; send the path.
 ```
 
@@ -853,7 +899,8 @@ the decision; it gets branch, sha and the question. Afterwards `git -C <worktree
 ## Closing the lane
 Merge accepted scopes into the lane branch, then run the lane checks with `mw verify` after the last merge.
 `mw wt-check` and archive each scope workspace. Write the lane handback from the template, run
-`mw check-handback`, and end with `HANDBACK <path> <status>`.
+`mw check-handback`, and end with `HANDBACK <path> <status>`. Never message your assigner with
+`send_agent_prompt`: Paseo then drops the finish notice that carries your status line.
 ```
 
 ### 12.6 `roles/peer.md` (bản nháp v0)
@@ -884,8 +931,8 @@ Commit, then run checks after your last write with `mw verify`. A bug fix needs 
 the right reason (`mw fail-on-base`). Never claim a proof class above what you ran.
 
 ## Handback
-Write the handback at the brief's path from the template. `completed` only when every A# is `met` with a receipt or
-path:line. Commit everything, run `mw check-handback` until it passes, end with `HANDBACK <path> <status>`.
+Write the handback at the brief's path from the template. `completed` only when every A# is `met` with the
+proof its brief line asks for (a receipt unless it says `read`). Commit everything, run `mw check-handback` until it passes, end with `HANDBACK <path> <status>`.
 ```
 
 ### 12.7 `roles/reviewer.md` (bản nháp v0)
@@ -945,6 +992,21 @@ Run the full gate of <repo> on branch <goal branch> with `mw verify --scope full
 ~/.mingwei/repos/<repo>/reports/nightly-<date>.md. Change no code.
 ```
 
+## 13. Từ vựng trạng thái
+
+Cùng một chữ xuất hiện ở nhiều tầng (ví dụ `BLOCKED`). Bảng này là chỗ duy nhất định nghĩa chúng.
+
+| Tầng | Giá trị | Ai đặt | Ghi chú |
+|---|---|---|---|
+| Receipt (`mw verify`) | `PASS` · `FAIL` · `BLOCKED` · `STALE` | `mw` | `BLOCKED`: check không chạy được. `STALE`: code đổi trong lúc chạy |
+| Mã thoát của `mw` | `0` · `1` · `2` · `3` | `mw` | PASS · FAIL · dùng sai · BLOCKED |
+| Tiêu chí A# trong handback | `met` · `not_met` · `not_checked` | Bên nhận | `met` cần đúng loại bằng chứng (§10.2) |
+| `status` của handback | `completed` · `partial` · `not_done` · `reopen` · `dependency` · `blocked` | Bên nhận | `blocked`: thiếu quyền, khả năng hoặc contract. Mọi giá trị đều là kết thúc hợp lệ |
+| `mw check-handback` | `READY_FOR_REVIEW` · `FAIL: <lý do>` | `mw` | Chỉ nói handback hợp lệ; chưa phải nghiệm thu |
+| Quyết định nghiệm thu | `ACCEPT` · `REWORK` · `BLOCKED` | Bên giao | `BLOCKED`: đã hết các vòng ở §8.6 |
+| Verdict của Reviewer | `ok` · `not yet: <lý do>` | Reviewer | — |
+| Dòng trạng thái | `HANDBACK` · `QUESTION` · `WAITING` | Bên nhận | §8.11 |
+
 ## 14. Template (tên trường tiếng Anh để parser ổn định; nội dung viết ngôn ngữ nào cũng được)
 
 ### 14.1 `goal.md`
@@ -967,7 +1029,7 @@ P1–P8 outside Granted (default) · <extra>
 ## Roadmap (long goals)
 1. <lane outcome> — why first
 ## Ticks (long goals)
-cadence: */45 · expires: 10h · heartbeat id: …
+cadence: */30 · expires: 10h · heartbeat id: …
 ## Lanes
 | lane | owner | profile | branch | round | serves | status |
 ## Last human dependency
@@ -986,7 +1048,8 @@ handback: ~/.mingwei/repos/<repo>/lanes/G07-a/handback-r1.md
 ## From the Owner (verbatim; addressed to the Supervisor, not to you)
 ## Outcome and why
 ## Done when
-- A1 … (serves D1)
+- A1 … (serves D1; proof: receipt)
+- A2 … (serves D2; proof: read)
 ## MUST HOLD (with source)
 ## ALREADY DECIDED (with reason; reopen with evidence)
 ## Known facts (path:line or command)
@@ -996,6 +1059,9 @@ handback: ~/.mingwei/repos/<repo>/lanes/G07-a/handback-r1.md
 ## Previous rounds (findings, rejected candidate sha)
 ## Answers (written by the assigner before notifying you; newest last)
 ```
+
+`proof` mặc định là `receipt`. Chỉ ghi `read` khi đọc là cách duy nhất chứng minh được (ví dụ tiêu chí về tài liệu);
+`check-handback` đối chiếu loại này (§10.2).
 
 Dòng "addressed to the Supervisor, not to you" đến từ một lỗi thật đã ghi nhận: agent trung gian làm theo
 lệnh vốn dành cho cấp trên ([T] `engineering-lessons.md:118-119`).
@@ -1013,7 +1079,8 @@ branch: mw/G07-a
 ---
 ## Criteria
 - A1: met — receipt: <path>
-- A2: not_checked — <reason>
+- A2: met — read: <path:line>
+- A3: not_checked — <reason>
 ## Changed
 <paths>; outside expected area: <paths or none>
 ## Verified
@@ -1082,7 +1149,7 @@ Gồm các khối:
     "P1": ["db/migrations/**", "prisma/schema.prisma"],
     "P2": ["src/auth/**"],
     "P3": ["openapi/**"],
-    "P7": [".github/workflows/**", "AGENTS.md", ".mingwei.json", "eslint.config.*"]
+    "P7": [".github/workflows/**", "AGENTS.md", ".mingwei.json", "paseo.json", "eslint.config.*"]
   },
   "rebuildable_ignored": ["node_modules/", "dist/", ".turbo/"],
   "locks": []
@@ -1106,7 +1173,9 @@ Gồm các khối:
 }
 ```
 
-- Paseo đọc file này từ commit của nhánh base, nên phải commit trước khi tạo worktree.
+- Paseo đọc file này từ commit của nhánh base được chọn (`worktrees/index.md:110`), nên phải commit trước khi
+  tạo worktree. Trong cây nhánh của mingwei, base của scope là nhánh lane: lane sửa `setup` hay script gate là có
+  hiệu lực ngay cho worktree scope. Vì vậy `paseo.json` nằm trong danh sách P7 (§15.2).
 - Teardown chạy với cwd là worktree, nên tên thư mục worktree làm khoá cho stack của lane.
 - Service chạy trong một terminal zsh tương tác, vì vậy phụ thuộc vào cấu hình shell của máy (§20).
 
@@ -1123,7 +1192,7 @@ nên bắt được cả push từ ngoài mingwei.
 | 0 | Contract, goal/brief/handback, receipt; bên giao đọc đủ mọi handback | Liệt kê được các lỗi lặp |
 | 1 | `mw doctor`; gate trong `paseo.json`; luật chứng minh đầy đủ | Bạn thôi phải dán lỗi hay ảnh cho agent |
 | 2 | Skill + eval | Sửa skill mà điểm eval không tụt |
-| 3 | `check-handback` bắt buộc; pre-push hook; fixture đỏ trước | Comment review lặp lại gần như không còn |
+| 3 | Pre-push hook; fixture đỏ trước cho luật riêng của repo (`check-handback` đã bắt buộc từ bậc 0) | Comment review lặp lại gần như không còn |
 | 4 | Goal dài qua đêm; schedule | Kết quả tự động thường đúng |
 | 5 | Tự merge vào nhánh goal theo lớp rủi ro A–D ([K] automerge-policy) | Review sau merge hiếm khi thấy gì mới |
 
@@ -1153,14 +1222,14 @@ Nếu một chỉ số xấu đi sau khi nới quyền thì **lùi một bậc**
 |---|---|
 | Ngân sách từ | COMMON + vai ≤ trần (ratchet) |
 | Công cụ ma | Prompt Peer/Reviewer không nhắc công cụ bị bớt |
-| Dòng trạng thái | Mọi prompt của Lead, Peer, Reviewer đều dạy đúng 3 dạng dòng cuối |
+| Dòng trạng thái | Mọi prompt của Lead, Peer, Reviewer đều dạy đúng 3 dạng dòng trạng thái, đặt ở dòng đầu của tin cuối |
 | Template ↔ parser | Trường mà `check-*` đọc khớp với template |
 | `verify` / `recheck` | PASS, FAIL, BLOCKED (exit 3), STALE; từ chối khi sai head hoặc tree bẩn |
-| `check-handback` | Thiếu hoặc thừa A#; `met` không bằng chứng; `completed` mà có `not_met`; chưa commit; Changed ≠ diff |
+| `check-handback` | Thiếu hoặc thừa A#; `met` không bằng chứng; `met` bằng `path:line` khi brief đòi receipt; `completed` mà có `not_met`; chưa commit; Changed ≠ diff |
 | `wt-check` | File chưa commit; untracked; commit chưa merge; file ignore không dựng lại được |
 | `delta --protected` | Đọc từ base; candidate nới danh sách thì vẫn bị báo; thêm `.skip` / `.only` hoặc xoá assertion thì bị báo |
 | `mw push` | Không có Granted P5 → exit 3; origin đã đi trước → dừng; receipt sai head → dừng; secret trong diff → dừng |
-| `mw-guard` | Không có `MW_ROLE` thì không chặn gì; Peer bị chặn `git push`; Supervisor bị chặn `write` ngoài `~/.mingwei` nhưng ghi được bên trong; `mw push` không bị chặn |
+| `mw-guard` | Không có `MW_ROLE` thì không chặn gì; Peer bị chặn `git push`; Supervisor bị chặn `write` ngoài `~/.mingwei` nhưng ghi được bên trong; `mw push` và `npm i --force` không bị chặn |
 | Provider | `build/<vai>.md` = COMMON + vai; mỗi provider `mw-*` có `env.MW_ROLE` đúng vai; Peer và Reviewer có đủ danh sách tắt; Reviewer có `--exclude-tools edit,write` |
 | Skill frontmatter | `name` = tên thư mục; mô tả ≤1.024 ký tự |
 | Installer | `HOME` tạm; gộp profile không mất profile của bạn; có backup; chạy lại không đổi gì |
@@ -1199,6 +1268,10 @@ Cách chạy ([K] EVAL_PLAYBOOK):
 - `caught_by` (`gate` / `lead-diff` / `review` / `owner` / `escaped`).
 
 Một cổng kiểm chỉ được giữ khi `caught_by` cho thấy nó bắt được lỗi mà cơ chế rẻ hơn bỏ sót ([E]).
+
+Nơi ghi: mỗi quyết định nghiệm thu lane, Supervisor ghi một dòng vào journal theo dạng
+`<id> r<n> ACCEPT|REWORK|BLOCKED caught_by=<giá trị>`. `mw stats` (Could) đếm từ các dòng này; trước khi có lệnh
+đó thì đếm bằng `rg`.
 
 ### 17.4 Cải tiến
 
@@ -1275,11 +1348,12 @@ thì ghép vào `systemPrompt` của profile như bản trước. Advisor dùng 
 
 | Pha | Việc | Xong khi |
 |---|---|---|
-| 1 | Môi trường: sửa chế độ cập nhật của oh-my-zsh (§20); `resumeOnStartup`; 4 skill Paseo; thử provider `mw-peer`, `mw-reviewer` bằng tay (U1, U8–U11) | Một service `paseo.json` lên và cổng trả lời; agent `mw-peer` không thấy `create_agent` và nêu đúng tiêu đề vai; U9 có câu trả lời |
-| 2 | Lõi kit: COMMON + 4 vai; template; `mw` (Must); installer; test §17.1 | Test xanh, mỗi check có fixture đỏ |
-| 3 | Pilot trên một repo ở bậc 0: một goal, một lane giao Peer, rồi một lane giao Lead | Có receipt; đo §17.3; đóng các mục ⚠️ ở §21 |
+| 1 | Môi trường: sửa chế độ cập nhật của oh-my-zsh (§20); `resumeOnStartup`; 4 skill Paseo; thử provider `mw-peer`, `mw-reviewer` bằng tay (U1, U2, U8–U13); ghi lệnh và output vào `experiments.md` | Một service `paseo.json` lên và cổng trả lời; agent `mw-peer` không thấy `create_agent` và nêu đúng tiêu đề vai; U2 và U9 có câu trả lời |
+| 2a | Lát chạy được: COMMON + supervisor, lead, peer; template goal, brief, handback; `mw verify`, `recheck`, `check-handback`; provider cài tay | Một lane thật đi trọn từ goal tới handback có receipt |
+| 2b | Phần Must còn lại: reviewer; `mw delta`, `wt-check`; installer; test §17.1 | Test xanh, mỗi check có fixture đỏ |
+| 3 | Pilot trên một repo ở bậc 0: một goal, một lane nhỏ Lead tự làm, rồi một lane Lead chia scope cho Peer; thêm `mw-guard` | Có receipt; đo §17.3; đóng các mục ⚠️ ở §21 |
 | 4 | Skill Should; `check-brief`, `fail-on-base`, `doctor`; eval E1–E9; Director nếu cần | Eval ổn định qua 2 lần chạy; chốt model theo số liệu |
-| 5 | Goal dài qua đêm + schedule + theo dõi PR (repo ở bậc ≥3) | Báo cáo sáng đúng mẫu; không lane nào chết im lặng |
+| 5 | Goal dài qua đêm + schedule + theo dõi PR (repo ở bậc 4, §15.5) | Báo cáo sáng đúng mẫu; không lane nào chết im lặng |
 | 6 | Correction ladder hàng tháng | Lỗi lặp giảm |
 
 ### 19.4 Quyết định (chuyển vào `DECISIONS.md`)
@@ -1292,7 +1366,7 @@ thì ghép vào `systemPrompt` của profile như bản trước. Advisor dùng 
 | D04 | Một hợp đồng brief/handback/receipt cho mọi cạnh | Mỗi tầng một định dạng |
 | D05 | Goal ([K]) là đơn vị việc của bạn; D# chỉ bạn sửa | Card + mandate riêng |
 | D06 | Cây nhánh goal → lane → scope; merge đi ngược lên; hạ cánh local; push là phanh | Mọi lane rẽ từ `origin/base` |
-| D07 | Dòng trạng thái cuối lượt (`HANDBACK` / `QUESTION` / `WAITING`) | Đoán ý từ văn bản |
+| D07 | Tin cuối lượt mở đầu bằng dòng trạng thái (`HANDBACK` / `QUESTION` / `WAITING`) và ngắn | Đoán ý từ văn bản; dòng trạng thái ở cuối tin (Paseo cắt tin dài ở 4.000 ký tự đầu) |
 | D08 | Phanh P1–P8 là danh sách duy nhất | Mỗi prompt một danh sách |
 | D09 | Scope theo hành vi; sửa ngoài vùng thì khai báo | Glob fail cứng |
 | D10 | Trạng thái là file trong `~/.mingwei`, tách thành `grants` / `notes` / `decisions` / `journal/<tháng>` | Ledger SQLite; một journal chung (litter đã lên 370–624 KB) |
@@ -1304,8 +1378,9 @@ thì ghép vào `systemPrompt` của profile như bản trước. Advisor dùng 
 | D16 | Đường bảo vệ đọc từ base | Đọc từ candidate |
 | D17 | Service tính là lên khi cổng trả lời; cổng lấy qua MCP ✅ | Tin `lifecycle`; cổng cứng |
 | D18 | Prompt tiếng Anh, báo cáo tiếng Việt | Prompt tiếng Việt |
-| D19 | Câu trả lời và rework nằm trong file trước khi gửi tin | Chỉ gửi qua `queue` (mất khi daemon restart) |
+| D19 | Câu trả lời và rework nằm trong file trước khi gửi tin | Chỉ gửi qua `queue` (có thể mất khi daemon restart, U13) |
 | D20 | Rào theo vai bằng provider (`--exclude-tools`, `disabledTools`) và extension `mw-guard`; không viết plugin | Fork plugin epistex (không có license, ghim Paseo `<0.18`) |
+| D21 | `met` cần đúng loại bằng chứng brief yêu cầu; mặc định là receipt, `read` chỉ khi brief ghi rõ | `path:line` thay được receipt ở mọi tiêu chí (trái luật 5 của COMMON) |
 
 ### 19.5 Câu hỏi cần bạn chốt
 
@@ -1316,11 +1391,14 @@ thì ghép vào `systemPrompt` của profile như bản trước. Advisor dùng 
 | Q4 | Dùng Director cho cụm vector-hub? | Chỉ khi các Supervisor nói chuyện thẳng với nhau thấy không đủ |
 | Q5 | COMMON đặt trong profile hay `~/.pi/agent/AGENTS.md`? | Profile |
 | Q6 | Thêm P6, P7, P8 vào phanh? | Có |
-| Q8 | Mức tự chạy của goal dài theo bậc niềm tin của repo? | Có; qua đêm từ bậc 3 |
+| Q8 | Mức tự chạy của goal dài theo bậc niềm tin của repo? | Có; qua đêm từ bậc 4 (§15.5) |
 | Q9 | Trạng thái ở `~/.mingwei` (thay vì trong repo)? | Có |
 | Q11 | Cho phép mình sửa `~/.zshrc`: `zstyle ':omz:update' mode reminder` (P8) | Có, bắt buộc trước pha 3 |
 | Q12 | Supervisor tự hạ cánh nhánh goal vào base ở local khi mọi D# đều `met`? | Có, khi checkout của bạn sạch |
 | Q13 | `max_stacks` mặc định | 3; chỉnh theo RAM |
+| Q14 | Luật hạ cánh khi base dịch chuyển, và khi hai lane đã nghiệm thu xung đột (§8.8) | Như §8.8: merge base vào nhánh goal rồi chạy lại `gate.full`; lane merge sau nhận lại việc |
+| Q15 | Nhịp tick của goal dài (§8.9) | 30 phút (`*/30`); `*/45` không đều |
+| Q16 | Thứ tự dựng: lát chạy được (pha 2a) trước, phần Must còn lại (2b) sau? | Có; chạy một lane thật trước khi viết installer |
 
 (Q7 đã chốt theo ý bạn: mọi lane qua Lead; Supervisor không viết code và không tạo Peer. Q2 cũ về trust của
 worktree đã bỏ: thiết kế không còn dùng skill dự án. Q10 cũ về số rework của litter
@@ -1354,9 +1432,11 @@ cũng bỏ: v2 không dùng nó làm mốc.)
 | U6 | Trong một worktree thật, file sinh ra lúc build có làm tree bẩn không (`recheck --head` sẽ từ chối) | Chạy `mw verify` trong repo thật; thêm vào `.gitignore` nếu cần |
 | U7 | `resumePrompt` áp cho cả agent ngoài mingwei | Chấp nhận: lời lẽ đã viết chung chung |
 | U8 | Provider `mw-*`: `command` dạng mảng kèm `--append-system-prompt`, cùng `env` | Hỏi agent tiêu đề vai và `echo $MW_ROLE`; ép một lần compaction rồi hỏi lại. Hỏng thì dùng dự phòng (§6.5) |
-| U9 | Cha có được báo khi con xong **lượt thứ hai**, sau một `send_agent_prompt` | Con xong → cha gửi rework → con xong → xem cha có nhận thông báo không. Không có thì mỗi vòng giao cho agent mới (§8.11) |
+| U9 | Cha có được báo khi con xong **lượt thứ hai**, sau một `send_agent_prompt` | Tài liệu và khai báo công cụ nói có (`docs/agent-lifecycle.md:153`; `send_agent_prompt` mặc định `notifyOnFinish: true`). Chạy một lần để xác nhận: con xong → cha gửi rework → con xong → xem cha có nhận thông báo không. Không có thì mỗi vòng giao cho agent mới (§8.11) |
 | U10 | `--exclude-tools edit,write` trên `mw-reviewer` | Agent liệt kê công cụ; thử gọi `tools.write` qua codemode |
-| U11 | `create_schedule` có nhận provider `mw-*` không | Tạo một schedule chạy một lần và hỏi tiêu đề vai |
+| U11 | `create_schedule` có nhận provider `mw-*` không | Khai báo công cụ có tham số `provider` (`paseo-tools.ts:2907`). Chạy một lần để xác nhận: tạo một schedule chạy một lần và hỏi tiêu đề vai |
+| U12 | Bản Paseo sau 0.19.2 có còn cho agent pi tạo agent trên provider khác không. PR #11862 (đã ở `main`, chưa phát hành) chặn việc này khi bỏ trống mode và người gọi không ở chế độ unattended; pi không có mode. Suy luận từ mã (`agent-caller-policy.ts`), chưa chạy | Trước mỗi lần nâng Paseo: agent `mw-supervisor` gọi `create_agent` với `mw-lead/<model>`, rồi `create_schedule`. Hỏng thì mọi vai dùng chung provider `pi` cùng `systemPrompt` của profile (mất danh sách tắt theo vai), hoặc giữ bản 0.19.2 |
+| U13 | Tin `queue` chưa xử lý có còn sau khi daemon restart không, với pi trên 0.19.2 | Gửi một tin `queue` cho agent đang chạy lượt dài, restart daemon, xem tin có được xử lý sau resume prompt không |
 
 **Rủi ro:**
 
@@ -1370,6 +1450,9 @@ cũng bỏ: v2 không dùng nó làm mốc.)
   lời bạn luôn được chép nguyên văn; Director chỉ bật khi việc cần; Lead luôn có nhưng tự làm lane nhỏ.
 - Mọi lane qua Lead nên lane nhỏ chạy trên model của Lead (đắt hơn Peer). Biện pháp: hạ thinking cho lane nhỏ;
   việc viết nhiều thì Lead giao cho Peer model rẻ.
+- Mọi lane qua Lead cũng có giá về thủ tục: lane một dòng vẫn cần worktree, brief, handback và ba check. Đo thời gian
+  từ lúc giao tới `ACCEPT` của lane nhỏ trong pilot; nếu phần thủ tục lớn hơn phần việc thì xem lại D03.
+- Log của receipt giữ nguyên output của lệnh, có thể chứa secret. Không đưa `~/.mingwei` lên remote dùng chung.
 - Kit phình thành một "tropero kém hơn". Hàng rào: §4 (phi mục tiêu), ngân sách số từ, correction ladder.
 - Profile lưu theo host. `~/.mingwei` không có lịch sử phiên bản (Could: `git init`).
 
