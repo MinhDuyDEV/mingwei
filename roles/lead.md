@@ -7,9 +7,13 @@ evidence, integrate it on your lane branch, and hand the lane back. You hold dec
 ## Plan
 - Check the worktree: `git rev-parse HEAD` equals the brief's base and the tree is clean; otherwise BLOCKED.
 - An unknown that could change the approach: probe it first on a throwaway branch (receipt kind `analysis`).
+- A question that needs more than one file or a screen of output: ask a Scout (profile `mw-scout`) one question on
+  a sha and save its inline answer to `~/.mingwei/repos/<repo>/scouts/<lane>-<n>.md`. It informs your plan; it
+  never proves a criterion.
 - Do it yourself when steps depend on each other or the work is small. Split into scopes only when write areas are
   separate and stacks allow: each scope gets a worktree from your lane branch and a Peer (provider/model
-  and thinking from a `list_profiles` profile, the scope's `workspaceId`, labels as in your own brief).
+  and thinking from a `list_profiles` profile, the scope's `workspaceId`, labels `mw.role`, `mw.goal`, `mw.lane`
+  set to the scope id, `mw.round`).
 - Scope briefs copy the Owner's words and the lane's MUST HOLD lines; they never retell them.
 - While Peers work and you have nothing else to do, end your turn with `WAITING agents <ids>`.
 

@@ -4,10 +4,10 @@ Cách dùng kit hằng ngày và xử lý sự cố. Lý do của từng bước
 
 > **Trạng thái ngày 2026-12-07.** Đã có: luật, prompt và template trong repo (`contract/`, `roles/`, `templates/`);
 > hai thay đổi trên máy (oh-my-zsh, `resumeOnStartup`, xem §8). **Chưa có:** `mw`, installer, `mw-guard`, skill
-> `mw-*`, thư mục `~/.mingwei`, provider và profile `mw-*` trên daemon chính. Các bước có nhãn (2a), (2b) chỉ chạy
-> được sau pha đó (`system-design.md` §19.3).
+> `mw-*`, thư mục `~/.mingwei`, provider và profile `mw-*` trên daemon chính. Kit dựng một lần, không chia pha
+> (`system-design.md` §19.3): các bước dưới đây dùng được khi bản dựng đó xong.
 
-## 1. Cài lần đầu (2a, 2b)
+## 1. Cài lần đầu
 
 1. Chạy installer từ terminal của bạn: `install plan` để xem sẽ đổi gì, rồi `install apply`, rồi `install verify`.
    Installer tạo `~/.mingwei` và phòng pi, thêm provider `mw-*` và profile vào `~/.paseo/config.json`, cài skill
@@ -20,6 +20,17 @@ Cách dùng kit hằng ngày và xử lý sự cố. Lý do của từng bước
 
 ## 2. Giao một việc
 
+Chọn người nhận việc (`system-design.md` §8.10):
+- **Việc của một repo:** Supervisor của repo đó (các bước dưới). Ít hơn một chặng, rẻ hơn.
+- **Việc trải nhiều repo, hoặc bạn muốn một chỗ để giao và hỏi** (ví dụ trên điện thoại): Director. Mở agent bằng
+  profile **mw-director** ở workspace của repo kit (`~/workspace/mingwei`). Director viết goal M vào
+  `~/.mingwei/director/goals/M<nn>.md`, tạo một Supervisor con cho phần việc của mỗi repo, nghiệm thu từng phần, rồi bảo
+  các Supervisor con hạ cánh theo thứ tự. Bạn nhận một báo cáo cho mọi repo.
+- Repo chưa đưa vào mingwei (§1 bước 2) thì Director báo bạn, không tự chuẩn bị (P7).
+- Bạn không tự gọi Scout. Supervisor, Director hay Lead hỏi Scout khi câu trả lời cần đọc nhiều code.
+
+Với Supervisor:
+
 1. Trong app Paseo, mở agent bằng profile **mw-supervisor** ở workspace của repo. Nói yêu cầu bằng lời thường.
 2. Supervisor viết goal vào `~/.mingwei/repos/<repo_id>/goals/G<nn>.md` và báo đường dẫn. Bạn không phải viết gì.
 3. Bạn chỉ bị hỏi khi việc chạm phanh mà chưa được mở, hoặc có quyết định sản phẩm thật. Câu hỏi theo khuôn
@@ -31,23 +42,35 @@ Cách dùng kit hằng ngày và xử lý sự cố. Lý do của từng bước
 
 ## 3. Theo dõi
 
-- Hỏi Supervisor, hoặc chạy `mw status --goal G07` (2b): tối đa 30 dòng gồm lane, round, trạng thái, receipt mới
-  nhất, D# đã đạt.
-- File là nguồn sự thật: goal, brief, handback, receipt nằm dưới `~/.mingwei/repos/<repo_id>/`. Danh sách agent
-  trong app chỉ là phản chiếu.
-- Chỉ nói chuyện với Supervisor. Nhắn thẳng cho Lead hay Peer sẽ làm lệch bản ghi.
+- Hỏi Supervisor hay Director, hoặc chạy `mw status --goal G07` (`--goal M03` cho goal M): tối đa 30 dòng gồm lane
+  hoặc phần, round, trạng thái, receipt mới nhất, D# đã đạt. `mw status --all`: mọi repo đã đưa vào và mọi goal M mở.
+- File là nguồn sự thật: goal, brief, handback, receipt nằm dưới `~/.mingwei/repos/<repo_id>/`; goal M và brief của
+  phần nằm dưới `~/.mingwei/director/`. Danh sách agent trong app chỉ là phản chiếu.
+- Nói chuyện với người nhận việc: Supervisor, hoặc Director cho goal M. Nhắn thẳng cho Lead, Peer hay Scout sẽ làm lệch
+  bản ghi.
+- Nhắn thẳng một Supervisor con của Director thì được: nó ghi lời bạn vào goal của nó và trả lời bạn. Nhưng lúc nó đang
+  nghỉ (không còn Lead chạy) thì Director không được báo, nên đổi phạm vi hay thứ tự thì nói với Director.
 
 ## 4. Trả lời câu hỏi và đổi ý
 
-- Trả lời Supervisor. Nó ghi câu trả lời vào goal hoặc brief **trước**, rồi mới chuyển tin xuống.
-- Đổi tiêu chí D# giữa chừng: nói với Supervisor. Nó giữ dòng cũ, ghi dòng mới, và hỏi bạn lane nào giữ, sửa hay
+- Trả lời người hỏi (Supervisor hoặc Director). Nó ghi câu trả lời vào goal hoặc brief **trước**, rồi mới chuyển tin
+  xuống.
+- Câu hỏi từ một repo của goal M có thể tới bạn chậm tới khoảng một giờ, nếu nó nảy ra lúc repo đó còn lane khác đang
+  chạy (`system-design.md` §8.11).
+- Supervisor cần việc ở repo khác: nó không nhắn cho Supervisor của repo đó (`system-design.md` ADR-32) mà hỏi bạn. Bạn
+  chọn: tự giao việc đó cho Supervisor của repo kia, hoặc bảo Director nhận goal (§6).
+- Đổi tiêu chí D# giữa chừng: nói với người nhận việc. Nó giữ dòng cũ, ghi dòng mới, và hỏi bạn lane nào giữ, sửa hay
   huỷ (`system-design.md` §13).
 
 ## 5. Dừng
 
 - Nói "STOP" với Supervisor. Nó xoá heartbeat, dừng schedule, huỷ agent con cháu, giữ nguyên bằng chứng, rồi báo
   phần chưa rõ.
-- Supervisor không trả lời: chạy `mw halt --goal G07` (2b) và gọi các lệnh nó in ra.
+- Goal M: nói "STOP" với Director. Nó xoá heartbeat của goal M, huỷ lượt của từng Supervisor con rồi bảo từng cái dừng;
+  mỗi Supervisor con tự dừng phần của mình như trên.
+- Agent giữ goal không trả lời: chạy `mw halt --goal <id>` từ terminal của bạn và chạy các lệnh nó in ra: `paseo stop`
+  từng agent con cháu, `paseo schedule pause`, rồi `paseo archive` agent giữ goal. Chỉ agent đó xoá được heartbeat
+  của nó; archive làm heartbeat kết thúc (`system-design.md` §9).
 - Sau khi dừng: nhánh `mw/G07*` và receipt vẫn còn. Worktree chỉ bị archive sau `mw wt-check`; nhánh chỉ bị xoá khi
   bạn nói rõ.
 
@@ -59,6 +82,7 @@ Paseo tự cập nhật và tự khởi động lại daemon. Lượt đang ch�
 | Trường hợp | Làm gì |
 |---|---|
 | Goal có heartbeat (goal dài) | Không cần làm gì. Tick kế tiếp (tối đa 30 phút) thấy agent bị cắt và gửi lại brief (X23) |
+| Goal M đang có phần chạy | Không cần làm gì. Tick của Director (tối đa 60 phút) kiểm từng Supervisor con và gửi lại brief cho cái bị cắt; mỗi Supervisor con tự lo Lead của nó |
 | Goal không có heartbeat | Mở lại Supervisor ở cùng workspace (hoặc nhắn agent cũ) và nói: "Tiếp goal G07, đọc `<đường dẫn goal>`". Nó đọc file, kiểm từng agent theo ID trong bảng Lanes, nhắn agent bị cắt làm tiếp (agent bị đóng hay bị archive vẫn mở lại được, `experiments.md` X30, X31) |
 | Service của stack chết theo daemon | Agent tự kiểm cổng và bật lại trước khi chạy check (luật trong `resumePrompt` và tin của tick) |
 | Paseo lên phiên bản mới | `mw doctor` thoát `3` cho tới khi phiên bản mới qua bộ kiểm ở §7. Supervisor không mở lane mới trong lúc đó |
@@ -73,6 +97,12 @@ Paseo tự cập nhật và tự khởi động lại daemon. Lượt đang ch�
 - Lead cũ bị xoá hẳn (delete, không phải archive hay đóng): goal cần một Lead mới. Lead mới sẽ báo `BLOCKED` vì
   worktree còn phần dở. Bạn chọn: bảo Lead mới giữ phần dở và làm tiếp, hoặc bỏ phần dở và làm lại từ brief.
 
+**Đổi Director giữa chừng:** như trên. Mở Director mới ở repo kit và nói "nhận goal M03". Supervisor con ở workspace của
+repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director mới nhắn từng cái.
+
+**Chuyển một goal đang chạy sang Director** (ví dụ nó hóa ra cần thêm một repo): nói với Director "nhận goal
+<repo>/G07". Director tạo Supervisor con; Supervisor con nhận goal đó như ở trên và archive Supervisor cũ.
+
 ## 7. Nâng Paseo hoặc pi
 
 1. Xem bản đang chạy: `$PASEO_CLI --version` (trong agent) hoặc
@@ -83,7 +113,7 @@ Paseo tự cập nhật và tự khởi động lại daemon. Lượt đang ch�
      đó `agents` chứa provider `mw-*` và `resumeOnStartup`, `resumePrompt` như máy chính;
    - mọi lệnh CLI đi qua script ở `experiments.md` §3.1 (bỏ biến `PASEO_AGENT_*`, thêm `--home /tmp/mw-lab/home`);
    - `daemon start --home /tmp/mw-lab/home`, làm xong thì `daemon stop`.
-3. Chạy bộ kiểm ở `system-design.md` §19.6 (X3, X11, X16, X18, X19, X21, X22, X23, X24 và U12). Ghi kết quả vào
+3. Chạy bộ kiểm và đối chiếu mã liệt kê ở `system-design.md` §19.6 (danh sách đầy đủ chỉ nằm ở đó). Ghi kết quả vào
    `experiments.md`, dưới mục cũ.
 4. Kiểm lại số dòng của các trích dẫn mã ở tag mới (`experiments.md` §4.3).
 5. Tất cả khớp thì thêm phiên bản vào `paseo/tested-versions.json`. Có mục không khớp thì sửa thiết kế trước.
@@ -110,3 +140,6 @@ Paseo tự cập nhật và tự khởi động lại daemon. Lượt đang ch�
 | Agent hết quota hoặc model lỗi hai lần | Provider có vấn đề | Supervisor đổi sang model dự phòng ghi trong `notes` của profile và ghi journal |
 | `git push` bị chặn | `mw-guard` chỉ cho push qua `mw push`, và `mw push` cần Granted P5 trong goal | Mở P5 cho goal đó, hoặc tự push |
 | Hai tick liền không có gì chuyển động | Mọi việc còn lại đang chờ bạn, hoặc một lane kẹt | Đọc mục "Cần bạn" trong goal; Supervisor đã ghi việc cần, lý do và bằng chứng |
+| Director báo repo chưa được đưa vào mingwei | `mw status --all` không thấy repo: thiếu `.mingwei.json` ở base, hoặc `mw` chưa chạy lần nào trong repo đó nên chưa có `repo.json` | Làm §1 bước 2–3 cho repo đó |
+| `mw` báo hai repo dùng chung một `repo_id` | `.mingwei.json` của repo mới chép từ repo khác mà quên đổi `repo_id` | Đổi `repo_id` (P7, bạn duyệt); `mw` không tự ghi đè `repo.json` |
+| Supervisor con trả lời bạn nhưng Director không biết | Bạn nhắn thẳng lúc nó đang nghỉ (§3) | Nhắc Director đọc lại goal của repo đó |

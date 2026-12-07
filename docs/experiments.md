@@ -20,8 +20,9 @@ bắt buộc khi nâng nằm ở `system-design.md` §19.6.
 
 ## 2. Thí nghiệm ngày 2026-12-06 trên máy gốc: chưa có log
 
-Các mục dưới đây được đánh ◐ trong `system-design.md`: đã quan sát nhưng không ghi lệnh hay output. Cần chạy lại
-ở pha 1 và điền theo mẫu ở §1. Các mục X2, X3, X4, X8, X10, X11 trước đây ở bảng này đã có log ở §3.
+Các mục dưới đây được đánh ◐ trong `system-design.md`: đã quan sát nhưng không ghi lệnh hay output. Cần chạy lại ở
+bước 1 của lần dựng (`system-design.md` §19.3) và điền theo mẫu ở §1. Các mục X2, X3, X4, X8, X10, X11 trước đây ở
+bảng này đã có log ở §3.
 
 | # | Điều được khẳng định | Dùng ở | Cách chạy lại |
 |---|---|---|---|
@@ -385,7 +386,7 @@ này giống `pi-room` nhưng `pi-utils.json` giữ `autoBackgroundMs: 30000` nh
 | `update_agent` chỉ cho mình hoặc con cháu | Không có ở tag | **Chỉ có trên `main`** (PR #11862) |
 | `list_profiles` kèm mức dùng quota | Không có ở tag | **Chỉ có trên `main`** |
 | `create_schedule` có tham số `provider` | `tools/paseo-tools.ts:2906-2907` | Khớp (X24) |
-| `notifyOnFinish` mặc định bật cho cả tin follow-up | `docs/agent-lifecycle.md:153` | Khớp; U9 vẫn cần một lần chạy |
+| `notifyOnFinish` mặc định bật cho cả tin follow-up | `docs/agent-lifecycle.md:153` | Khớp; U9 đóng ở v4 (§4.6; X30, X32) |
 | Hàng đợi tin được lưu và gửi lại sau restart; archive xoá hàng đợi | `docs/agent-lifecycle.md:181-200`, `:193-194` | Khớp (X22) |
 | Provider pi không có "pending wakeup", nên job nền của `pi-utils` vô hình với Paseo | `docs/agent-lifecycle.md:232-239` | Khớp (X16) |
 | Thông báo hoàn thành cắt tin cuối ở 4.000 ký tự đầu | `finish-subscriptions/internal/notification.ts:31`, `:82-84` | Khớp |
@@ -425,6 +426,30 @@ này giống `pi-room` nhưng `pi-utils.json` giữ `autoBackgroundMs: 30000` nh
   `paseo-notes.md` không ghi phiên bản, nên theo `paseo-notes.md:10` là 0.18.2.
 - Một phát hiện đưa vào thiết kế: litter bắt Supervisor của repo tự chạy lại done check
   (`LIT supervisor.md:84-91`); mingwei v2 chỉ giao việc này cho Director (nay là ADR-26).
+
+### 4.6 Trích dẫn mã cho Director và Scout (v4), kiểm ở tag `v0.19.3` (2026-12-07)
+
+Cách kiểm: `git show v0.19.3:<file>` trong bản clone Paseo, đọc đúng các dòng được trích. Không chạy gì trên daemon.
+
+| Khẳng định | Vị trí ở `v0.19.3` | Kết quả |
+|---|---|---|
+| `create_agent` từ agent đăng ký theo dõi cho người gọi (`notifyOnFinish` mặc định `true`; lời gọi cấp cao nhất mặc định `false`) | `tools/paseo-tools.ts:1340-1348`, `:1350-1358` | Khớp |
+| `send_agent_prompt` từ agent đăng ký theo dõi cho người gửi, tắt được bằng `notifyOnFinish: false` | `tools/paseo-tools.ts:2122-2138` | Khớp |
+| Theo dõi: mỗi lượt báo ngay; còn việc chờ thì theo; lượt chỉ do thông báo khi đang theo thì không báo; lắng thì báo lần cuối và thôi theo | `finish-subscriptions/internal/following.ts:45-52`, `:113-135`; `docs/agent-lifecycle.md:241-258` | Khớp |
+| Lượt "chỉ do thông báo" là lượt mà mọi tin đều có nguồn `agent-notification` | `agent-messages/envelope.ts:221-241` | Khớp |
+| Tin của heartbeat mang nguồn `schedule`, nên lượt tick không bao giờ là lượt "chỉ do thông báo" và luôn được báo cho người đang theo. Heartbeat không tính là việc chờ: nó là background work của daemon, còn việc chờ chỉ gồm lượt đang chạy, wakeup của provider, tin trong hàng đợi và agent con | `agent-messages/envelope.ts:28-38`; `schedule/service.ts:573-580`; `finish-subscriptions/internal/observation.ts:136-144`, `index.ts:400-405` | Khớp. Vì vậy Supervisor con không có heartbeat (`system-design.md` §8.9), và tin nhắn ngang làm người gửi bị đánh thức theo mỗi tick của bên nhận (§8.10, ADR-32) |
+| Giới hạn theo dõi 24 giờ và câu "Paseo stopped following it" | `finish-subscriptions/index.ts:116`; `internal/notification.ts:62-64` | Khớp |
+| `list_workspaces` liệt kê mọi workspace đang hoạt động, không lọc theo project; chỉ ẩn workspace `background` | `tools/paseo-tools.ts:1663-1684` | Khớp |
+| Workspace và agent mới thừa hưởng việc hiện trên giao diện của người tạo | `tools/paseo-tools.ts:1315-1320`, `:1526-1531`; `create-agent/intent.ts:22-31` | Khớp |
+| `create_workspace` kiểu `local` nhận thư mục có sẵn, không tạo thư mục, và luôn tạo bản ghi workspace mới | `tools/paseo-tools.ts:1522`; `workspace-provisioning/workspace-provisioning-service.ts:261-321` | Khớp |
+| `create_agent { workspaceId }` nhận mọi workspace đang hoạt động, không kiểm project. Chỗ kiểm duy nhất là `lockedCwd` của ngữ cảnh người gọi, mà ngữ cảnh này chỉ được đăng ký cho agent bật voice và không có `lockedCwd` | `tools/paseo-tools.ts:2028-2072` (kiểm ở `:2064-2069`, ngữ cảnh ở `:706`); `bootstrap.ts:1733`; `session/voice/voice-session.ts:1091-1095` | Khớp với mã; chưa chạy khác project (U17) |
+| `get_agent_status` trả trạng thái và snapshot, không có nội dung tin; tin cuối đọc bằng `get_agent_activity { agentId, limit }` (các mục cuối của timeline, tin của assistant giữ nguyên văn) | `tools/paseo-tools.ts:2263-2304`, `:3477-3517`; `protocol/src/messages.ts:1033-1076`; `agent/activity-curator.ts:40-49`, `:176-179`, `:229-245` | Khớp. Tick đọc `QUESTION` đang mở bằng `get_agent_activity` (`system-design.md` §8.9, §8.10) |
+| Chỉ agent chủ xoá được heartbeat của nó | `tools/paseo-tools.ts:1165-1174`, `:3072-3083` | Khớp |
+| Có công cụ `archive_agent` (archive từng agent, không cả workspace) | `tools/paseo-tools.ts:2390` | Khớp |
+| `cancel_agent` giữ tin đã vào hàng đợi; một tin mới mở lại hàng đợi và bắt đầu lượt | `docs/agent-lifecycle.md:163` | Khớp (STOP của Director, `system-design.md` §8.10) |
+
+Hệ quả đưa vào thiết kế: câu hỏi đặt trong lượt chỉ do thông báo, lúc còn con khác chạy, không tới cấp trên cho tới khi
+cấp dưới lắng (`system-design.md` §8.11, ADR-34); lý do cũ của ADR-28 ("thông báo không về Director") sai.
 
 ## 5. Chưa kiểm được từ bên ngoài
 

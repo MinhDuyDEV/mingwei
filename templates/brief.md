@@ -1,17 +1,18 @@
 ---
 schema: 1
-id: G07-a
+id: G07-a                # lane G07-a · scope G07-a1 · a Director's part M03-a
 round: 1
 base: <sha>
-branch: mw/G07-a
+branch: mw/G07-a         # a part has `repo: <repo_id>` instead of branch and worktree
 worktree: <absolute path of the worktree>
 handback: <absolute path>/lanes/G07-a/handback-r1.md
 ---
-## From the Owner (verbatim; addressed to the Supervisor, not to you)
+## From the Owner (verbatim; said to the Supervisor or Director, not to you)
 ## Outcome and why
 ## Done when
 - A1 … (serves D1; proof: receipt)
 - A2 … (serves D2; proof: read)
+<!-- proof: receipt (default) | read | gate.quick | gate.full | goal (every criterion of a Director's part) -->
 ## MUST HOLD (with source)
 ## ALREADY DECIDED (with reason; reopen with evidence)
 ## Known facts (path:line or command)
