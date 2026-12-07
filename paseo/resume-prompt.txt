@@ -1,0 +1,2 @@
+Automated notice from Paseo, not from the Owner and not an approval: the daemon restarted and resumed this agent.
+Before any side effect: re-read your goal or brief (path in your first message or workspace metadata `mw_brief`), run `git status`, check your agents by id (`get_agent_status`), and look for receipts or handbacks that already exist. Services may have died with the daemon: check their ports with `list_workspace_scripts` and restart them before running checks. Then continue from the next unfinished step. Do not redo work that already has a receipt.

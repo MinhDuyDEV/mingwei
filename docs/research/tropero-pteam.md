@@ -69,7 +69,7 @@ Mẫu 5 đoạn/150–230 từ: nhận dạng một câu → đọc trước →
 Nguồn: `packages/definitions/agents/{implementer,reviewer,validator,ship}.md`; `prompts/peer.md:12-60,104-135`.
 
 **13. `reopen`: Peer phản biện tiền đề, Lead cân bằng chứng** — roles/lead + roles/peer · **Must** · [P] chép được
-Handback có mục `Reopen`. Lead chọn 1 trong 3: (1) tiền đề sai theo code hiện tại (file:dòng/lệnh + output) → brief mới; (2) tiền đề đúng → nói lý do một câu để Peer không reopen mãi; (3) chưa biết → xin ca lỗi cụ thể. "Passing tests do not answer a reopen." Đừng bảo "hãy phản biện" (sinh phản biện biểu diễn): xin phản ứng `CONFIRM|PARTIAL|CHALLENGE|BLOCK`. Trần 2 lần là ý của analysis, không phải của repo.
+Handback có mục `Reopen`. Lead chọn 1 trong 3: (1) tiền đề sai theo code hiện tại (file:dòng/lệnh + output) → brief mới; (2) tiền đề đúng → nói lý do một câu để Peer làm tiếp, vì Peer không bao giờ được nghe lý do sẽ thôi reopen (`SKILL.md:502-503`); (3) chưa biết → xin ca lỗi cụ thể. "Passing tests do not answer a reopen." Đừng bảo "hãy phản biện" (sinh phản biện biểu diễn): xin phản ứng `CONFIRM|PARTIAL|CHALLENGE|BLOCK`. Trần 2 lần là ý của analysis, không phải của repo.
 Nguồn: `prompts/lead.md:343-347`; `skills/paseo-team-lead/SKILL.md:493-510`; `deep-dive:1015-1025`.
 
 **14. Reviewer độc lập: đúng SHA, phiên mới, brief trung lập, không fork** — roles/reviewer + templates/review · **Must** · [P] + [T] chỉ lấy ý
@@ -107,7 +107,7 @@ Gửi lại: tên task, tiêu chí, ràng buộc, vùng sửa, **chỉ dẫn/tr�
 Nguồn: `messages.ts:991-1010`; `DECISIONS.md:213-219`; `design-background.md:144-148`.
 
 **22. Bàn giao/làm mới phiên Lead dựng từ bản ghi** — templates/handover · Should · [T] chép được
-Phiên mới nhận từ **bản ghi**: lời Owner nguyên văn, agent đang chạy, ref kết quả mới nhất. Phiên cũ được hỏi **một lần** chỉ cái bản ghi không có: kế hoạch + thứ tự vì sao; Owner đã đồng ý gì (viết cho đọc độc lập); cái đã tìm/đã lỗi; điều đã hứa mà chưa làm; gọi tên file/agent/ref chính xác. Ghi chú đó là "lời tự thuật chưa kiểm", bản ghi thắng khi lệch. Chỉ Owner ra lệnh. **Cẩn thận:** [T] đo thấy archive của Paseo lan xuống phiên con nên renew từng giết agent đang chạy, họ tách con trước (đo ở Paseo 0.18.2–0.19.1; kiểm lại 0.19.2).
+Phiên mới nhận từ **bản ghi**: lời Owner nguyên văn, agent đang chạy, ref kết quả mới nhất. Phiên cũ được hỏi **một lần** chỉ cái bản ghi không có: kế hoạch + thứ tự vì sao; Owner đã đồng ý gì (viết cho đọc độc lập); cái đã tìm/đã lỗi; điều đã hứa mà chưa làm; gọi tên file/agent/ref chính xác. Ghi chú đó là "lời tự thuật chưa kiểm", bản ghi thắng khi lệch. Chỉ Owner ra lệnh. **Cẩn thận:** [T] đo thấy archive của Paseo lan xuống phiên con nên renew từng giết agent đang chạy, họ tách con trước (đo ở Paseo 0.18.2–0.19.1). Mã 0.19.3: con cùng workspace bị archive theo; con khác workspace hoặc đang mở tab trong app thì bị tách (`agent-manager.ts:1070-1079`).
 Nguồn: `messages.ts:798-815,925-945`; `usage.md:109-127`; `DECISIONS.md:234-240,389-395`.
 
 **23. An toàn worktree: thu hồi trước khi dọn** — tools · **Must** · [T] ý, [P] chép được lệnh
@@ -116,10 +116,10 @@ Nguồn: `design-background.md:162-167`; `DECISIONS.md:520-526`; `SPEC.md:242`; 
 
 **24. Check của Owner đọc từ nhánh đích; 5 trạng thái; đừng nối pipe** — tools + tests · **Must** · [T] chỉ lấy ý
 Lệnh gate khai trong repo, đọc từ **nhánh đích** (`git show`): agent sửa gate trong nhánh mình không đổi được thước đo (từng có agent sửa 3 script kiểm để qua commit). Đổi file khai gate cần Owner duyệt. Kết quả `pass|fail|timed_out|error|flaky` (lỗi khởi chạy ≠ fail; retry qua = flaky), có timeout, log giữ đầu 2.000 + cuối 6.000 ký tự. **Bài học:** pipe trả exit code lệnh cuối, một commit từng lên khi test đỏ → ghi kết quả ra file, đọc dòng `fail`, rồi mới commit; `mw verify` dùng `pipefail`.
-Nguồn: `DECISIONS.md:534-540`; `design-background.md:62-66`; `manager-work.md` mục Gates; `engineering-lessons.md:154`.
+Nguồn: `DECISIONS.md:534-540`; `design-background.md:62-66`; `manager-work.md` mục Gates; `engineering-lessons.md:154`; 5 trạng thái ở `SPEC.md:243`, log 2.000 + 6.000 ký tự ở `SPEC.md:455`.
 
 **25. Pi: xác thực trước, kiểm lại sau khi tạo agent** — roles/lead + tools (preflight) · Should · [P] chép được
-Ba im lặng đã xác minh: pi ép thinking không hợp lệ về `medium`; pi clamp mức thinking mà `thinkingLevelMap` đặt `null`; `--model` là *pattern* nên ID thiếu có thể khớp model khác; provider `available` nhưng `list_models` rỗng. Lead: `list_models` → tạo → `get_agent_status` so model/thinking thực với profile; lệch thì báo, không tự đổi. **Cảnh báo:** đo trên Paseo 0.2.5, pi 0.83, rất cũ; đo lại ở 0.19.2/pi 1.8.0.
+Ba im lặng đã xác minh: Paseo (`PiRpcAgentClient.createSession`, không phải pi) ép thinking không hợp lệ về `medium`; `list_models` của Paseo báo đủ 7 mức thinking dù pi clamp mức mà `thinkingLevelMap` đặt `null`; `--model` là *pattern* nên ID thiếu có thể khớp model khác; provider `available` nhưng `list_models` rỗng. Lead: `list_models` → tạo → `get_agent_status` so model/thinking thực với profile; lệch thì báo, không tự đổi. **Cảnh báo:** đo trên Paseo 0.2.5, pi 0.83, rất cũ. Ở Paseo 0.19.3, mức thinking thật của pi có thể khác mức xin theo thiết kế (`providers/pi/agent.test.ts:300-302`), nên bước `get_agent_status` vẫn cần.
 Nguồn: `docs/model-routing.md:51-70,399-427`; `skills/paseo-team-lead/SKILL.md:225-262`.
 
 ### E. Viết prompt, test, kỷ luật repo
@@ -169,7 +169,7 @@ Nguồn: `README.md:155-176,763-808`; `prompts/lead.md:21-26`; `deep-dive:1000-1
 ## 4. Xung đột với ràng buộc mingwei
 
 - **pi-only:** [T] không giới hạn được built-in tool của pi (`SPEC.md` §6, D31) nên Lead hạn chế/Manager/Chief không chạy trên pi. [P] tách `pi-*`/`claude-*`; bỏ phần Claude (hook, `modeId`, `Task`).
-- **Paseo 0.19.2:** [T] sàn 0.18.2, đo thật trên 0.18.2/0.19.1 (`SPEC.md` §7); [P] đo trên Paseo 0.2.5–0.10.3. Mọi hành vi Paseo trích (archive lan xuống con, hàng đợi, Paseo chỉ **thêm** vào system prompt) phải đo lại ở 0.19.2.
+- **Paseo 0.19.3:** [T] sàn 0.18.2, đo thật trên 0.18.2/0.19.1 (`SPEC.md` §7); [P] đo trên Paseo 0.2.5–0.10.3. Mọi hành vi Paseo trích (archive lan xuống con, hàng đợi, Paseo chỉ **thêm** vào system prompt) đo lại ở 0.19.3: hàng đợi sống qua restart (`experiments.md` X22); archive lan xuống con cùng workspace (mã, `agent-manager.ts:1070-1079`); Paseo chỉ thêm vào system prompt (`providers/pi/agent.ts:746-748`).
 - **Không daemon/DB/MCP riêng:** ticket, exactly-once, ngân sách ép, phát hiện compaction, thang câu hỏi bằng timer, hộp chờ đều cần tiến trình nền → chỉ lấy dạng quy ước + template + heartbeat Paseo + script CLI chỉ-đọc.
 - **Pi không có chỉ-đọc thật:** "reviewer không sửa", "Peer không push" chỉ là prompt + check (`status --porcelain`, pre-push hook).
 - **Lead hỏi Owner thẳng** (khác [P] cấm `AskUserQuestion`): 2 tầng nên chỉ còn tự quyết / hỏi Owner kèm lý do.
@@ -186,6 +186,6 @@ Nguồn: `README.md:155-176,763-808`; `prompts/lead.md:21-26`; `deep-dive:1000-1
 7. **Mục 19**: báo cáo không tự sửa; không writer thứ hai khi git state chưa rõ.
 8. **Mục 12 + 14**: prompt Peer/Reviewer/Validator ngắn + reviewer độc lập đúng SHA.
 9. **Mục 13**: `reopen` ba nhánh; CONFIRM/PARTIAL/CHALLENGE/BLOCK thay "hãy phản biện".
-10. **Mục 21 + 22**: recovery sau compaction + bàn giao từ bản ghi; kiểm lại cascade archive trên Paseo 0.19.2.
+10. **Mục 21 + 22**: recovery sau compaction + bàn giao từ bản ghi; cascade archive đã kiểm bằng mã 0.19.3 (mục 22).
 
 Số mục tinh hoa: 32

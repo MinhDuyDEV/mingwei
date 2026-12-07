@@ -2,7 +2,7 @@
 
 Ngày: 2026-12-06 · Chỉ đọc. Điều suy luận ghi "(suy luận)". Số từ, số dòng đo bằng `wc`/`grep -n`.
 
-**License (mọi mục):** cả hai repo **không có file license** → "chỉ lấy ý, viết lại". Ngoại lệ: 3 skill alliance (blast-radius, test-audit, friction) chuyển thể từ nguồn MIT/Apache-2.0 (pstack MIT, OpenClaw MIT, pi-herdsman Apache-2.0; `room/skills/*/NOTICE.md`). Muốn **chép** thì lấy từ repo gốc kèm ghi nguồn, không lấy bản alliance (NOTICE: "No additional redistribution rights are asserted", `alliance-friction/NOTICE.md:7`). Chưa kiểm repo gốc (suy luận).
+**License (mọi mục):** cả hai repo **không có file license** → "chỉ lấy ý, viết lại". Ngoại lệ: 3 skill alliance (blast-radius, test-audit, friction) chuyển thể từ nguồn MIT/Apache-2.0 (pstack MIT, OpenClaw MIT, pi-herdsman Apache-2.0; `room/skills/*/NOTICE.md`). Muốn **chép** thì lấy từ repo gốc kèm ghi nguồn, không lấy bản alliance (NOTICE: "No additional redistribution rights are asserted", `alliance-friction/NOTICE.md:9`). Chuỗi chuyển thể đi qua Seatwork (sting9k/seatwork), cũng không có license. Chưa kiểm repo gốc (suy luận).
 
 Ký hiệu: E = `/tmp/wf-research/linhlban150612_epistex`, A = `/tmp/wf-research/haohao3k_alliance-work`.
 
@@ -116,8 +116,8 @@ Ký hiệu: E = `/tmp/wf-research/linhlban150612_epistex`, A = `/tmp/wf-research
 
 ## 4. Xung đột với ràng buộc mingwei
 
-- **Paseo 0.19.2 vs plugin:** E ghim Paseo `>=0.17.2 <0.18` (`OVERVIEW.md:34`); A ghim 0.16.2 và chạy Paseo riêng cổng 6771 (analysis mục 4). Mọi thứ dựa plugin/hook/`role-gate` bị loại; giữ prompt, template, check.
-- **notifyOnFinish:** E tắt (`LEAD.md:136`, vì #6346); A dựa vào nó (`operating-contract.md:9`). Mingwei theo A; kiểm #6346 trên 0.19.2.
+- **Paseo 0.19.3 vs plugin:** E ghim Paseo `>=0.17.2 <0.18` (`OVERVIEW.md:34`); A ghim 0.16.2 và chạy Paseo riêng cổng 6771 (analysis mục 4). Mọi thứ dựa plugin/hook/`role-gate` bị loại; giữ prompt, template, check.
+- **notifyOnFinish:** E tắt (`LEAD.md:136`, vì #6346); A dựa vào nó (`operating-contract.md:10`). Mingwei theo A. Trên 0.19.3 thông báo về đúng cấp trên trực tiếp (`experiments.md` X2, X3) và vẫn cắt tin cuối ở 4.000 ký tự đầu (`notification.ts:31`).
 - **pi-only:** E có hỗ trợ pi (`.pi/settings.json`, Peer "all 65 catalog tools blocked" ≈ `pi-worker`); phần lớn kiểm chứng của A dùng Codex (quickstart, mục Demo). Cả hai: tool visibility không phải sandbox (E `AGENTS.md:9`; A `operations.md:841`) → giữ.
 - **Không daemon/DB/MCP riêng:** loại CLI `alliance-work` (`tell/handback/accept/obligations/members owner`), tool `epistex_*`, receipt store. Thay bằng file card/brief/handback + script stdlib.
 - **Heartbeat/schedule:** cả hai cấm; mingwei dùng.

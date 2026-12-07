@@ -3,7 +3,7 @@
 Repo: `/tmp/wf-research/epistex-dev_poteto-kit` @ `7d0e290`. Mọi `path:line` tính từ gốc repo đó.
 Viết tắt: **TS**=`templates/skills`, **TG**=`templates/guardrails`, **TA**=`templates/automation`, **TE**=`templates/evals`, **D**=`docs`.
 
-**License:** MIT (`LICENSE:1-3`, "Copyright (c) 2026 poteto-kit contributors"). Mọi mục dưới đây đều "chép được kèm ghi nguồn": thêm `mingwei/NOTICE.md` (file nguồn, commit `7d0e290`, dòng copyright MIT), như litter có `NOTICE.md`. Không chép lời trích tweet/talk của Lauren Tan như bảo chứng cho mingwei: `README.md:11` ghi kit là bản chắt lọc "unofficial".
+**License:** MIT (`LICENSE:1-3`, "Copyright (c) 2026 poteto-kit contributors"). Mọi mục dưới đây đều "chép được kèm ghi nguồn": thêm `mingwei/NOTICE.md` (file nguồn, commit `7d0e290`, dòng copyright MIT), như litter có `NOTICE.md`. Không chép lời trích tweet/talk của Lauren Tan như bảo chứng cho mingwei: `README.md:13` ghi kit là bản chắt lọc "unofficial".
 
 Kit viết cho Claude Code/Cursor/Codex; không nhắc pi hay Paseo (grep không thấy). Mọi mục đều cần "sửa cho pi+Paseo", ghi ở từng mục.
 
@@ -80,7 +80,7 @@ Kit viết cho Claude Code/Cursor/Codex; không nhắc pi hay Paseo (grep không
 **10. `doctor` chỉ-đọc, "từ chối chứ không lùi về mặc định", mã thoát, lỗi nêu đường đúng** · **Should** · tools (`mw doctor`) + paseo.json scripts
 - Là gì: `doctor` không ghi, trả lời "instance này có đáng lái không?" (ai giữ cổng, build còn mới không, thiếu tool/credential; exit 0/1). Từ worktree mà thiếu cờ chọn đích → **từ chối**, nêu cách sửa, không gắn vào cổng mặc định (sẽ lái nhầm phiên người rồi báo cáo sai build). Mã thoát: 0 pass, 1 fail, 2 dùng sai, 3 từ chối vì môi trường. Runtime pin kiểm **trước** khi dựng gì. Mọi lỗi của check **nêu đường đúng**.
 - Nguồn: `TS/verify-app/references/cli-contract.md:31-38,40-49,51-63,87-89`; `worktree-isolation.md:21-23`; `TG/architecture-contract.md:72-80`. MIT → chép hợp đồng, viết lại code.
-- Sửa: Paseo đã cấp `$PASEO_PORT` mỗi worktree nên **bỏ phần suy cổng từ hash** (`example/scripts/verify/port.ts:15-17`); giữ refuse khi `mw` chạy ở worktree mà thiếu `--repo/--head`; `mw doctor` đọc `paseo.json`, kiểm cổng/tool và trust của pi (§4). Bỏ `ss`/`/proc` (chỉ Linux, `example/README.md:135`).
+- Sửa: Paseo cấp `$PASEO_PORT` cho mỗi service của worktree (agent thì không có biến này, lấy cổng qua `list_workspace_scripts`) nên **bỏ phần suy cổng từ hash** (`example/scripts/verify/port.ts:15-17`); giữ refuse khi `mw` chạy ở worktree mà thiếu `--repo/--head`; `mw doctor` đọc `paseo.json`, kiểm cổng/tool và trust của pi (§4). Phần gọi tên tiến trình giữ cổng dùng `ss`, `lsof`, `/proc` rồi lùi về `ps` (`example/README.md:135`), nên chạy được trên macOS; mingwei không cần phần này vì cổng do Paseo cấp.
 
 **11. Kiểm hai chiều + "manifest gõ tay là lời khai, không phải kết quả"** · **Should** · tools (check-handback)
 - Là gì: `check-feature-map.sh` (POSIX, 62 dòng) kiểm thư mục↔file↔dòng index cả hai chiều. `check-coverage.mjs` fail với: id không ai phủ, id lạ, trùng, `skip` còn sót dù đã phủ, manifest không đọc được, **bản đồ rỗng** (thư mục sai không được pass). Cảnh báo: script tin file nó nhận, nên manifest phải do lệnh verify **sinh từ assertion đã pass**.

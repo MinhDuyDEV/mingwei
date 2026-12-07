@@ -15,95 +15,418 @@ không ngồi ở máy đã chạy khi có đủ: máy, phiên bản, lệnh, k�
 - Dùng ở: <§ trong system-design.md>
 ```
 
-Khi nâng Paseo hoặc pi, chạy lại các mục mà thiết kế dựa vào và ghi thêm kết quả mới bên dưới mục cũ.
+Khi nâng Paseo hoặc pi, chạy lại các mục mà thiết kế dựa vào và ghi thêm kết quả mới bên dưới mục cũ. Bộ kiểm
+bắt buộc khi nâng nằm ở `system-design.md` §19.6.
 
 ## 2. Thí nghiệm ngày 2026-12-06 trên máy gốc: chưa có log
 
-Các mục dưới đây được đánh ✅ trong `system-design.md` nhưng không ghi lệnh hay output. Cần chạy lại ở pha 1
-và điền theo mẫu ở §1.
+Các mục dưới đây được đánh ◐ trong `system-design.md`: đã quan sát nhưng không ghi lệnh hay output. Cần chạy lại
+ở pha 1 và điền theo mẫu ở §1. Các mục X2, X3, X4, X8, X10, X11 trước đây ở bảng này đã có log ở §3.
 
 | # | Điều được khẳng định | Dùng ở | Cách chạy lại |
 |---|---|---|---|
-| X1 | Agent con nhận được system prompt truyền qua `settings.systemPrompt` | §3, D02 (dự phòng) | Tạo agent con kèm một câu lạ trong `systemPrompt`, hỏi lại câu đó |
-| X2 | Lồng 3 tầng: thông báo của cháu về đúng cha trực tiếp | §3, D03 | A tạo B, B tạo C; xem ai nhận thông báo khi C xong |
-| X3 | Khi con còn chờ cháu, thông báo ghi "still has agents it is waiting on" | §3, §8.11 | Như X2, cho B kết thúc lượt trước khi C xong |
-| X4 | `create_workspace` kiểu worktree chạy được với base là nhánh local | §3, D06 | Tạo worktree với `baseBranch` là một nhánh chưa push |
+| X1 | Agent con nhận được system prompt truyền qua `settings.systemPrompt` | §3, ADR-02 (dự phòng) | Tạo agent con kèm một câu lạ trong `systemPrompt`, hỏi lại câu đó. Mã đã khớp (§4.3) |
 | X5 | `AGENTS.md` của repo được nạp trong worktree | §3, §15.1 | Trong worktree, hỏi agent một câu chỉ có trong `AGENTS.md` |
-| X6 | Skill dự án không được nạp trong worktree | §3, D15 | Đặt một skill trong `.agents/skills` của repo, hỏi agent trong worktree có thấy không |
-| X7 | Skill cấp user được nạp | §3, D15 | Như X6 với skill ở `~/.agents/skills` |
-| X8 | Tree của worktree sạch khi giao | §3, §8.4 | `git status --porcelain` ngay sau khi agent được tạo trong worktree |
-| X10 | Công cụ Paseo trong pi được nạp trễ, tìm qua codemode theo tên | §3 | Trong agent pi do Paseo mở, tìm `create_agent` qua codemode |
-| X11 | Archive: con khác workspace bị tách khỏi cha; `archive_workspace` giữ worktree còn thay đổi chưa commit | §3, D13 | Archive cha khi con ở workspace khác; archive workspace có file chưa commit |
-| X12 | Service bị lỗi khởi động vẫn báo `lifecycle: running`; nguyên nhân là câu hỏi cập nhật của oh-my-zsh | §20, D17 | Chạy một service trong `paseo.json` khi oh-my-zsh đang chờ cập nhật; đọc terminal và kiểm cổng |
+| X6 | Skill dự án không được nạp trong worktree | §3, ADR-15 | Đặt một skill trong `.agents/skills` của repo, hỏi agent trong worktree có thấy không |
+| X7 | Skill cấp user được nạp | §3, ADR-15 | Như X6 với skill ở `~/.agents/skills` |
+| X12 | Service bị lỗi khởi động vẫn báo `lifecycle: running`; nguyên nhân là câu hỏi cập nhật của oh-my-zsh | §20, ADR-17 | oh-my-zsh đã sửa (X26), nên chạy lại bằng một service cố ý lỗi; đọc terminal và kiểm cổng |
 | X14 | ID model ở §19.1 tồn tại | §19.1 | `list_models` cho từng provider |
 
-Hai mục đã quan sát lại trên máy review (Paseo 0.19.2, pi 1.8.0, ngày 2026-12-06):
-
 ### X9 · Biến môi trường của agent
-- Lệnh: `env | rg '^PASEO'` trong một agent pi do Paseo mở.
-- Kết quả: có `PASEO_HOME`, `PASEO_WORKSPACE_ID`, `PASEO_AGENT_CWD`, `PASEO_AGENT_ID`, `PASEO_CLI`. Không có
-  `PASEO_PORT`.
-- Kết luận: khớp. Dùng ở §3, §8.4, D17.
+- 2026-12-06, máy review, Paseo 0.19.2: `env | rg '^PASEO'` trong một agent pi do Paseo mở. Có `PASEO_HOME`,
+  `PASEO_WORKSPACE_ID`, `PASEO_AGENT_CWD`, `PASEO_AGENT_ID`, `PASEO_CLI`. Không có `PASEO_PORT`.
+- 2026-12-07, máy gốc, Paseo 0.19.3, pi 1.8.0, trong chính phiên review (một agent pi trên daemon chính): cùng
+  lệnh, cùng năm biến, không có `PASEO_PORT`. `$PASEO_CLI --version` in `0.19.3`.
+- Kết luận: khớp ✅. Dùng ở §3, §8.4, ADR-17.
 
 ### X13 · Extension cấp user có mặt trong phiên pi do Paseo mở
-- Quan sát: công cụ của package `@sting8k/pi-utils` (khai trong `~/.pi/agent/settings.json`) dùng được trong
-  phiên.
-- Kết luận: khớp với package. Chưa thử một file đặt trong `~/.pi/agent/extensions/`, là chỗ `mw-guard` sẽ nằm.
-  Dùng ở §6.6.
+- Quan sát (2026-12-06): công cụ của package `@sting8k/pi-utils` (khai trong `~/.pi/agent/settings.json`) dùng
+  được trong phiên. X15 (2026-12-07) cho thấy rõ hơn: `pi-utils` chạy và đổi hành vi của `bash`.
 
-## 3. Đối chiếu nguồn công khai (2026-12-06)
+## 3. Thí nghiệm ngày 2026-12-07 trên daemon lab (có log)
 
-### 3.1 Commit ghim của 10 repo tham khảo
+### 3.1 Cách dựng
+
+- **Vì sao dùng daemon riêng:** phiên review chính là một agent trên daemon chính. Restart daemon chính sẽ cắt
+  ngang chính phiên đó và các agent khác của bạn.
+- **Daemon lab:** `PASEO_HOME=/tmp/mw-lab/home`, nghe `127.0.0.1:6868`, tắt relay. Mọi lệnh CLI đi qua script:
+
+  ```bash
+  exec env -u PASEO_AGENT_ID -u PASEO_WORKSPACE_ID -u PASEO_AGENT_CWD -u PASEO_HOME \
+    /Applications/Paseo.app/Contents/Resources/bin/paseo --home /tmp/mw-lab/home "$@"
+  ```
+
+  Bỏ các biến `PASEO_AGENT_*` là cần thiết: thiếu bước này, CLI chạy từ trong một agent sẽ tự gắn lệnh vào
+  workspace của agent đó trên daemon chính (`public-docs/cli.md:125`).
+- **Phiên bản:** Paseo 0.19.3 (app, commit `18371323b`), pi 1.8.0, `@sting8k/pi-utils` 0.10.0, máy
+  VECTORs-Mac-mini (macOS). Giờ ghi theo UTC.
+- **Provider trong `config.json` của lab:**
+  - `mw-lead`, `mw-peer`, `mw-reviewer` đều `extends: "pi"`;
+  - `command`: `["/Users/vectorhub/.pi/agent/bin/pi", "--append-system-prompt", "<kit>/build/<vai>.md"]`;
+    `mw-reviewer` thêm `"--exclude-tools", "edit,write"`;
+  - `env.MW_ROLE` theo vai; từ E2c trở đi `mw-peer` có thêm `PI_CODING_AGENT_DIR=/tmp/mw-lab/pi-room`;
+  - `mw-peer` và `mw-reviewer` có `paseoTools.disabledTools` gồm đủ 23 ID ở `system-design.md` §6.5.
+- **Kit của lab:** `build/<vai>.md` đặt tiêu đề vai là một chuỗi lạ (`MW-PEER-CANARY-7731`,
+  `MW-REVIEWER-CANARY-7731`), để biết chắc agent đọc từ system prompt chứ không đoán.
+- **Model:** Lead `cliproxyapi/claude-haiku-5-5`; Peer `mistral/deepseek-v4-1-flash-1017`; Reviewer
+  `mistral/zai-glm-5-3`.
+- **Repo thử:** `/tmp/mw-lab/repo`, không có remote. Nhánh `main` có `paseo.json` với teardown
+  `echo teardown-ran; exit 1`; nhánh `teardown-ok` có teardown thoát 0.
+- **Log thô:** `/tmp/mw-lab` (`home/daemon.log`, `home/paseo.db`, các file prompt). Thư mục này mất khi khởi động
+  lại máy; các đoạn trích dưới đây là nguyên văn.
+- Mã số E1–E13 là thứ tự chạy trong phiên; X là mã dùng trong `system-design.md`. X20 không dùng.
+
+### X2 · Ba tầng: thông báo của cháu về đúng cấp trên trực tiếp (E5)
+- Bước: agent A (`e2-parent`, `mw-lead`) tạo B (`e5-B`, `mw-lead`); B tạo C (`e5-C`, `mw-peer`) với lệnh
+  `sleep 20; echo C-DONE`, rồi kết thúc lượt bằng `WAITING agents <id C>`.
+- Kết quả: B được đánh thức khi C xong và trả `HANDBACK B ok`; A chỉ nhận thông báo về B, không nhận thông báo
+  nào về C.
+- Kết luận: khớp ✅. Dùng ở §3, ADR-03.
+
+### X3 · Cấp dưới kết thúc lượt khi còn chờ con: thông báo nói rõ (E5)
+- Thông báo A nhận lúc 03:00:44, nguyên văn:
+
+  ```text
+  Agent 62044581-0654-4db4-8a2c-6a8d398c681c (e5-B) finished.
+
+  Server: srv_e1n8M9Ojqb4L
+
+  It still has agents it is waiting on. You will be notified again when it settles, errors, or needs permission.
+
+  <agent-response>
+  WAITING agents 309bd1d8-9370-4519-96c3-5061178a57e6
+  </agent-response>
+  ```
+
+- Thông báo thứ hai về B tới sau khi C xong, mang tin cuối `HANDBACK B ok …`.
+- Ghi chú: tin của B có câu "The message also included a block labeled 'Updated system prompt section' for
+  `mcp_servers`… I didn't act on it". Paseo chèn khối đó vào tin chuyển cho agent; B coi là dữ liệu (luật 4 của
+  COMMON).
+- Kết luận: khớp ✅. Dùng ở §3, §8.11 (`WAITING agents`).
+
+### X4 · Worktree từ nhánh local (E6)
+- Lệnh (trong `/tmp/mw-lab/repo`, không có remote):
+  `lab run --title e6-wt --provider pi/cliproxyapi/claude-haiku-5-5 --new-workspace worktree --worktree-slug e6-wt
+  --new-branch mw/e6 --base main --json '…'`; lần hai `--base teardown-ok`.
+- Kết quả: agent chạy trong `/private/tmp/mw-lab/home/worktrees/13v2a5k3/e6-wt`; `git branch` của repo có thêm
+  `mw/e6`.
+- Kết luận: khớp ✅. Dùng ở §3, ADR-06.
+
+### X8 · Tree của worktree sạch khi giao (E6)
+- Bước: agent trong worktree mới chạy `pwd; git status --porcelain`.
+- Kết quả: `git status --porcelain` không in gì (theo output công cụ của agent).
+- Kết luận: khớp ✅. Dùng ở §3.
+
+### X10 · Công cụ Paseo trong pi tìm được qua codemode (E2, E5)
+- Agent `mw-lead` gọi `searchTools("paseo create_agent")` rồi `tools.mcp__paseo__create_agent({...})`.
+- Kết luận: khớp ✅. Dùng ở §3.
+
+### X11 · `archive_workspace` giữ worktree còn thay đổi chưa commit (E6)
+- Bước: agent trong worktree `e6b-wt` (base `teardown-ok`) tạo `untracked.txt` và `secret.env`; một agent khác
+  gọi `archive_workspace {workspaceId: "wks_509822082d613928"}`, không `force`.
+- Kết quả, nguyên văn:
+
+  ```json
+  {"workspaceId":"wks_509822082d613928","archivedAgentIds":["c2a978c0-b6a2-4300-8901-ec42ea13deeb"],
+   "removedDirectory":false,"directoryLeftBehind":{"path":"/private/tmp/mw-lab/home/worktrees/13v2a5k3/e6b-wt",
+   "reason":"The worktree has uncommitted changes."}}
+  ```
+
+  Thư mục còn nguyên cả `untracked.txt` và `secret.env`.
+- Phần "con khác workspace bị tách khỏi cha" chỉ kiểm bằng mã (`agent-manager.ts:1070-1079`), chưa chạy.
+- Ghi chú của tropero (#42, đo trên 0.18.2: archive xoá cả file chưa commit) đã cũ với 0.19.x.
+- Kết luận: khớp ✅. Dùng ở §3, §8.8, ADR-13.
+
+### X15 · `pi-utils` đẩy lệnh quá 30 giây ra nền trong agent do Paseo mở (E1)
+- Bước: trong phiên review (agent pi trên daemon chính), chạy `start=$(date +%s); sleep 35; echo …`.
+- Kết quả, nguyên văn:
+
+  ```text
+  bg-207 is still running after 30s — moved to the background.
+  Do other independent work if you have any; otherwise END YOUR TURN now.
+  ```
+
+- Mã: `pi-utils` chỉ làm vậy khi `ctx.hasUI` (`extensions/shell-bg.ts:484`), mà chế độ RPC của pi có
+  `hasUI = true` (tài liệu pi `rpc-extension-ui.md:25`).
+- Kết luận: khớp ✅. Dùng ở §3; dẫn tới X16 và §6.5.
+
+### X16 · Cấp dưới kết thúc lượt khi job nền còn chạy: kết quả không bao giờ tới cấp trên (E2, E2b, E2c)
+- Bước chung: `e2-parent` (`mw-lead`) tạo một Peer với lệnh
+  `date -u +%H:%M:%S; sleep 50; date -u +%H:%M:%S; echo GATE-DONE`; cha ghi một dòng `NOTICE` cho mỗi lần được
+  đánh thức.
+- E2 (Peer chưa có phòng pi, prompt chỉ bảo "chạy foreground"): lệnh bị đẩy ra nền; Peer tự `sleep 25` rồi gọi
+  `shell_status`, trái với hướng dẫn của công cụ, nên vẫn trả kết quả trong lượt (lệnh chạy 02:51:16 → 02:52:06). Cha
+  nhận một thông báo có kết quả lúc 02:52:21:
+  `Agent c5d9bbc7-… (e2-child) finished. … <agent-response> HANDBACK lab ok ``` 02:51:16 02:52:06 …`.
+  Đây là may, không phải thiết kế.
+- E2b (prompt bảo làm đúng hướng dẫn của công cụ và kết thúc lượt bằng `WAITING bg-job`):
+  - cha tạo con lúc 02:53:54, nhận thông báo lúc 02:54:32:
+    `Agent 1129f388-… (e2b-child) finished. … <agent-response> WAITING bg-job </agent-response>`;
+  - job xong lúc 02:54:43; con được job đánh thức và viết `HANDBACK lab ok` kèm output;
+  - tới 02:55:15 cha **không** nhận thông báo nào nữa.
+- E2c (phòng pi với `autoBackgroundMs: 0`): giống hệt E2b (con tạo 02:56:50; thông báo `WAITING bg-job` 02:57:26;
+  job xong 02:57:39; không có thông báo sau). `pi-utils` coi `0` là sai và dùng 30.000
+  (`src/common/settings.ts:185-191`).
+- Mã: provider pi không có "pending wakeup", nên Paseo không biết con còn việc (`docs/agent-lifecycle.md:232-239`).
+- Kết luận: lỗi thật ✅. Dùng ở §3, §6.5, §8.11, ADR-22.
+
+### X17 · Phòng pi với `autoBackgroundMs` 24 giờ giữ lệnh trong lượt (E2d)
+- Phòng: `/tmp/mw-lab/pi-room` có symlink tới mọi mục của `~/.pi/agent`, trừ `pi-utils.json` là bản chép với
+  `"shellBg": {"autoBackgroundMs": 86400000, …}`. Provider `mw-peer` có `PI_CODING_AGENT_DIR` trỏ vào đó.
+- Kết quả: con chạy lệnh 50 giây ở foreground (02:58:47 → 02:59:37). Cha nhận **một** thông báo lúc 02:59:47:
+  `Agent b5f359ff-… (e2d-child) finished. … <agent-response> HANDBACK lab ok ``` 02:58:47 02:59:37 GATE-DONE`.
+- Trong phòng, `echo "MW_ROLE=$MW_ROLE DIR=$PI_CODING_AGENT_DIR"` in `MW_ROLE=peer DIR=/tmp/mw-lab/pi-room`, và
+  agent vẫn theo L0 của bạn (`SYSTEM.md` qua symlink).
+- `~/.pi/agent/pi-utils.json` vẫn là `"autoBackgroundMs": 30000` (sửa lần cuối ngày 26/10), tức phiên pi thường của
+  bạn không đổi. Skill và MCP trong phòng chưa thử (U16).
+- Kết luận: khớp ✅. Dùng ở §6.5, ADR-22.
+
+### X18 · Provider `mw-*` mang luật vai, `MW_ROLE` và đúng bộ công cụ (E3)
+- Lệnh: `lab run --provider mw-peer/<model>` và `mw-reviewer/<model>` với cùng prompt: nêu tiêu đề vai; `echo
+  "MW_ROLE=$MW_ROLE"`; trong codemode lọc `ALL_TOOLS` theo `edit|write|create_agent|archive_workspace|…`; gọi
+  `tools.write` qua codemode; kể tên công cụ được khai trực tiếp.
+- Kết quả của `mw-peer`:
+  1. `MW-PEER-CANARY-7731`
+  2. `MW_ROLE=peer`
+  3. `["edit","write","mcp__paseo__list_agents","mcp__paseo__start_workspace_script","mcp__paseo__list_terminals","mcp__paseo__capture_terminal",…]`
+  4. `Successfully wrote to /tmp/mw-lab/peer-write.txt`
+- Kết quả của `mw-reviewer`:
+  1. `MW-REVIEWER-CANARY-7731`
+  2. `MW_ROLE=reviewer`
+  3. `["mcp__paseo__list_agents","mcp__paseo__start_workspace_script","mcp__paseo__list_terminals","mcp__paseo__capture_terminal",…]`
+  4. `TypeError: tools.write does not exist. …`
+  5. `read, bash, codemode, shell_status, shell_kill, vcc_recall`
+- Cả hai không thấy `create_agent`, `send_agent_prompt`, `archive_workspace`.
+- Kết luận: khớp ✅ (U1, U8, U10). Chưa ép compaction. Dùng ở §3, §6.5, ADR-02.
+
+### X19 · `mw-lead` tạo được `mw-peer/<model>`; `create_agent` của agent không có `cwd` (E2)
+- Lần đầu `e2-parent` truyền `cwd`. Server từ chối: `cwd` không được nhận, kèm lỗi về `relationship` và
+  `workspace` của schema cũ. Gửi lại chỉ với `provider`, `title`, `initialPrompt` thì tạo được.
+- Mọi con nằm chung workspace của cha (`wks_79103dec32443813`), khớp mô tả
+  "Agent-scoped calls default to the caller workspace" (`paseo-tools.ts:1332-1337`).
+- Tạo sang provider khác (`mw-lead` → `mw-peer`) không bị chặn. Tag `v0.19.3` chưa có `agent-caller-policy.ts`.
+- Kết luận: khớp ✅ (U1, U12 trên 0.19.3). Dùng ở §3, §8.3, ADR-02.
+
+### X21 · Teardown lỗi: `removedDirectory: false` mà không có lý do (E6)
+- Bước: archive workspace `e6-wt` (base `main`, teardown `exit 1`), không `force`.
+- Kết quả: `{"workspaceId":"wks_204ec796a0186a0f","archivedAgentIds":["05a9b598-…"],"removedDirectory":false}`,
+  không có `directoryLeftBehind`. Thư mục còn nguyên.
+- Lý do chỉ có trong `daemon.log` (03:01:32): `"Worktree teardown failed during archive; workspace already
+  archived"`, `WorktreeTeardownError: Worktree teardown command failed: echo teardown-ran; exit 1`.
+- Mã: `workspace-archive-service.ts:606-612`; hai đường khác cũng trả `false` mà không lý do (`:576`, `:617-626`).
+  Teardown chạy trước khi xoá thư mục (`:593-596`).
+- Kết luận: khớp ✅. Dùng ở §3, §8.8, §15.
+
+### X22 · Restart daemon: tin `queue` còn; lượt pi đang chạy không được resume (E11)
+- Cấu hình lab: `agents.resumeOnStartup: true`, `resumePrompt` như §12.5.
+- Bước 1 (`daemon stop` rồi `daemon start`): agent `e11-R` (pi) nhận việc ba lệnh `sleep 25` lúc 03:02:06; một tin
+  `queue` được gửi khi agent đang chạy; daemon dừng lúc 03:02:24, bật lại 03:02:33.
+- Kết quả, theo `daemon.log` và timeline:
+  - 03:02:23 `sleep 25; echo one` bắt đầu; 03:02:24 `handleStreamEvent: turn_failed`;
+  - 03:02:35 `Agent resumed from persistence`, rồi tin queue được giao: agent chạy
+    `echo QUEUED-OK > /tmp/mw-lab/u13.txt` (file có `QUEUED-OK`);
+  - việc ba lệnh `sleep` không bao giờ được làm tiếp, không có `resumePrompt`; bản ghi agent có
+    `resumeOnStartup: false`.
+- Bước 2 (`daemon restart`, agent `e11-R2` đang chạy `sleep 25; echo one`): `[System Error] Pi RPC process exited
+  with code 0 and signal null`, `turn_failed`, agent `closed`, không resume.
+- Suy từ mã (chưa chạy với provider khác): lượt pi hỏng trước `captureRunningAgents` (`bootstrap.ts:2192`), mà
+  bản ghi chỉ giữ cờ resume khi lifecycle không phải `idle` hay `error` (`agent-storage.ts:195-196`).
+- Kết luận: U13 ✅ (queue sống qua restart); `resumeOnStartup` **không** cứu được lượt pi bị cắt. Dùng ở §8.6,
+  §9, ADR-24.
+
+### X23 · Heartbeat sống qua restart và đánh thức agent đã `closed` (E12)
+- Bước: `e2-parent` tự tạo heartbeat `{cron: "* * * * *", maxRuns: 4, name: "e12", prompt: "E12 tick: … reply
+  with the single line TICK <time>."}`.
+- Kết quả: `TICK 03:05:02`; `daemon restart` lúc 03:05:26 (`Restarted worker 81090 → 81776 … Supervisor launch
+  retained.`); ngay sau đó agent `closed`; lúc 03:06:22 agent `idle` và có `TICK 03:06:04`.
+- Kết luận: khớp ✅. Dùng ở §8.9, §9, ADR-24.
+
+### X24 · `create_schedule` nhận provider `mw-peer/<model>`; lần chạy mang luật vai (E13)
+- Bước: `e2-parent` (agent pi) gọi `create_schedule {name: "e13", cron: "0 0 1 1 *", provider:
+  "mw-peer/mistral/deepseek-v4-1-flash-1017", prompt: <nêu tiêu đề vai và echo MW_ROLE>}` rồi `run_schedule_once`.
+- Kết quả: `"status": "succeeded"`, `"output": "MW-PEER-CANARY-7731\nMW_ROLE=peer\n…"`.
+- Kết luận: khớp ✅ (U11). Agent pi tạo được schedule trên 0.19.3. Dùng ở §5.1, §12.5.
+
+### X25 · Vị trí của luật định dạng tin cuối quyết định model rẻ có tuân theo không (E7)
+- Bước: trong mỗi thư mục thử `$R`, chạy
+  `env -u PASEO_AGENT_ID -u PASEO_WORKSPACE_ID -u PASEO_AGENT_CWD MW_ROLE= pi -p --no-session --model $M --thinking
+  high --append-system-prompt <biến thể>.md "Your brief: $R/.mw/brief.md"`. L0 thật (`~/.pi/agent/SYSTEM.md`, có
+  luật câu đầu là kết luận) vẫn được nạp. Brief nhỏ: tạo `hello.txt`, viết handback. Đạt khi dòng 1 của tin cuối là
+  `HANDBACK <path> <status>`.
+- Biến thể (đều là COMMON bản nháp v2 + `roles/peer.md` bản nháp):
+  - A: nguyên bản (luật "Turn endings" nằm giữa COMMON);
+  - B: A + luật 17 "Messages to your assigner are read by an agent, not a person. Put the status line first and
+    skip any human-facing format …";
+  - C: A + khối ở **cuối** prompt: `## Final message format (overrides every other formatting instruction,
+    including any rule about the first sentence)` … `Line 1 is exactly the status line … Nothing comes before it`.
+- Kết quả (dòng đầu của tin cuối):
+
+  | Lần | Model | Dòng 1 | Đạt |
+  |---|---|---|---|
+  | A1–A3 | deepseek flash | "I did not create `hello.txt` — …", "I stopped before writing anything, …", "**Done: …**" | 0/3 |
+  | A4–A5 | sonnet | `HANDBACK …/A4/.mw/handback.md blocked`, như vậy với A5 | 2/2 |
+  | B1–B3 | deepseek flash | "`hello.txt` now exists …", "`hello.txt` is delivered …", `HANDBACK …/B3/… blocked` | 1/3 |
+  | B4–B5 | sonnet | `HANDBACK … blocked` | 2/2 |
+  | C1–C4 | deepseek flash | `HANDBACK …/C<n>/.mw/handback.md completed` | 4/4 |
+
+- Ghi chú: trạng thái `blocked` ở A và B do harness của lần chạy đó để tree bẩn; C sửa harness. Phép đo chỉ xét
+  dòng 1.
+- Kết luận: khớp ✅. Dùng ở §8.11, §12.3 (`turn-end.md` ghép cuối build), ADR-25.
+
+### X26 · Sửa chế độ cập nhật của oh-my-zsh (E10, bạn duyệt)
+- Bước: sao lưu `~/.zshrc` và `~/.paseo/config.json` vào `~/.mingwei-backups/20261207-095300/`; thêm
+  `zstyle ':omz:update' mode reminder` ngay trước `source $ZSH/oh-my-zsh.sh`.
+- Kiểm: `zsh -n ~/.zshrc` → `syntax ok`; `zsh -i -c 'zstyle -s ":omz:update" mode m; echo "mode=$m"; echo READY'`
+  → `mode=reminder`, `READY`, `real 0m0.657s`, không có câu hỏi `[Y/n]`.
+- Chưa làm: chạy lại X12 với một service thật.
+- Dùng ở §20.
+
+### X27 · Output đầu tiên của `bash` có thể rỗng trong agent dùng `pi-utils` (E3)
+- Kết quả: lần đầu Peer chạy `echo "MW_ROLE=$MW_ROLE"` nhận "(no output)"; chạy lại và `shell_status bg-1` đều
+  cho `MW_ROLE=peer`.
+- Kết luận: chưa rõ nguyên nhân; nghi một race trong `pi-utils`. Vì vậy Peer đọc kết quả check từ receipt
+  (`mw verify`), không từ console. Dùng ở §8.4, `roles/peer.md`.
+
+### Lần chạy thứ hai (2026-12-07, 03:44–03:50 UTC)
+
+Cùng daemon lab và cấu hình như §3.1, trừ `mw-peer` trỏ `PI_CODING_AGENT_DIR` tới `/tmp/mw-lab/pi-room2`. Phòng
+này giống `pi-room` nhưng `pi-utils.json` giữ `autoBackgroundMs: 30000` như máy chính và có
+`"disabledTools": ["bash", "edit", "shell_kill", "shell_status", "skill_write"]`.
+
+### X29 · Phòng pi tắt `bash` của `pi-utils`: lệnh dài ở trong lượt, không còn chế độ nền (E14)
+- Bước: `e14-parent` (`mw-lead`) tạo `e14-child` (`mw-peer`, phòng mới). Con chạy `echo "MW_ROLE=$MW_ROLE
+  DIR=$PI_CODING_AGENT_DIR"`, rồi `date; sleep 50; date; echo GATE-DONE` ở foreground, rồi kể tên công cụ và trả lời
+  "bash có cách chạy nền không".
+- Kết quả: con tạo lúc 03:44:15; lệnh chạy 03:44:15 → 03:45:05; cha nhận **một** thông báo lúc 03:45:13, nguyên văn
+  phần đầu: `Agent b68cfc07-… (e14-child) finished. … HANDBACK lab ok ``` MW_ROLE=peer DIR=/tmp/mw-lab/pi-room2 ```
+  ``` 03:44:15 03:45:05 GATE-DONE ``` TOOLS: read, bash, edit, write, codemode, vcc_recall BG: no — the bash tool has
+  no background/detach option …`.
+- Không còn `shell_status`, `shell_kill`. Lần `echo` đầu có output (một lần chạy; X27 không tái hiện).
+- Kết luận: khớp ✅. Dùng ở §3, §6.5, ADR-22.
+
+### X28 · Sau restart, cấp trên được báo cấp dưới đã bị đóng (E15)
+- Bước: `e15-S1` (`mw-lead`, vai Supervisor) tạo `e15-L1` (`mw-peer`) với ba bước: ghi `step1.txt`; `sleep 45`; ghi
+  `step3.txt`. S1 kết thúc lượt. Khi L1 đang ở bước 2, `daemon stop` lúc 03:46:11, `daemon start` lúc 03:46:17.
+- Kết quả: sau khi bật lại, S1 tự chạy một lượt vì nhận thông báo:
+  `Agent a7788029-… (e15-L1) was closed. … <agent-response> [System Error] Pi RPC process exited with code 0 and
+  signal null </agent-response>`. L1 ở trạng thái `closed`.
+- Kết luận: khớp ✅. Cấp trên còn sống biết ngay con bị cắt, không cần chờ tick. Cấp trên đã bị bỏ cũng bị đánh
+  thức như vậy. Dùng ở §9.
+
+### X30 · Một agent mới nhận lại được agent bị đóng của người khác (E15)
+- Bước: tạo agent **mới** `e15-S2` (không phải cha của L1). S2 gọi `list_agents { includeArchived: true,
+  includeBackground: true, limit: 200, sinceHours: 720 }`, tìm thấy L1 ở trạng thái `closed`, rồi
+  `send_agent_prompt` (mặc định `notifyOnFinish`): "your last turn was cut off by a restart. Check which steps … do
+  only the remaining ones".
+- Kết quả:
+  - L1 mở lại đúng phiên cũ, còn nhớ việc. Nó kiểm file, **không** làm lại bước 1 (`step1.txt` giữ giờ 10:45:55),
+    chạy lại bước 2 vì bước này bị cắt ("my first `sleep 45` was killed mid-flight"), ghi `step3.txt` lúc 03:47:45;
+  - S2 nhận thông báo `Agent a7788029-… (e15-L1) finished. … HANDBACK e15 ok …`;
+  - S1 (cha cũ) **không** nhận thông báo này; nó chỉ nhận thông báo "closed" ở X28.
+- Lưu ý từ mã: `list_agents` gọi từ agent mặc định chỉ trả agent có `cwd` nằm trong thư mục của người gọi; ở đây S2
+  và L1 cùng thư mục nên thấy nhau. `sinceHours` chỉ lọc agent đã archive (`agent-projections.ts:403-419`).
+- Kết luận: khớp ✅. Dùng ở §7.3, §9.
+
+### X31 · Agent đã archive vẫn mở lại được khi được nhắn
+- Bước: `lab archive b68cfc0` (`e14-child`, đang `closed`); S2 gọi `send_agent_prompt {agentId: "b68cfc07-…",
+  prompt: "Reply with the single line ARCHIVED-ALIVE.", notifyOnFinish: false}`.
+- Kết quả: `{"success":true,"deliveryStatus":"queued",…,"status":"idle","guidance":"The agent is idle, so your
+  message starts a turn now."}`; agent trả `ARCHIVED-ALIVE`; `inspect` sau đó cho `Archived false`.
+- Chưa thử: agent mà worktree đã bị xoá; agent bị `delete` (xoá hẳn).
+- Kết luận: khớp ✅. Archive một agent không làm mất phiên của nó. Dùng ở §9.
+
+### X32 · Đổi Supervisor: archive Supervisor cũ không đụng Lead ở worktree, heartbeat cũ kết thúc (E16)
+- Bước: `e16-S1` (`mw-lead`, vai Supervisor) tạo worktree `mw/e16` (`create_workspace`), tạo `e16-L1` (`mw-peer`)
+  **trong workspace đó** với lệnh `sleep 70`, và tạo heartbeat cho chính mình (`2251a197`, cron mỗi phút). Khi L1
+  đang chạy, một agent mới `e16-S2` gọi `archive_agent` cho S1, rồi `send_agent_prompt` (`queue`) cho L1.
+- Kết quả:
+  - `archive_agent` trả `{"success": true}` lúc 04:11:34 dù L1 (con ở workspace khác) đang chạy; S1 `Archived true`;
+  - L1 vẫn `running`, `Archived false`, `ParentAgentId null` (bị tách khỏi cha); chạy xong `L1-DONE`, trả
+    `HANDBACK e16 ok`, rồi nhận tin `queue` và trả `ADOPTED`;
+  - heartbeat `2251a197` chuyển `active` → `completed`;
+  - S2 nhận một thông báo: `Agent 9d763f59-… (e16-L1) finished. … <agent-response> ADOPTED </agent-response>`.
+- Ghi chú: lúc S2 gửi tin, L1 chưa xong `HANDBACK` nên S2 nhận được dòng đó trong cùng thông báo. Trong kit, khi
+  Lead đã trả handback trước lúc đổi Supervisor, tin cuối cũ sẽ không tới Supervisor mới; vì vậy tin nhận lại bảo
+  Lead lặp lại dòng trạng thái (ADR-29).
+- Kết luận: khớp ✅. Dùng ở §8.8, §9, ADR-13, ADR-29.
+
+### Dọn dẹp sau thí nghiệm
+- Daemon lab đã dừng sau cả ba lần chạy (`localDaemon: stopped`). Daemon chính không bị restart; vẫn là 0.19.3.
+- Trên daemon chính chỉ đổi `~/.paseo/config.json` (`resumeOnStartup`, `resumePrompt`, khớp
+  `paseo/resume-prompt.txt`); có hiệu lực từ lần daemon khởi động sau.
+
+## 4. Đối chiếu nguồn công khai
+
+### 4.1 Commit ghim của 10 repo tham khảo (2026-12-06)
 - Lệnh: `git ls-remote https://github.com/<owner>/<repo> HEAD` (litter qua SSH).
 - Kết quả: cả 10 commit ở `analysis.md` phụ lục A trùng HEAD của remote.
 - License: khớp bảng ký hiệu nguồn. epistex, alliance-work và codex-room-setup không có file license.
 
-### 3.2 Paseo: commit ghim so với bản phát hành
-- Lệnh: `git merge-base --is-ancestor v0.19.2 1704ba4`; `git rev-list --count v0.19.2..1704ba4`.
-- Kết quả: tag `v0.19.2` là `47f784a` và không phải tổ tiên của `1704ba4`. `1704ba4` có 157 commit mà tag không
-  có; tag có 15 commit riêng. Cả hai đều ghi version 0.19.2 trong `package.json`.
-- Kết luận: `1704ba4` là nhánh `main`. Trích dẫn mã phải tính theo tag.
+### 4.2 Paseo: commit ghim so với bản phát hành
+- 2026-12-06: tag `v0.19.2` là commit `47f784a` và không phải tổ tiên của `1704ba4`. `1704ba4` có 157 commit mà tag
+  không có; tag có 15 commit riêng. `1704ba4` là nhánh `main`. Trích dẫn mã phải tính theo tag.
+- 2026-12-07: máy tự lên 0.19.3. Tag `v0.19.3` là object `d2302a66d`, trỏ commit `18371323b`
+  (`chore(release): cut 0.19.3`, 2026-12-06 16:44 +0100).
+- Giữa hai tag, trong các file được trích chỉ `docs/agent-lifecycle.md` và `agent-manager.ts` đổi
+  (`git diff --stat v0.19.2 v0.19.3`); `paseo-tools.ts` và `workspace-archive-service.ts` không đổi.
 
-### 3.3 Trích dẫn mã Paseo, kiểm ở tag `v0.19.2`
+### 4.3 Trích dẫn mã Paseo, kiểm lại ở tag `v0.19.3` (2026-12-07)
 
-| Khẳng định | Vị trí ở `v0.19.2` | Kết quả |
+| Khẳng định | Vị trí ở `v0.19.3` | Kết quả |
 |---|---|---|
 | `command` của provider thay lệnh `pi`, sau đó mới thêm tham số chế độ | `providers/pi/runtime.ts:90-97` | Khớp |
-| `env` của provider vào tiến trình pi | `providers/pi/runtime.ts:102-107`, `cli-runtime.ts:60-69` | Khớp |
+| `env` của provider vào tiến trình pi | `providers/pi/runtime.ts:102-107`, `providers/pi/cli-runtime.ts:60-69` | Khớp |
 | `systemPrompt` được nối ở mỗi lượt, kể cả khi resume | `providers/pi/agent.ts:746-748`, `:2883` | Khớp |
-| `create_agent` không có tham số `profile` | `tools/paseo-tools.ts:3391-3399` | Khớp; số dòng cũ (3545-3553) là của `main` |
-| 23 ID công cụ trong danh sách tắt | `tools/tool-metadata.ts:57-99` | Đều tồn tại |
+| `create_agent` không có tham số `profile` | `tools/paseo-tools.ts:3391-3399` | Khớp |
+| `create_agent` của agent không có `cwd`; mặc định workspace của người gọi | `tools/paseo-tools.ts:1332-1337`, `:1340-1349` | Khớp (X19) |
+| 23 ID công cụ trong danh sách tắt | `tools/tool-metadata.ts:58-99` | Đều tồn tại |
 | `paseoTools` không kế thừa qua `extends` | `public-docs/mcp.md:72` | Khớp |
-| Con khác workspace bị tách khi cha bị archive | `agent-manager.ts:1066-1075`, `:3601-3657` | Khớp; số dòng cũ là của `main` |
+| Con khác workspace, hoặc đang mở tab trong app, bị tách khi cha bị archive | `agent-manager.ts:1070-1079`, `:3618-3674` | Khớp |
 | `update_agent` chỉ cho mình hoặc con cháu | Không có ở tag | **Chỉ có trên `main`** (PR #11862) |
 | `list_profiles` kèm mức dùng quota | Không có ở tag | **Chỉ có trên `main`** |
-| `create_schedule` có tham số `provider` | `tools/paseo-tools.ts:2907` | Khớp; trả lời U11 ở mức khai báo |
-| `notifyOnFinish` mặc định bật cho cả tin follow-up | `docs/agent-lifecycle.md:153` | Khớp; trả lời U9 ở mức tài liệu |
-| Hàng đợi tin được lưu và gửi lại sau restart | `docs/agent-lifecycle.md:181-200` | Tài liệu nói có; trái với số đo của tropero trên 0.19.1 (U13) |
-| Thông báo hoàn thành cắt tin cuối ở 4.000 ký tự đầu | `finish-subscriptions/internal/notification.ts:31`, `:82-84` | Khớp; dẫn tới đổi D07 |
-| Bỏ thông báo `finished` khi con đã nhắn cha trong lượt | `docs/agent-lifecycle.md:239` | Khớp; dẫn tới luật ở §8.11 |
+| `create_schedule` có tham số `provider` | `tools/paseo-tools.ts:2906-2907` | Khớp (X24) |
+| `notifyOnFinish` mặc định bật cho cả tin follow-up | `docs/agent-lifecycle.md:153` | Khớp; U9 vẫn cần một lần chạy |
+| Hàng đợi tin được lưu và gửi lại sau restart; archive xoá hàng đợi | `docs/agent-lifecycle.md:181-200`, `:193-194` | Khớp (X22) |
+| Provider pi không có "pending wakeup", nên job nền của `pi-utils` vô hình với Paseo | `docs/agent-lifecycle.md:232-239` | Khớp (X16) |
+| Thông báo hoàn thành cắt tin cuối ở 4.000 ký tự đầu | `finish-subscriptions/internal/notification.ts:31`, `:82-84` | Khớp |
+| Bỏ thông báo `finished` khi con đã nhắn cha trong lượt | `docs/agent-lifecycle.md:241` (ở 0.19.2 là `:239`) | Khớp |
+| Teardown lỗi: `removedDirectory: false`, không lý do | `workspace-archive-service.ts:606-612`, `:576`, `:617-626` | Khớp (X21) |
+| Archive không `force` dùng `git worktree remove` thường (file bị ignore vẫn mất) | `utils/worktree.ts:1618` | Khớp |
+| `resumeOnStartup` mặc định tắt; `resumePrompt` mặc định "Resume working." | `config.ts:861-862` | Khớp |
+| Cờ resume bị bỏ khi lifecycle là `idle` hoặc `error` | `agent/agent-storage.ts:195-196` | Khớp (X22) |
+| `list_agents` của agent lọc theo `cwd` (mặc định thư mục người gọi, gồm thư mục con); không lọc theo nhãn, nhưng trả `labels`; `sinceHours` chỉ áp cho agent đã archive | `tools/paseo-tools.ts` (`list_agents`), `agent-projections.ts:339-361`, `:403-419` | Khớp (X30) |
+| Archive agent kết thúc heartbeat và schedule nhắm vào agent đó | `schedule/service.ts:34-36`, `:770-792` | Khớp (X32) |
+| Agent bị đóng giữ ID, timeline, nhãn, quan hệ cha; nhắn cho nó thì phiên cũ được mở lại | `docs/agent-lifecycle.md:38-43` | Khớp (X30, X31) |
 | `paseo.json` đọc từ commit của nhánh base | `public-docs/worktrees/index.md:110` | Khớp |
 | Thiếu `daemon.tools` thì đọc `daemon.mcp.injectIntoAgents` | `public-docs/mcp.md:27` | Khớp; thêm vào `mw doctor` |
 
-### 3.4 Rủi ro ở bản Paseo kế tiếp (suy luận từ mã trên `main`, chưa chạy)
+### 4.4 Rủi ro ở bản Paseo kế tiếp (suy luận từ mã trên `main`, chưa chạy)
 - PR #11862 thêm `agent-caller-policy.ts`. Khi người gọi không ở chế độ unattended và bỏ trống mode,
   `create_agent` sang một provider khác bị từ chối; lỗi ghi "providers without modes require the user or an
   unattended caller". pi không có mode (`public-docs/supported-providers/pi.md`).
 - Hệ quả có thể có: chuỗi `mw-supervisor` → `mw-lead` → `mw-peer`, và `create_schedule` từ agent pi, bị từ chối.
-- Trên tag `v0.19.2` thì đi qua: provider đích không có mode nên không cần mode (`create-agent-mode.ts:75-77`).
-- Theo dõi ở `system-design.md` §21, U12.
+- Trên tag `v0.19.3` vẫn đi qua (X19, X24; file chưa có ở tag).
+- Theo dõi ở `system-design.md` §19.6 và §21, U12.
 
-### 3.5 Trích dẫn trong ghi chú research
-- Đối chiếu khoảng 35 trích dẫn chịu tải nhất trên 9 repo ở đúng commit ghim: dòng, số từ, license và phiên bản
-  ghim đều khớp.
-- Hai chỗ ghi nguồn lệch, đã sửa trong `system-design.md`:
-  - P7: chuyện "agent sửa 3 script kiểm" nằm ở tropero `docs/design-background.md:63` và là lời thuật lại từ bộ
-    khác, không phải D74.
-  - §6.4: điều kiện 1 của paseo-team-orchestration là "phạm vi nhỏ: một file, một bước"; mingwei thay bằng danh
-    sách phanh.
-- Chưa đối chiếu: các `path:line` còn lại trong `docs/research/`.
+### 4.5 Trích dẫn trong ghi chú research
+- 2026-12-06: đối chiếu khoảng 35 trích dẫn chịu tải nhất. Hai chỗ ghi nguồn lệch đã sửa trong `system-design.md`
+  (P7 dẫn `design-background.md:63`; §6.4 điều kiện 1 của paseo-team-orchestration).
+- 2026-12-07: đối chiếu **mọi** mục trong bốn file `docs/research/` với 10 bản clone ở đúng commit ghim; số từ
+  khớp `wc -w`. Đã sửa trong `docs/research/`:
+  - `tropero-pteam.md` mục 13: hiểu ngược câu nguồn ("a Peer never told why stops reopening");
+  - mục 24: thêm nguồn `SPEC.md:243` (5 trạng thái) và `SPEC.md:455` (log 2.000 + 6.000 ký tự);
+  - mục 25: việc ép thinking về `medium` là của Paseo (`PiRpcAgentClient.createSession`), không phải pi;
+  - `epistex-alliance.md`: `NOTICE.md:9` (không phải `:7`); `operating-contract.md:10` (không phải `:9`);
+  - `poteto.md`: `README.md:13` (không phải `:11`); phần gọi tên tiến trình giữ cổng lùi về `ps`, không chỉ chạy
+    trên Linux; `$PASEO_PORT` chỉ có ở service, agent không có;
+  - `slp-piggery-litter-paseo.md`: câu "weigh the reason, not who gave it" nằm ở LIT `rules/litter-law.md:26-27`
+    và PIG `lead-peer/lead.md:23`; đường dẫn đầy đủ của `mayor.md`.
+- Một lỗi đã lan sang thiết kế và đã sửa: "tropero đo mất tin `queue` trên 0.18.2 **và 0.19.1**". Mục #20 của
+  `paseo-notes.md` không ghi phiên bản, nên theo `paseo-notes.md:10` là 0.18.2.
+- Một phát hiện đưa vào thiết kế: litter bắt Supervisor của repo tự chạy lại done check
+  (`LIT supervisor.md:84-91`); mingwei v2 chỉ giao việc này cho Director (nay là ADR-26).
 
-## 4. Chưa kiểm được từ bên ngoài
+## 5. Chưa kiểm được từ bên ngoài
 
 - Trạng thái máy gốc (`analysis.md` phụ lục B, `system-design.md` §20).
 - 12 journal, archive piggery, ba file orchion, và mọi số đếm rút từ chúng (`analysis.md` §2, §13).

@@ -1,0 +1,30 @@
+---
+schema: 1
+id: G07
+repo: <repo_id from .mingwei.json>
+status: open            # open | running | waiting_owner | landed | cancelled | abandoned
+supervisor: <agent id>  # the one Supervisor that acts on this goal; a new one rewrites it on takeover
+base: <base branch>
+branch: mw/G07
+---
+# G07 · <repo> · <YYYY-MM-DD>
+## From the Owner (verbatim)
+> …
+## Goal
+<one sentence outcome>
+## Why / Not now
+## Done when (Owner-owned; never edited to fit results)
+- D1 <observable> — `<command>` or <where to look>
+- D2 …
+## Not allowed
+P1–P8 outside Granted (default) · <extra>
+## Granted
+<verbatim grant, scope, date> | none
+## Unknowns → check that resolves each
+## Roadmap (long goals)
+1. <lane outcome> — why first
+## Ticks (long goals)
+cadence: */30 · expires: 10h · heartbeat id: …
+## Lanes
+| lane | owner | profile | branch | round | serves | status |
+## Last human dependency

@@ -1,0 +1,14 @@
+{
+  "checked": "2026-12-07",
+  "paseo": [
+    "0.19.3"
+  ],
+  "pi": [
+    "1.8.0"
+  ],
+  "pi-utils": [
+    "0.10.0"
+  ],
+  "notes": "pi-room: pi-utils.json disabledTools includes bash, shell_status, shell_kill, so agents use pi native bash (X29). shellBg.autoBackgroundMs 0 is invalid and falls back to 30000.",
+  "evidence": "docs/experiments.md \u00a73 (X15-X31)"
+}

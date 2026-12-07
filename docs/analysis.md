@@ -2,7 +2,7 @@
 
 Ngày: 2026-12-06 · Trạng thái: **bản nháp để review, chưa triển khai gì trong repo**.
 
-> Thiết kế để dựng nằm ở `system-design.md` (v2). File đó thay phần 5–9 của file này. Bảng model 7.2 ở đây đã
+> Thiết kế để dựng nằm ở `system-design.md` (v3). File đó thay phần 5–9 và §13 của file này. Bảng model 7.2 ở đây đã
 > cũ. Chữ "mandate" ở đây nay gọi là **goal** (theo poteto-kit), và mô hình vai đã đổi thành Supervisor → Lead → Peer.
 
 > **Đính chính sau review độc lập** (chi tiết ở `experiments.md`; thân file giữ nguyên làm dữ liệu gốc):
@@ -13,6 +13,15 @@ Ngày: 2026-12-06 · Trạng thái: **bản nháp để review, chưa triển kh
 > - §13.1 A6 và §13.5: U9 và U11 đã có câu trả lời từ tài liệu Paseo; còn thiếu một lần chạy xác nhận.
 > - §2 và §12.3: tỷ lệ rework 0,11 chưa đối chiếu được; `litter/README.md:144` ghi "Chưa chạy với một team thật".
 > - §13.1 A4 nhắc tick 45 phút; v2 dùng 30 phút, vì cron `*/45` không đều.
+>
+> **Đính chính ngày 2026-12-07** (review lần hai và thí nghiệm trên Paseo 0.19.3, `experiments.md` §3):
+> - §13.1 A5: tropero đo mất tin `queue` chỉ trên 0.18.2 (`paseo-notes.md:10`; mục #20 không ghi bản khác), không
+>   phải cả 0.19.1. Trên 0.19.3 tin `queue` sống qua restart (X22). Vẫn ghi câu trả lời vào file trước, vì archive
+>   xoá hàng đợi và compaction tóm tắt tin.
+> - U1, U8, U10, U11, U12, U13 đã có kết quả chạy thật (X18, X19, X22, X24). U9 còn mở.
+> - Một lỗi mới không có ở đây: `pi-utils` đẩy lệnh quá 30 giây ra nền, cấp trên nhận `finished` sớm và không bao
+>   giờ nhận kết quả (X16). Cách sửa ở `system-design.md` §6.5.
+> - Máy đã lên Paseo 0.19.3. Quyết định `D01`… nay gọi là `ADR-01`… để khỏi lẫn với tiêu chí `D1`… của goal.
 
 ## 0. Giả định và phạm vi
 
@@ -430,7 +439,7 @@ pi 1.8.0 hoặc máy của bạn. **Chưa chạy thử** cái nào.
 ### 13.1 Nên lấy: đổi thiết kế
 
 **A1. Gắn vai vào provider, không để người gọi tự chép.**
-- Lỗ hổng của D02: `create_agent` không có tham số `profile`, nên Lead phải tự chép `systemPrompt` sang.
+- Lỗ hổng của ADR-02: `create_agent` không có tham số `profile`, nên Lead phải tự chép `systemPrompt` sang.
   Nếu Lead quên, Peer chạy mà không có luật vai, và không có gì báo lỗi.
 - Mã Paseo cho phép gắn vai vào provider:
   - với pi, `command` của provider (chế độ replace) được dùng làm argv, rồi mới thêm `--mode rpc`
@@ -446,7 +455,7 @@ pi 1.8.0 hoặc máy của bạn. **Chưa chạy thử** cái nào.
   - bỏ bước chép `systemPrompt` ở §8.3.
 - Cần nhớ: `paseoTools` không kế thừa qua `extends` (`public-docs/mcp.md:72`), nên mỗi provider phải tự
   khai danh sách công cụ bị tắt.
-- Chưa kiểm (U8). Nếu không chạy thì giữ D02 như hiện tại.
+- Chưa kiểm (U8). Nếu không chạy thì giữ ADR-02 như hiện tại.
 
 **A2. Reviewer chỉ đọc bằng cờ của pi, không cần code.**
 - v2 §21 ghi "pi không có chỉ-đọc thật". Câu này chỉ đúng một nửa.
@@ -498,7 +507,7 @@ pi 1.8.0 hoặc máy của bạn. **Chưa chạy thử** cái nào.
 - Thí nghiệm của mình mới thấy cha nhận hai thông báo của cùng một con khi con còn chờ cháu. Chưa thử
   đúng tình huống của rework: con đã xong, cha `send_agent_prompt`, con xong lần nữa. Cha có được báo
   không?
-- D07 (dòng trạng thái), D12 (rework) và `QUESTION` đều phụ thuộc vào điều này. Thêm U9, thử ở pha 1.
+- ADR-07 (dòng trạng thái), ADR-12 (rework) và `QUESTION` đều phụ thuộc vào điều này. Thêm U9, thử ở pha 1.
 
 ### 13.2 Nên lấy: bổ sung nhỏ
 
@@ -517,7 +526,7 @@ pi 1.8.0 hoặc máy của bạn. **Chưa chạy thử** cái nào.
 
 ### 13.3 v2 đã có (không thêm)
 
-- Gate và đường bảo vệ đọc từ base (D16); lời bạn chép nguyên văn; báo cáo ≤10 dòng.
+- Gate và đường bảo vệ đọc từ base (ADR-16); lời bạn chép nguyên văn; báo cáo ≤10 dòng.
 - Safety fact; `fail-on-base`; luật Goodhart; "hành vi biến mất thì check còn PASS không".
 - Rework 2 vòng và rẽ nhánh ở lần 3; đếm sự kiện 2/3; ba câu trả lời reopen/dependency/blocked.
 - Không tạo writer thứ hai khi chưa chắc writer cũ đã dừng; `wt-check` (tương đương `retire`).
@@ -547,7 +556,7 @@ pi 1.8.0 hoặc máy của bạn. **Chưa chạy thử** cái nào.
 | U8 | Provider `mw-peer`: `command` replace kèm `--append-system-prompt`, cùng `env` | Hỏi agent tiêu đề vai và `echo $MW_ROLE`; ép một lần compaction rồi hỏi lại |
 | U9 | Cha có được báo khi con xong **lượt thứ hai**, sau một `send_agent_prompt` | Con xong → cha gửi rework → con xong → cha có nhận thông báo không |
 | U10 | `--exclude-tools edit,write` trên `mw-reviewer` | Agent liệt kê công cụ; thử `tools.write` qua codemode |
-| U11 | `create_schedule` nhận provider tuỳ biến không. Nếu có, schedule cũng mang luật vai và §12.9 bỏ được câu "đọc roles/…" | Tạo một schedule chạy một lần |
+| U11 | `create_schedule` nhận provider tuỳ biến không. Nếu có, schedule cũng mang luật vai và §12.9 (nay là `system-design.md` §12.5) bỏ được câu "đọc roles/…" | Tạo một schedule chạy một lần |
 
 ## Phụ lục A: nguồn đã đọc
 
