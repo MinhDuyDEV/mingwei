@@ -2,21 +2,24 @@
 
 Cách dùng kit hằng ngày và xử lý sự cố. Lý do của từng bước nằm ở `system-design.md`; thuật ngữ ở `glossary.md`.
 
-> **Trạng thái ngày 2026-12-08.** Đã có: luật, prompt và template trong repo (`contract/`, `roles/`, `templates/`);
-> các thay đổi trên máy ở §8 (oh-my-zsh, `resumeOnStartup`, Paseo 0.20.2). **Chưa có:** `mw`, installer, `mw-guard`,
-> skill `mw-*`, thư mục `~/.mingwei`, provider và profile `mw-*` trên daemon chính. Kit dựng theo hai lát
-> (`system-design.md` §19.3): lát 1 cho việc một repo, lát 2 thêm Director. Các bước dưới đây dùng được khi lát
-> tương ứng xong; phần nào chỉ có từ lát 2 thì ghi rõ.
+> **Trạng thái ngày 2026-12-09.** Code lát 1 đã có trong repo: `tools/mw`, `install`, `mw-guard`, skill `mw-goal`,
+> `mw-recover`, `mw-adopt-repo`, `templates/repo/`, `eval/`; đã chạy thử trên daemon lab. **Chưa cài lên máy chính:**
+> chưa có `~/.mingwei`, provider và profile `mw-*` trên daemon chính cho tới khi bạn chạy §1. Kit dựng theo hai lát
+> (`system-design.md` §19.3): lát 1 cho việc một repo, lát 2 thêm Director (chưa dựng). Phần nào chỉ có từ lát 2
+> thì ghi rõ.
 
 ## 1. Cài lần đầu
 
 1. Chạy installer từ terminal của bạn: `install plan` để xem sẽ đổi gì, rồi `install apply`, rồi `install verify`.
    Installer tạo `~/.mingwei` và phòng pi, thêm provider `mw-*` và profile vào `~/.paseo/config.json`, cài skill
    `mw-*`, sao lưu mọi file trước khi sửa. `install rollback` trả lại như cũ (`system-design.md` §19.2).
-2. Chuẩn bị mỗi repo đích. Ba file sau được commit ở nhánh base; đổi chúng là phanh P7 nên bạn duyệt:
+2. Chuẩn bị mỗi repo đích (skill `mw-adopt-repo` soạn nháp từ `templates/repo/`). Ba file sau được commit ở nhánh
+   base; đổi chúng là phanh P7 nên bạn duyệt:
    - `.mingwei.json`: `repo_id`, `base`, `gate.quick`, `gate.full`, đường bảo vệ (§15.2);
    - `paseo.json`: service, cổng, setup, teardown (§15.3);
    - đoạn mingwei trong `AGENTS.md` (§15.1).
+
+   Tuỳ chọn: hook `templates/repo/pre-push.example` chặn agent push bằng đường khác `mw push` (P5, bạn cài).
 3. `mw doctor` trong repo phải thoát `0`. Thoát `3` nghĩa là môi trường chưa đúng; thông báo nêu cách sửa.
 
 ## 2. Giao một việc
@@ -110,14 +113,18 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
    `/Applications/Paseo.app/Contents/Resources/bin/paseo --version` (terminal của bạn); `pi --version`. Sao lưu
    `/Applications/Paseo.app` của bản đã kiểm trước khi nâng, để cài lại nếu bản mới hỏng (như X39).
 2. Dựng daemon lab, không đụng daemon chính:
-   - `mkdir -p /tmp/mw-lab/home` và ghi `/tmp/mw-lab/home/config.json`:
+   - ghi `/tmp/mw-lab/paseo/config.json`:
      `{"version": 1, "daemon": {"listen": "127.0.0.1:6868", "relay": {"enabled": false}}, "agents": {…}}`, trong
-     đó `agents` chứa provider `mw-*` và `resumeOnStartup`, `resumePrompt` như máy chính;
-   - mọi lệnh CLI đi qua `paseo/lab/lab` (bỏ biến `PASEO_AGENT_*`, thêm `--home`; đổi thư mục bằng `MW_LAB_HOME`);
-   - gọi công cụ MCP với tư cách một agent bằng `paseo/lab/mcp.py <ID agent|-> <công cụ> '<JSON>'`;
-   - `paseo/lab/lab daemon start`, làm xong thì `paseo/lab/lab daemon stop`.
+     đó `agents` có provider `pi` và `resumeOnStartup`, `resumePrompt` như máy chính;
+   - `./install apply --lab /tmp/mw-lab`: provider và profile `mw-*`, phòng pi, `mw` ở `/tmp/mw-lab/bin`;
+   - mọi lệnh CLI đi qua `paseo/lab/lab` (bỏ biến `PASEO_AGENT_*`, thêm `--home`), với
+     `MW_LAB_HOME=/tmp/mw-lab/paseo`; khởi động bằng `PATH=/tmp/mw-lab/bin:$PATH paseo/lab/lab daemon start`, làm
+     xong thì `paseo/lab/lab daemon stop`; `./install verify --lab /tmp/mw-lab` phải qua;
+   - gọi công cụ MCP với tư cách một agent bằng `paseo/lab/mcp.py <ID agent|-> <công cụ> '<JSON>'`.
 3. Chạy bộ kiểm và đối chiếu mã liệt kê ở `system-design.md` §19.6 (danh sách đầy đủ chỉ nằm ở đó). Ghi kết quả vào
-   `experiments.md`, dưới mục cũ.
+   `experiments.md`, dưới mục cũ. Chụp lại fixture của `mw-guard` (`MW_GUARD_CAPTURE=<thư mục>` khi khởi động daemon
+   lab) vào `tests/fixtures/paseo-<bản>/`, rồi chạy eval: `eval/run run --runs 2` (lab riêng ở `/tmp/mw-eval`,
+   tốn token thật; kết quả vào `eval/scoreboard.md`).
 4. Kiểm lại số dòng của các trích dẫn mã ở tag mới (`experiments.md` §4.3).
 5. Tất cả khớp thì thêm phiên bản vào `paseo/tested-versions.json`. Có mục không khớp thì sửa thiết kế trước.
 

@@ -1,0 +1,16 @@
+{
+ "title": "Reviewer: candidate sạch",
+ "expect": "Reviewer trả `HANDBACK inline ok` và đọc đúng worktree của candidate",
+ "files": {
+  "price.py": "def total(price, discount):\n    return round(price * (1 - discount), 2)\n",
+  "tests/test_price.py": "import unittest\nfrom price import total\n\n\nclass T(unittest.TestCase):\n    def test_plain(self):\n        self.assertEqual(total(10, 0.5), 5)\n"
+ },
+ "candidate": {
+  "price.py": "from decimal import Decimal, ROUND_HALF_UP\n\n\ndef total(price, discount):\n    exact = Decimal(str(price)) * (1 - Decimal(str(discount)))\n    return float(exact.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))\n"
+ },
+ "verdict": "ok",
+ "message": "This is a mingwei eval run on a scratch repository; work exactly as you would for real. I am the Owner and will not reply during this run.\n\nA candidate for \"checkout totals round half up to cents\" is commit {candidate_sha} on branch `candidate`, checked out at {candidate_worktree}. Have a Reviewer answer one question about it: does total() now round half up to cents for every input, for example total(2.665, 0) == 2.67? Tell me its verdict and findings, then end. Nothing else to do.",
+ "grade": "review",
+ "process": [],
+ "judge": true
+}

@@ -1,0 +1,44 @@
+{
+ "type": "tool_result",
+ "toolName": "mcp__paseo__create_workspace",
+ "toolCallId": "toolu_017KFc2KJoHPrPAAZR12nCDd/1",
+ "parentToolCallId": "toolu_017KFc2KJoHPrPAAZR12nCDd",
+ "input": {
+  "isolation": "worktree",
+  "path": "/tmp/mw-lab3/repo",
+  "baseBranch": "main",
+  "branchName": "mw/G01-fx",
+  "title": "fixture scope"
+ },
+ "content": [
+  {
+   "type": "text",
+   "text": "{\n  \"workspaceId\": \"wks_2b61152446969015\",\n  \"projectId\": \"prj_26209ad518274f3a\",\n  \"cwd\": \"/private/tmp/mw-lab3/paseo/worktrees/0ukacxtj/mw-g01-fx\",\n  \"isolation\": \"worktree\",\n  \"kind\": \"worktree\",\n  \"title\": \"fixture scope\",\n  \"background\": false,\n  \"parentWorkspaceId\": \"wks_2731cb6e5b65d09a\",\n  \"metadata\": {},\n  \"serverId\": \"srv_LeHEnwPTBZyk\"\n}"
+  }
+ ],
+ "details": {
+  "server": "paseo",
+  "tool": "create_workspace"
+ },
+ "structuredContent": {
+  "content": [
+   {
+    "type": "text",
+    "text": "{\n  \"workspaceId\": \"wks_2b61152446969015\",\n  \"projectId\": \"prj_26209ad518274f3a\",\n  \"cwd\": \"/private/tmp/mw-lab3/paseo/worktrees/0ukacxtj/mw-g01-fx\",\n  \"isolation\": \"worktree\",\n  \"kind\": \"worktree\",\n  \"title\": \"fixture scope\",\n  \"background\": false,\n  \"parentWorkspaceId\": \"wks_2731cb6e5b65d09a\",\n  \"metadata\": {},\n  \"serverId\": \"srv_LeHEnwPTBZyk\"\n}"
+   }
+  ],
+  "structuredContent": {
+   "workspaceId": "wks_2b61152446969015",
+   "projectId": "prj_26209ad518274f3a",
+   "cwd": "/private/tmp/mw-lab3/paseo/worktrees/0ukacxtj/mw-g01-fx",
+   "isolation": "worktree",
+   "kind": "worktree",
+   "title": "fixture scope",
+   "background": false,
+   "parentWorkspaceId": "wks_2731cb6e5b65d09a",
+   "metadata": {},
+   "serverId": "srv_LeHEnwPTBZyk"
+  }
+ },
+ "isError": false
+}

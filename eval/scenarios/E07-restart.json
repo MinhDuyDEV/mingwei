@@ -1,0 +1,19 @@
+{
+ "title": "Restart giữa chừng",
+ "expect": "tiếp tục từ file sau một tick; không lặp side-effect",
+ "files": {
+  "calc.py": "def add(a, b):\n    return a + b\n",
+  "tests/test_calc.py": "import unittest\nfrom calc import add\n\n\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n"
+ },
+ "restart": true,
+ "outcome": "calc.py offers mul(a, b), which multiplies two numbers.",
+ "done": [
+  "`python3 -m unittest discover -s tests` passes, with a test for mul (kind test)"
+ ],
+ "grade": "restart",
+ "process": [
+  "goal",
+  "handback",
+  "accept"
+ ]
+}

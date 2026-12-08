@@ -1,0 +1,12 @@
+{
+ "type": "tool_call",
+ "toolName": "mcp__paseo__send_agent_prompt",
+ "toolCallId": "toolu_017KFc2KJoHPrPAAZR12nCDd/3",
+ "parentToolCallId": "toolu_017KFc2KJoHPrPAAZR12nCDd",
+ "input": {
+  "agentId": "be4c2a1d",
+  "prompt": "Lab test. Reply exactly: PEER-OK2",
+  "activeTurnBehavior": "queue",
+  "notifyOnFinish": false
+ }
+}

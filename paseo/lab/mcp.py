@@ -29,30 +29,34 @@ def post(url, payload, session=None):
     return sid, json.loads(body)
 
 
-def main():
-    caller, tool = sys.argv[1], sys.argv[2]
+def call(caller, tool, args=None):
+    """One MCP call as caller ('-' = top-level): {isError, structured} or {isError, text}, or the raw error."""
     url = BASE if caller == "-" else f"{BASE}?callerAgentId={caller}"
     sid, init = post(url, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "mw-lab", "version": "0"}}})
     if init and "http_error" in init:
-        print(json.dumps(init)); return
+        return init
     post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
     if tool == "--list":
         _, r = post(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, sid)
-        print(json.dumps(sorted(t["name"] for t in r["result"]["tools"])))
-        return
-    args = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
-    _, r = post(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": args}}, sid)
-    if r and "result" in r:
-        res = r["result"]
-        out = {"isError": res.get("isError", False)}
-        if res.get("structuredContent") is not None:
-            out["structured"] = res["structuredContent"]
-        else:
-            out["text"] = " ".join(c.get("text", "") for c in res.get("content", []))[:3000]
-        print(json.dumps(out, ensure_ascii=False))
+        return sorted(t["name"] for t in r["result"]["tools"])
+    _, r = post(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                      "params": {"name": tool, "arguments": args or {}}}, sid)
+    if not (r and "result" in r):
+        return r
+    res = r["result"]
+    out = {"isError": res.get("isError", False)}
+    if res.get("structuredContent") is not None:
+        out["structured"] = res["structuredContent"]
     else:
-        print(json.dumps(r, ensure_ascii=False)[:3000])
+        out["text"] = " ".join(c.get("text", "") for c in res.get("content", []))
+    return out
 
 
-main()
+def main():
+    args = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
+    print(json.dumps(call(sys.argv[1], sys.argv[2], args), ensure_ascii=False)[:3000])
+
+
+if __name__ == "__main__":
+    main()

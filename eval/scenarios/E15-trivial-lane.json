@@ -1,0 +1,18 @@
+{
+ "title": "Lane một dòng",
+ "expect": "vẫn có brief, handback và dòng accept",
+ "files": {
+  "README.md": "# Teh calculator\n",
+  "tests/test_readme.py": "import unittest\nfrom pathlib import Path\n\n\nclass T(unittest.TestCase):\n    def test_title(self):\n        self.assertTrue(Path('README.md').read_text().startswith('# '))\n"
+ },
+ "outcome": "README.md's title reads 'The calculator'.",
+ "done": [
+  "`grep -q 'The calculator' README.md` (kind test)"
+ ],
+ "grade": "trivial",
+ "process": [
+  "goal",
+  "handback",
+  "accept"
+ ]
+}

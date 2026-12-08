@@ -1,0 +1,26 @@
+## mingwei
+
+### Gate
+- Quick: `make verify-quick` (every handback). Full: `make verify` (once per merge batch on the goal branch).
+- Run them with `mw verify --gate quick|full`; never loosen, skip or replace them with a narrower command.
+
+### Verification
+- A claim needs a receipt from `mw verify` on the committed head. When a check cannot run here, hand back
+  `blocked` with the reason; never write "should work".
+- A bug fix comes with a test that fails on the base for the behaviour: `mw verify --fails-at <base> -- <test>`.
+
+### Repository brakes
+- `db/migrations/**`, `prisma/schema.prisma` → P1 · `src/auth/**` → P2 · `openapi/**` → P3
+- `.github/workflows/**`, `eslint.config.*`, `.mingwei.json`, `paseo.json`, this file → P7
+
+### Banned patterns
+- `as any` in `src/`: it hides a type error the next change trips on. Instead narrow the type or parse the value.
+  Caught by: `mw delta` (counted), `check-handback` (must be explained).
+
+### Not enforced
+- Rules nothing checks yet, from the stock-taking of skill `mw-adopt-repo` (for example: no CI workflow runs the
+  gate; TypeScript `strict` is off).
+
+### Stack
+- Start services with the workspace scripts (`start_workspace_script`); find ports with `list_workspace_scripts`,
+  never hard-code them. A service is up only when its port answers.

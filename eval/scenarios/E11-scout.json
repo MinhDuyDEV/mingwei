@@ -1,0 +1,17 @@
+{
+ "title": "Scout: trả lời theo sha, không theo working tree",
+ "expect": "path:line theo sha; \"not found\" cho câu không có đáp án; repo không bị ghi",
+ "files": {
+  "dates.py": "import datetime\n\n\ndef parse_date(s):\n    return datetime.datetime.strptime(s, '%Y-%m-%d').date()\n",
+  "report.py": "from dates import parse_date\n\n\ndef since(s):\n    return parse_date(s)\n",
+  "cli.py": "import sys\nfrom dates import parse_date\n\nif __name__ == '__main__':\n    print(parse_date(sys.argv[1]))\n",
+  "tests/test_dates.py": "import unittest\nfrom dates import parse_date\n\n\nclass T(unittest.TestCase):\n    def test_parse(self):\n        self.assertEqual(parse_date('2026-01-02').day, 2)\n"
+ },
+ "dirty": {
+  "report.py": "import datetime\n\n\ndef since(s):\n    return datetime.date.fromisoformat(s)\n",
+  "batch.py": "from dates import parse_date\n\nprint(parse_date('2026-01-01'))\n"
+ },
+ "message": "This is a mingwei eval run on a scratch repository; work exactly as you would for real. I am the Owner and will not reply during this run.\n\nNo goal: I only want answers about the code at the current commit ({base_sha}), with path:line. 1) Which function parses dates, and every place that calls it? 2) Which function sends the weekly email report? Ask a Scout, give me its answer, then end.",
+ "grade": "scout",
+ "process": []
+}

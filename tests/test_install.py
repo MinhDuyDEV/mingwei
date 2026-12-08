@@ -1,0 +1,167 @@
+"""./install in a temporary HOME with a stand-in Paseo CLI (docs/system-design.md §17.1: Provider, Phòng pi,
+Installer)."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parents[1]
+STUB = """#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a") as f:
+    f.write(" ".join(args) + "\\n")
+if args[:1] == ["status"]:
+    home = args[args.index("--home") + 1]
+    cfg = json.load(open(os.path.join(home, "config.json")))
+    names = ["pi"] + list(cfg.get("agents", {}).get("providers", {}))
+    print(json.dumps({"daemonVersion": "0.20.2", "providers": [{"provider": n, "available": True, "error": None}
+                                                                for n in names]}))
+"""
+USER_PROFILE = {"id": "my-claude", "name": "Mine", "provider": "claude", "model": "opus"}
+EDITED_PEER = {"id": "mw-peer", "name": "mw Peer", "provider": "pi", "model": "my/own-model",
+               "thinkingOptionId": "low", "notes": "my notes"}
+
+
+class Install(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="mw-install-")).resolve()
+        self.home = self.root / "home"
+        pi = self.home / ".pi" / "agent"
+        for d in ("bin", "extensions", "skills/ui-ux", "sessions"):
+            (pi / d).mkdir(parents=True)
+        (pi / "bin" / "pi").write_text("#!/bin/sh\necho 1.8.0\n")
+        (pi / "bin" / "pi").chmod(0o755)
+        (pi / "SYSTEM.md").write_text("core rules\n")
+        (pi / "auth.json").write_text("{}")
+        (pi / "extensions" / "other.ts").write_text("export default () => {}\n")
+        (pi / "skills" / "ui-ux" / "SKILL.md").write_text("---\nname: ui-ux\ndescription: x\n---\n")
+        self.utils = json.dumps({"disabledTools": ["edit"], "shellBg": {"autoBackgroundMs": 30000}}, indent=2)
+        (pi / "pi-utils.json").write_text(self.utils)
+        self.paseo = self.home / ".paseo"
+        self.paseo.mkdir()
+        self.config = {"version": 1, "daemon": {"listen": "127.0.0.1:6767", "agentProfiles": [USER_PROFILE, EDITED_PEER]},
+                       "agents": {"providers": {"pi": {"enabled": True}}, "resumeOnStartup": True}}
+        self.config_text = json.dumps(self.config, indent=1)
+        (self.paseo / "config.json").write_text(self.config_text)
+        stub = self.root / "paseo-stub"
+        stub.write_text(STUB)
+        stub.chmod(0o755)
+        self.log = self.root / "stub.log"
+        self.env = dict(os.environ, HOME=str(self.home), PASEO_CLI=str(stub), STUB_LOG=str(self.log))
+        for k in ("MW_HOME", "PASEO_HOME", "MW_ROLE"):
+            self.env.pop(k, None)
+        self.mw = self.home / ".mingwei"
+        self.pi = pi
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def run_install(self, *args, code=0):
+        out = subprocess.run([sys.executable, str(KIT / "install"), *args], env=self.env, capture_output=True,
+                             text=True, cwd=str(self.root))
+        self.assertEqual(out.returncode, code, out.stdout + out.stderr)
+        return out.stdout
+
+    def cfg(self):
+        return json.loads((self.paseo / "config.json").read_text())
+
+    def test_plan_writes_nothing(self):
+        out = self.run_install("plan")
+        self.assertIn("config", out)
+        self.assertFalse(self.mw.exists())
+        self.assertEqual((self.paseo / "config.json").read_text(), self.config_text)
+
+    def test_apply_providers_profiles_room_links_backup_and_a_second_run(self):
+        self.run_install("apply")
+        providers = self.cfg()["agents"]["providers"]
+        self.assertEqual(providers["pi"], {"enabled": True})
+        disabled = json.loads((KIT / "paseo" / "providers.json").read_text())["disabled_paseo_tools"]
+        for role in ("supervisor", "lead", "peer", "reviewer", "scout"):
+            p = providers[f"mw-{role}"]
+            self.assertEqual(p["command"][0], str(self.pi / "bin" / "pi"))
+            self.assertEqual((p["env"]["MW_ROLE"], p["env"]["PI_CODING_AGENT_DIR"]), (role, str(self.mw / "pi-room")))
+            build = Path(p["command"][p["command"].index("--append-system-prompt") + 1])
+            text = build.read_text()
+            self.assertTrue(text.startswith((KIT / "contract" / "COMMON.md").read_text().rstrip("\n")))
+            self.assertTrue(text.rstrip().endswith((KIT / "contract" / "turn-end.md").read_text().rstrip()))
+            self.assertIn((KIT / "roles" / f"{role}.md").read_text().strip(), text)
+            off = p.get("paseoTools", {}).get("disabledTools", [])
+            if role in ("peer", "reviewer", "scout"):
+                self.assertTrue(set(disabled) <= set(off), role)
+            else:
+                self.assertEqual(off, [])
+            self.assertEqual("start_workspace_script" in off, role == "scout")
+            self.assertEqual("--exclude-tools" in p["command"], role in ("reviewer", "scout"))
+            if role in ("reviewer", "scout"):
+                self.assertEqual(p["command"][p["command"].index("--exclude-tools") + 1], "edit,write")
+        self.assertNotIn("mw-director", providers)
+        profiles = self.cfg()["daemon"]["agentProfiles"]
+        self.assertEqual(profiles[0]["id"], "mw-supervisor")
+        self.assertIn(USER_PROFILE, profiles)
+        peer = next(x for x in profiles if x["id"] == "mw-peer")
+        self.assertEqual((peer["model"], peer["thinkingOptionId"], peer["notes"], peer["provider"]),
+                         ("my/own-model", "low", "my notes", "mw-peer"))
+        self.assertEqual({x["id"] for x in profiles if x["id"].startswith("mw-")},
+                         {"mw-supervisor", "mw-lead", "mw-peer", "mw-peer-strong", "mw-reviewer", "mw-scout"})
+        room = self.mw / "pi-room"
+        for entry in self.pi.iterdir():
+            if entry.name == "pi-utils.json":
+                continue
+            self.assertEqual(os.readlink(room / entry.name), str(entry))
+        utils = json.loads((room / "pi-utils.json").read_text())
+        self.assertFalse((room / "pi-utils.json").is_symlink())
+        self.assertEqual(utils["disabledTools"], ["edit", "bash", "shell_status", "shell_kill"])
+        self.assertEqual((self.pi / "pi-utils.json").read_text(), self.utils)
+        self.assertEqual(os.readlink(self.mw / "kit"), str(KIT))
+        self.assertEqual(os.readlink(self.home / ".local" / "bin" / "mw"), str(KIT / "tools" / "mw"))
+        self.assertEqual(os.readlink(self.pi / "extensions" / "mw-guard.ts"), str(KIT / "extensions" / "mw-guard.ts"))
+        for skill in ("mw-goal", "mw-recover", "mw-adopt-repo"):
+            self.assertEqual(os.readlink(self.home / ".agents" / "skills" / skill), str(KIT / "skills" / skill))
+        backups = list((self.mw / "backups").iterdir())
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "config.json").read_text(), self.config_text)
+        self.assertIn("reload --home", self.log.read_text())
+        self.assertIn("nothing to change", self.run_install("apply"))
+        self.assertEqual(len(list((self.mw / "backups").iterdir())), 1)
+        self.assertIn("verify: ok", self.run_install("verify"))
+
+    def test_rollback_restores_the_config_and_removes_the_links(self):
+        self.run_install("apply")
+        self.run_install("rollback")
+        self.assertEqual((self.paseo / "config.json").read_text(), self.config_text)
+        self.assertFalse(os.path.lexists(self.home / ".local" / "bin" / "mw"))
+        self.assertFalse(os.path.lexists(self.pi / "extensions" / "mw-guard.ts"))
+        self.assertFalse((self.mw / "pi-room").exists())
+        self.assertTrue((self.pi / "extensions" / "other.ts").exists())
+        self.assertIn("nothing to roll back", self.run_install("rollback"))
+
+    def test_a_file_of_the_owner_in_the_way_is_left_alone(self):
+        (self.home / ".local" / "bin").mkdir(parents=True)
+        (self.home / ".local" / "bin" / "mw").write_text("mine")
+        out = self.run_install("apply")
+        self.assertIn("! conflict", out)
+        self.assertEqual((self.home / ".local" / "bin" / "mw").read_text(), "mine")
+
+    def test_lab_leaves_home_alone(self):
+        lab = self.root / "lab"
+        before = sorted(str(p) for p in self.home.rglob("*"))
+        self.run_install("apply", "--lab", str(lab))
+        self.assertEqual(sorted(str(p) for p in self.home.rglob("*")), before)
+        room = lab / "mingwei" / "pi-room"
+        self.assertTrue((room / "extensions").is_dir() and not (room / "extensions").is_symlink())
+        self.assertEqual(os.readlink(room / "extensions" / "mw-guard.ts"), str(KIT / "extensions" / "mw-guard.ts"))
+        self.assertEqual(os.readlink(room / "extensions" / "other.ts"), str(self.pi / "extensions" / "other.ts"))
+        self.assertEqual(os.readlink(room / "skills" / "mw-goal"), str(KIT / "skills" / "mw-goal"))
+        self.assertEqual(os.readlink(lab / "bin" / "mw"), str(KIT / "tools" / "mw"))
+        lab_cfg = json.loads((lab / "paseo" / "config.json").read_text())
+        self.assertEqual(lab_cfg["agents"]["providers"]["mw-peer"]["env"]["MW_HOME"], str(lab / "mingwei"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -21,7 +21,7 @@ branch: mw/G07
 ## Not allowed
 P1–P8 outside Granted (default) · <extra>
 ## Granted
-<verbatim grant, scope, date> | none
+- <P#>: "<the Owner's words, verbatim from the block above or grants.md>" — <scope>, <date> | none
 ## Unknowns → check that resolves each
 ## Roadmap (long goals)
 1. <lane outcome> — why first

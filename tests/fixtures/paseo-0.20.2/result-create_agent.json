@@ -1,0 +1,43 @@
+{
+ "type": "tool_result",
+ "toolName": "mcp__paseo__create_agent",
+ "toolCallId": "toolu_017KFc2KJoHPrPAAZR12nCDd/2",
+ "parentToolCallId": "toolu_017KFc2KJoHPrPAAZR12nCDd",
+ "input": {
+  "provider": "mw-peer/cliproxyapi/claude-haiku-5-5",
+  "title": "fixture peer",
+  "initialPrompt": "Lab test. Reply exactly: PEER-OK",
+  "workspaceId": "wks_2b61152446969015",
+  "notifyOnFinish": false
+ },
+ "content": [
+  {
+   "type": "text",
+   "text": "availableModes_count=0\n\n{\n  \"agentId\": \"be4c2a1d-3245-43ba-a632-03c88edce0cf\",\n  \"type\": \"mw-peer\",\n  \"status\": \"running\",\n  \"cwd\": \"/private/tmp/mw-lab3/paseo/worktrees/0ukacxtj/mw-g01-fx\",\n  \"workspaceId\": \"wks_2b61152446969015\",\n  \"currentModeId\": null,\n  \"availableModes\": [],\n  \"guidance\": \"Creation acknowledged. Observe completion using get_agent_status/get_agent_activity or SDK/RPC subscriptions and wait APIs.\",\n  \"serverId\": \"srv_LeHEnwPTBZyk\"\n}"
+  }
+ ],
+ "details": {
+  "server": "paseo",
+  "tool": "create_agent"
+ },
+ "structuredContent": {
+  "content": [
+   {
+    "type": "text",
+    "text": "availableModes_count=0\n\n{\n  \"agentId\": \"be4c2a1d-3245-43ba-a632-03c88edce0cf\",\n  \"type\": \"mw-peer\",\n  \"status\": \"running\",\n  \"cwd\": \"/private/tmp/mw-lab3/paseo/worktrees/0ukacxtj/mw-g01-fx\",\n  \"workspaceId\": \"wks_2b61152446969015\",\n  \"currentModeId\": null,\n  \"availableModes\": [],\n  \"guidance\": \"Creation acknowledged. Observe completion using get_agent_status/get_agent_activity or SDK/RPC subscriptions and wait APIs.\",\n  \"serverId\": \"srv_LeHEnwPTBZyk\"\n}"
+   }
+  ],
+  "structuredContent": {
+   "agentId": "be4c2a1d-3245-43ba-a632-03c88edce0cf",
+   "type": "mw-peer",
+   "status": "running",
+   "cwd": "/private/tmp/mw-lab3/paseo/worktrees/0ukacxtj/mw-g01-fx",
+   "workspaceId": "wks_2b61152446969015",
+   "currentModeId": null,
+   "availableModes": [],
+   "guidance": "Creation acknowledged. Observe completion using get_agent_status/get_agent_activity or SDK/RPC subscriptions and wait APIs.",
+   "serverId": "srv_LeHEnwPTBZyk"
+  }
+ },
+ "isError": false
+}

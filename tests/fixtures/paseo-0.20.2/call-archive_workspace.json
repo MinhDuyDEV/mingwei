@@ -1,0 +1,9 @@
+{
+ "type": "tool_call",
+ "toolName": "mcp__paseo__archive_workspace",
+ "toolCallId": "toolu_017KFc2KJoHPrPAAZR12nCDd/5",
+ "parentToolCallId": "toolu_017KFc2KJoHPrPAAZR12nCDd",
+ "input": {
+  "workspaceId": "wks_2b61152446969015"
+ }
+}

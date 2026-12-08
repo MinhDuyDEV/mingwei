@@ -10,4 +10,14 @@ và pi dùng được: `paseo/tested-versions.json`.
 - `docs/research/` — ghi chú đọc sâu kèm `path:line`.
 - `docs/experiments.md` — thí nghiệm và đối chiếu nguồn: máy, phiên bản, lệnh, kết quả.
 
-Trạng thái: thiết kế, chưa có code. Sẵn sàng dựng lát 1 (việc một repo); Director ở lát 2.
+Trạng thái (2026-12-09): đã có code lát 1 (việc một repo) trong repo này, **chưa cài lên máy chính**. Director ở
+lát 2, chưa dựng.
+
+- `tools/mw` — CLI: receipt, các check quanh brief/handback/goal, `accept`, `push`, `status`, `doctor`.
+- `install` — `plan | apply | verify | rollback`, kể cả `--lab DIR` để cài vào một daemon lab.
+- `extensions/mw-guard.ts` — extension của pi chặn lệnh và công cụ Paseo theo vai.
+- `skills/mw-*` — `mw-goal`, `mw-recover`, `mw-adopt-repo`; `templates/repo/` — file cho repo đích.
+- `eval/` — 15 kịch bản §17.2 chạy trên daemon lab (`eval/run list`).
+- `AGENTS.md` — luật cho người sửa kit; `DECISIONS.md` — các ADR.
+
+Kiểm trước khi commit: `python3 -m unittest discover -s tests` và `node --test tests/guard.test.mjs`.

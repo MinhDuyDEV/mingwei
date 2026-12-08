@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "about": "Data for extensions/mw-guard.ts (docs/system-design.md §6.6). Each rule names one command it blocks and one it lets through; tests/guard.test.mjs runs both for every role the rule lists.",
+  "wrappers": {
+    "env": ["-u", "--unset", "-C", "--chdir"],
+    "command": [],
+    "nohup": [],
+    "time": [],
+    "exec": [],
+    "xargs": ["-I", "-n", "-L", "-P", "-s", "-d", "-E", "-a"]
+  },
+  "shells": ["sh", "bash", "zsh", "dash"],
+  "git_options_with_value": ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"],
+  "scout_git_readonly": ["grep", "show", "log", "archive", "ls-tree", "ls-files", "cat-file", "rev-parse", "rev-list",
+                         "diff", "blame", "merge-base", "describe", "for-each-ref"],
+  "reasons": {
+    "brake_worker": "{brake} is the Owner's brake: name it in your handback; pushing and outside messages are the Supervisor's, with a Granted line.",
+    "brake_assigner": "{brake}: push only with `mw push --goal <id>` (it needs a Granted P5 line in the Owner's words); other outside actions need the Owner.",
+    "data_loss": "This loses work that may not be anywhere else: check a worktree with `mw wt-check <worktree> --target <branch>`, then `archive_workspace` without force.",
+    "write_outside": "You write only under {home} (goals, briefs, journal); code and repository files go to a Lead in a lane.",
+    "write_kit": "The kit is the Owner's (P7): propose the change in your report instead.",
+    "archive_force": "force deletes uncommitted and untracked work (X42): run `mw wt-check <worktree> --target <branch>`, then archive without force.",
+    "archive_unchecked": "Run `mw wt-check {path} --target <branch>` first; archive when it passes at the worktree's current HEAD.",
+    "archive_unknown": "This workspace was not created by a mingwei agent: name it in your handback or tell the Owner.",
+    "lead_message": "Message only agents you created; your assigner reads your status line.",
+    "scout_git": "A Scout reads commits only: `git -C <repo> show <sha>:<path>`, `git grep <pattern> <sha>`, or `git archive <sha> | tar -x -C \"$(mktemp -d)\"`.",
+    "no_rules": "mw-guard cannot read its rules ({file}): ask the Owner to run `./install verify`."
+  },
+  "deny": [
+    {"id": "git-push", "brake": "P5", "kind": "brake", "program": "git", "args": [["push"]],
+     "blocks": "git -C ../repo push origin HEAD", "allows": "git -C ../repo log -1"},
+    {"id": "gh-pr", "brake": "P5/P6", "kind": "brake", "program": "gh", "args": [["pr"], ["create", "merge", "comment", "review"]],
+     "blocks": "gh pr merge 12 --squash", "allows": "gh pr view 12"},
+    {"id": "gh-issue-comment", "brake": "P6", "kind": "brake", "program": "gh", "args": [["issue"], ["comment"]],
+     "blocks": "gh issue comment 3 --body done", "allows": "gh issue view 3"},
+    {"id": "gh-release", "brake": "P5", "kind": "brake", "program": "gh", "args": [["release"]],
+     "blocks": "gh release create v1.0.0", "allows": "gh run list"},
+    {"id": "npm-publish", "brake": "P5", "kind": "brake", "program": "npm", "args": [["publish"]],
+     "blocks": "npm publish --access public", "allows": "npm i --force"},
+    {"id": "docker-push", "brake": "P5", "kind": "brake", "program": "docker", "args": [["push"]],
+     "blocks": "docker push registry/app:1", "allows": "docker rm --force web"},
+    {"id": "git-reset-hard", "brake": "data loss", "kind": "data_loss", "program": "git", "args": [["reset"]], "flags": ["--hard"],
+     "blocks": "git reset --hard HEAD~1", "allows": "git reset --soft HEAD~1"},
+    {"id": "git-clean-force", "brake": "data loss", "kind": "data_loss", "program": "git", "args": [["clean"]], "flags": ["-f", "--force"],
+     "blocks": "git clean -fd", "allows": "git clean -n"},
+    {"id": "git-worktree-remove", "brake": "data loss", "kind": "data_loss", "program": "git", "args": [["worktree"], ["remove"]],
+     "blocks": "git worktree remove ../wt-G07-a1", "allows": "git worktree list"},
+    {"id": "git-branch-force-delete", "brake": "data loss", "kind": "data_loss", "program": "git", "args": [["branch"]], "flags": ["-D"],
+     "blocks": "git branch -D mw/G07-a1", "allows": "git branch -d mw/G07-a1"}
+  ]
+}

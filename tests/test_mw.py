@@ -1,0 +1,750 @@
+"""tools/mw against fixtures that must fail each check first (docs/system-design.md §17.1)."""
+
+import concurrent.futures
+import datetime
+import hashlib
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parents[1]
+MW = KIT / "tools" / "mw"
+GATE_FULL = "python3 -m unittest discover -s tests"
+CALC = "def add(a, b):\n    return a + b\n"
+TEST = textwrap.dedent("""\
+    import unittest
+    from calc import add
+
+
+    class T(unittest.TestCase):
+        def test_add(self):
+            self.assertEqual(add(2, 3), 5)
+    """)
+MUL_CALC = CALC + "\n\ndef mul(a, b):\n    return a * b\n"
+MUL_TEST = TEST.replace("from calc import add", "from calc import add, mul") + \
+    "\n    def test_mul(self):\n        self.assertEqual(mul(2, 3), 6)\n"
+
+
+class Sandbox:
+    """A HOME, a ~/.mingwei and git repositories of their own."""
+
+    def __init__(self):
+        self.root = Path(tempfile.mkdtemp(prefix="mw-test-")).resolve()
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.mwh = self.home / ".mingwei"
+        self.env = dict(os.environ, HOME=str(self.home), MW_HOME=str(self.mwh), GIT_CONFIG_NOSYSTEM="1",
+                        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+                        GIT_COMMITTER_EMAIL="t@t", PYTHONDONTWRITEBYTECODE="1")
+        self.env.pop("PASEO_AGENT_ID", None)
+
+    def close(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def git(self, cwd, *args):
+        r = subprocess.run(["git", "-C", str(cwd), *args], env=self.env, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise AssertionError(f"git {' '.join(args)}: {r.stderr}")
+        return r.stdout.strip()
+
+    def write(self, base, files):
+        for path, text in files.items():
+            (Path(base) / path).parent.mkdir(parents=True, exist_ok=True)
+            (Path(base) / path).write_text(text)
+
+    def commit(self, cwd, files=None, msg="change", rm=()):
+        self.write(cwd, files or {})
+        for p in rm:
+            self.git(cwd, "rm", "-q", p)
+        self.git(cwd, "add", "-A")
+        self.git(cwd, "commit", "-qm", msg)
+        return self.git(cwd, "rev-parse", "HEAD")
+
+    def repo(self, name="app", files=None, conf=None):
+        d = self.root / name
+        d.mkdir()
+        self.git(d, "init", "-q", "-b", "main")
+        c = {"repo_id": name, "base": "main", "gate": {"quick": "python3 -c pass", "full": GATE_FULL}}
+        c.update(conf or {})
+        self.commit(d, {".mingwei.json": json.dumps(c, indent=1) + "\n", ".gitignore": "__pycache__/\n",
+                        **(files or {})}, "init")
+        return d
+
+    def mw(self, *args, cwd=None):
+        return subprocess.run([sys.executable, str(MW), *map(str, args)], cwd=str(cwd or self.root), env=self.env,
+                              capture_output=True, text=True)
+
+
+def last_path(out):
+    return out.stdout.strip().splitlines()[-1].split(" ", 1)[1]
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.s = Sandbox()
+
+    def tearDown(self):
+        self.s.close()
+
+    def ok(self, out, code=0):
+        self.assertEqual(out.returncode, code, out.stdout + out.stderr)
+        return out
+
+
+class Verify(Case):
+    def setUp(self):
+        super().setUp()
+        self.r = self.s.repo(files={"ok.py": "print('ok')\n"})
+
+    def verify(self, *args, cwd=None):
+        return self.s.mw("verify", *args, cwd=cwd or self.r)
+
+    def test_verdicts_and_exit_codes(self):
+        ok = self.ok(self.verify("--", "python3", "ok.py"))
+        r = json.loads(Path(last_path(ok)).read_text())
+        head = self.s.git(self.r, "rev-parse", "HEAD")
+        self.assertEqual((r["verdict"], r["clean"], r["repo"], r["head"]), ("PASS", True, "app", head))
+        self.assertTrue(last_path(ok).startswith(str(self.s.mwh / "repos" / "app" / "receipts" / head)))
+        self.assertTrue(self.ok(self.verify("--", "python3", "-c", "import sys; sys.exit(4)"), 1).stdout
+                        .splitlines()[-1].startswith("FAIL "))
+        self.assertIn("BLOCKED", self.ok(self.verify("--", "no-such-command-mw"), 3).stdout)
+        stale = self.ok(self.verify("--", "python3", "-c", "open('ok.py', 'a').write('#')"), 1)
+        self.assertTrue(stale.stdout.splitlines()[-1].startswith("STALE "))
+
+    def test_recheck_refuses_wrong_head_dirty_tree_changed_log_and_artifact(self):
+        art = self.s.root / "shot.txt"
+        ok = self.ok(self.verify("--artifact", art, "--", "python3", "-c", f"open({str(art)!r}, 'w').write('x')"))
+        receipt, head = last_path(ok), self.s.git(self.r, "rev-parse", "HEAD")
+        self.ok(self.s.mw("recheck", receipt, "--head", head, cwd=self.r))
+        later = self.s.commit(self.r, {"x.txt": "1"})
+        self.assertIn("not on", self.ok(self.s.mw("recheck", receipt, "--head", later, cwd=self.r), 1).stdout)
+        (self.r / "wip.txt").write_text("dirty")
+        dirty = last_path(self.ok(self.verify("--", "python3", "ok.py")))
+        self.assertIn("uncommitted", self.ok(self.s.mw("recheck", dirty, "--head", later, cwd=self.r), 1).stdout)
+        (self.r / "wip.txt").unlink()
+        r = json.loads(Path(receipt).read_text())
+        Path(r["artifacts"][0]["path"]).write_text("forged")
+        self.assertIn("artifact", self.ok(self.s.mw("recheck", receipt, "--head", head, cwd=self.r), 1).stdout)
+        Path(r["log"]).write_text("forged")
+        self.assertIn("log", self.ok(self.s.mw("recheck", receipt, "--head", head, cwd=self.r), 1).stdout)
+
+    def test_rerun_catches_a_hand_written_receipt(self):
+        ok = self.ok(self.verify("--", "python3", "ok.py"))
+        r = json.loads(Path(last_path(ok)).read_text())
+        r["argv"] = ["python3", "-c", "import sys; sys.exit(1)"]
+        forged = Path(last_path(ok)).with_name("forged.json")
+        forged.write_text(json.dumps(r))
+        head = self.s.git(self.r, "rev-parse", "HEAD")
+        self.ok(self.s.mw("recheck", forged, "--head", head, cwd=self.r))
+        out = self.ok(self.s.mw("recheck", forged, "--head", head, "--rerun", cwd=self.r), 1)
+        self.assertIn("RERUN FAIL", out.stdout)
+
+    def test_rerun_refuses_a_swapped_gate(self):
+        ok = self.ok(self.verify("--gate", "quick"))
+        r = json.loads(Path(last_path(ok)).read_text())
+        r["gate"]["name"] = "full"
+        swapped = Path(last_path(ok)).with_name("swapped.json")
+        swapped.write_text(json.dumps(r))
+        out = self.ok(self.s.mw("recheck", swapped, "--head", "HEAD", "--rerun", cwd=self.r), 1)
+        self.assertIn("swapped", out.stdout)
+
+    def test_gate_is_read_at_base_not_at_the_candidate(self):
+        r = self.s.repo("strict", conf={"gate": {"quick": "python3 -c 'import sys; sys.exit(1)'"}})
+        base = self.s.git(r, "rev-parse", "HEAD")
+        self.s.git(r, "switch", "-q", "-c", "cand")
+        self.s.commit(r, {".mingwei.json": json.dumps({"repo_id": "strict", "base": "main",
+                                                       "gate": {"quick": "python3 -c pass"}})})
+        for args in (["--gate", "quick", "--base", base], ["--gate", "quick"]):
+            out = self.ok(self.s.mw("verify", *args, cwd=r), 1)
+            rec = json.loads(Path(last_path(out)).read_text())
+            self.assertEqual((rec["gate"]["base"], rec["argv"][-1]), (base, "import sys; sys.exit(1)"))
+
+    def test_pre_failing_blocks_and_the_check_never_runs(self):
+        marker = self.s.root / "ran"
+        out = self.ok(self.verify("--pre", "python3 -c 'import sys; sys.exit(2)'", "--", "python3", "-c",
+                                  f"open({str(marker)!r}, 'w')"), 3)
+        self.assertIn("BLOCKED", out.stdout)
+        self.assertFalse(marker.exists())
+
+    def test_fails_at(self):
+        r = self.s.repo("lib", files={"lib.py": "def f():\n    return 1\n", "tests/__init__.py": "",
+                                      "tests/test_lib.py": "import unittest\nfrom lib import f\n\n\nclass T(unittest.TestCase):"
+                                                           "\n    def test_f(self):\n        self.assertEqual(f(), 1)\n"})
+        base = self.s.git(r, "rev-parse", "HEAD")
+        argv = ["--fails-at", base, "--", "python3", "-m", "unittest", "discover", "-s", "tests"]
+        self.s.commit(r, {"lib.py": "def f():\n    # tidy\n    return 1\n"})
+        out = self.ok(self.s.mw("verify", *argv, cwd=r), 1)
+        self.assertIn("passes on", out.stdout)
+        self.s.commit(r, {"newmod.py": "X = 1\n", "tests/test_new.py": "import unittest\nimport newmod\n\n\n"
+                          "class N(unittest.TestCase):\n    def test_x(self):\n        self.assertEqual(newmod.X, 1)\n"})
+        self.assertIn("setup", self.ok(self.s.mw("verify", *argv, cwd=r), 3).stdout)
+        self.s.commit(r, {"lib.py": "def f():\n    return 2\n",
+                          "tests/test_lib.py": "import unittest\nfrom lib import f\n\n\nclass T(unittest.TestCase):\n"
+                                               "    def test_f(self):\n        self.assertEqual(f(), 2)\n"},
+                      rm=["tests/test_new.py", "newmod.py"])
+        self.ok(self.s.mw("verify", *argv, cwd=r))
+
+    def test_a_script_outside_the_repository_is_bound_as_an_input(self):
+        script = self.s.home / "checks" / "probe.py"
+        self.s.write(self.s.home, {"checks/probe.py": "print('probe')\n"})
+        ok = self.ok(self.verify("--", "python3", str(script)))
+        self.assertEqual(json.loads(Path(last_path(ok)).read_text())["found_inputs"], [str(script)])
+        script.write_text("print('changed')\n")
+        out = self.ok(self.s.mw("recheck", last_path(ok), "--head", "HEAD", cwd=self.r), 1)
+        self.assertIn("an input changed", out.stdout)
+
+    def test_an_identical_pass_is_reused_but_runtime_pre_and_again_run(self):
+        first = last_path(self.ok(self.verify("--", "python3", "ok.py")))
+        again = self.ok(self.verify("--", "python3", "ok.py"))
+        self.assertIn("reused", again.stdout)
+        self.assertEqual(last_path(again), first)
+        for extra in (["--kind", "runtime"], ["--pre", "python3 -c pass"], ["--again", "flake count"]):
+            out = self.ok(self.verify(*extra, "--", "python3", "ok.py"))
+            self.assertNotEqual(last_path(out), first, extra)
+
+    def test_with_a_repository_that_changes_during_the_run_is_stale(self):
+        other = self.s.repo("other", files={"api.txt": "v1\n"})
+        out = self.ok(self.verify("--with", other, "--", "python3", "-c",
+                                  f"open({str(other / 'api.txt')!r}, 'w').write('v2')"), 1)
+        self.assertTrue(out.stdout.splitlines()[-1].startswith("STALE "))
+
+
+class Repo(Case):
+    def test_repo_json_written_once_from_a_worktree_too_and_never_overwritten(self):
+        r = self.s.repo()
+        wt = self.s.root / "wt"
+        self.s.git(r, "worktree", "add", "-q", "-b", "side", str(wt))
+        self.ok(self.s.mw("status", cwd=wt))
+        record = json.loads((self.s.mwh / "repos" / "app" / "repo.json").read_text())
+        self.assertEqual(record["checkout"], str(r))
+        clone = self.s.root / "clone"
+        self.s.git(self.s.root, "clone", "-q", str(r), str(clone))
+        out = self.ok(self.s.mw("status", cwd=clone), 2)
+        self.assertIn("two repositories share one repo_id", out.stderr)
+        self.assertEqual(json.loads((self.s.mwh / "repos" / "app" / "repo.json").read_text())["checkout"], str(r))
+
+    def test_no_repo_id_is_an_error_not_a_guess(self):
+        d = self.s.root / "bare-repo"
+        d.mkdir()
+        self.s.git(d, "init", "-q", "-b", "main")
+        self.s.commit(d, {"a.txt": "a"})
+        self.assertIn("no repo_id", self.ok(self.s.mw("verify", "--", "true", cwd=d), 2).stderr)
+
+
+class WtCheck(Case):
+    def setUp(self):
+        super().setUp()
+        self.r = self.s.repo(conf={"rebuildable_ignored": ["out/"]})
+        self.wt = self.s.root / "wt"
+        self.s.git(self.r, "worktree", "add", "-q", "-b", "lane", str(self.wt))
+        self.record = self.s.mwh / "guard" / "wt-check" / (hashlib.sha256(str(self.wt).encode()).hexdigest() + ".json")
+
+    def check(self, code):
+        out = self.ok(self.s.mw("wt-check", self.wt, "--target", "main"), code)
+        return out.stdout, json.loads(self.record.read_text())
+
+    def test_each_thing_removal_would_lose(self):
+        self.assertEqual(self.check(0)[1]["verdict"], "PASS")
+        (self.wt / ".gitignore").write_text("__pycache__/\nsecret.env\nout/\n")
+        self.assertIn("uncommitted", self.check(1)[0])
+        self.s.commit(self.wt, {}, "ignore")
+        self.s.git(self.r, "merge", "-q", "lane")
+        (self.wt / "new.txt").write_text("x")
+        self.assertIn("untracked", self.check(1)[0])
+        (self.wt / "new.txt").unlink()
+        (self.wt / "secret.env").write_text("KEY=1")
+        (self.wt / "out").mkdir()
+        (self.wt / "out" / "a.js").write_text("x")
+        out, record = self.check(1)
+        self.assertIn("secret.env", out)
+        self.assertNotIn("out/", out)
+        (self.wt / "secret.env").unlink()
+        self.s.commit(self.wt, {"lane.txt": "work"})
+        out, record = self.check(1)
+        self.assertIn("lacks", out)
+        self.assertEqual((record["verdict"], record["path"]), ("FAIL", str(self.wt)))
+        self.s.git(self.r, "merge", "-q", "lane")
+        out, record = self.check(0)
+        self.assertEqual((record["verdict"], record["head"]), ("PASS", self.s.git(self.wt, "rev-parse", "HEAD")))
+
+
+class Delta(Case):
+    def test_protected_read_at_base_weakened_tests_suppressions_and_allowlists(self):
+        conf = {"protected": {"P7": [".mingwei.json", "ci/**"]}, "allowlists": ["test/known.txt"]}
+        r = self.s.repo(files={"tests/test_a.py": "import unittest\n\n\nclass T(unittest.TestCase):\n"
+                                                  "    def test_a(self):\n        self.assertEqual(1, 1)\n"
+                                                  "        self.assertTrue(True)\n",
+                               "src/a.ts": "export const a = 1\n", "test/known.txt": "a b\n"}, conf=conf)
+        base = self.s.git(r, "rev-parse", "HEAD")
+        loosened = dict(json.loads((r / ".mingwei.json").read_text()), protected={})
+        self.s.commit(r, {".mingwei.json": json.dumps(loosened), "ci/run.sh": "true\n",
+                          "tests/test_a.py": "import unittest\n\n\nclass T(unittest.TestCase):\n"
+                                             "    @unittest.skip('later')\n    def test_a(self):\n        pass\n",
+                          "src/a.ts": "// oxlint-disable-next-line\nexport const a = 1 as any\n",
+                          "test/known.txt": "a b\nc d\n"})
+        out = self.ok(self.s.mw("delta", base, "--protected", cwd=r)).stdout
+        self.assertIn("P7 (what green means): .mingwei.json", out)
+        self.assertIn("P7 (what green means): ci/run.sh", out)
+        self.assertIn("tests may be weaker", out)
+        self.assertIn("+ src/a.ts: // oxlint-disable-next-line", out)
+        self.assertIn("+ src/a.ts: export const a = 1 as any", out)
+        self.assertIn("allowlist lines added  1", out)
+
+
+class Goal:
+    """G01 of repository app, as a Supervisor and its Leads leave it on disk and in git."""
+
+    def __init__(self, s, ds=None, granted=None, owner=None, remote=False):
+        self.s = s
+        self.repo = s.repo(files={"calc.py": CALC, "tests/__init__.py": "", "tests/test_calc.py": TEST})
+        if remote:
+            self.origin = s.root / "origin.git"
+            s.git(s.root, "init", "-q", "--bare", "-b", "main", str(self.origin))
+            s.git(self.repo, "remote", "add", "origin", str(self.origin))
+            s.git(self.repo, "push", "-q", "origin", "main")
+        s.mw("status", cwd=self.repo)
+        self.d = s.mwh / "repos" / "app"
+        s.git(self.repo, "branch", "mw/G01")
+        self.gwt = s.root / "wt-G01"
+        s.git(self.repo, "worktree", "add", "-q", str(self.gwt), "mw/G01")
+        self.ds = ds or [f"- D1 calc multiplies — `{GATE_FULL}`"]
+        self.owner = owner or "Add mul to calc. When it is done, push it to origin main."
+        self.granted = ['- P5: "When it is done, push it to origin main." — main, 2026-12-09'] \
+            if granted is None else granted
+        self.lanes = {}
+        self.path = self.d / "goals" / "G01.md"
+        self.write()
+
+    def write(self):
+        rows = "".join(f"| {k} | lead-{k} | mw-lead | mw/{k} | {v['round']} | {v['serves']} | {v['status']} |\n"
+                       for k, v in self.lanes.items())
+        self.s.write(self.path.parent, {self.path.name: textwrap.dedent(f"""\
+            ---
+            schema: 1
+            id: G01
+            repo: app
+            status: running
+            supervisor: sup-1
+            parent: none
+            base: main
+            branch: mw/G01
+            ---
+            # G01 · app
+            ## From the Owner (verbatim)
+            > {self.owner}
+            ## Goal
+            calc multiplies
+            ## Done when
+            """) + "\n".join(self.ds) + "\n## Granted\n" + ("\n".join(self.granted) or "none") +
+            "\n## Lanes\n| lane | owner | profile | branch | round | serves | status |\n|---|---|---|---|---|---|---|\n"
+            + rows})
+
+    def lane(self, lid, asks=None, files=None, states=None, status="completed", serves="D1", proof=GATE_FULL,
+             granted="none", extra=""):
+        wt = self.s.root / f"wt-{lid}"
+        self.s.git(self.repo, "worktree", "add", "-q", "-b", f"mw/{lid}", str(wt), "mw/G01")
+        base = self.s.git(wt, "rev-parse", "HEAD")
+        folder = self.d / "lanes" / lid
+        asks = asks or [f"A1 calc multiplies — `{GATE_FULL}` (serves {serves}; proof: receipt)"]
+        brief = folder / "brief-r1.md"
+        self.s.write(folder, {"brief-r1.md": textwrap.dedent(f"""\
+            ---
+            schema: 1
+            id: {lid}
+            round: 1
+            base: {base}
+            branch: mw/{lid}
+            worktree: {wt}
+            handback: {folder / 'handback-r1.md'}
+            ---
+            ## From the Owner (verbatim; said to the Supervisor or Director, not to you)
+            > Add mul to calc.
+            ## Granted (verbatim from the goal or parent brief; none if empty)
+            {granted}
+            ## Outcome and why
+            calc offers mul for the invoice page
+            ## Done when
+            """) + "".join(f"- {a}\n" for a in asks) + "## Expected area\n- calc.py\n- tests/**\n"})
+        head = self.s.commit(wt, files or {"calc.py": MUL_CALC, "tests/test_calc.py": MUL_TEST}, f"{lid} work")
+        out = self.s.mw("verify", "--", *shlex.split(proof), cwd=wt)
+        receipt = last_path(out)
+        ids = [a.split()[0] for a in asks]
+        lines = states or [f"- {a}: met — receipt: {receipt}" for a in ids]
+        changed = self.s.git(wt, "diff", "--name-only", f"{base}..{head}").splitlines()
+        hb = folder / "handback-r1.md"
+        self.s.write(folder, {"handback-r1.md": textwrap.dedent(f"""\
+            ---
+            schema: 1
+            id: {lid}
+            round: 1
+            status: {status}
+            base: {base}
+            head: {head}
+            branch: mw/{lid}
+            goal: none
+            ---
+            ## Criteria
+            """) + "".join(f"{l}\n" for l in lines) + "## Changed\n" + "".join(f"- {c}\n" for c in changed) +
+            "outside expected area: none\n## Verified\n- A1\n## Untested\nnone\n## Failed\nnone\n## Unknown\nnone\n"
+            "## Temporary\n## Suppressions\n## Checks added\n" + extra})
+        self.lanes[lid] = {"round": 1, "serves": serves, "status": "handed_back", "wt": wt, "head": head,
+                           "base": base, "receipt": receipt, "handback": hb, "brief": brief}
+        self.write()
+        return self.lanes[lid]
+
+    def accept(self, lid):
+        out = self.s.mw("accept", self.lanes[lid]["handback"], "--decision", "ACCEPT", "--caught-by", "none")
+        assert out.returncode == 0, out.stdout + out.stderr
+        self.lanes[lid]["status"] = "accepted"
+        self.write()
+
+    def merge(self, lid):
+        self.s.git(self.gwt, "merge", "-q", "--no-ff", "-m", f"merge {lid}", f"mw/{lid}")
+        self.lanes[lid]["status"] = "merged"
+        self.write()
+
+    def gate(self):
+        out = self.s.mw("verify", "--gate", "full", cwd=self.gwt)
+        assert out.returncode == 0, out.stdout + out.stderr
+        return last_path(out)
+
+    def ready(self):
+        self.lane("G01-a")
+        self.accept("G01-a")
+        self.merge("G01-a")
+        self.gate()
+        return self
+
+
+class CheckHandback(Case):
+    def handback(self, **kw):
+        """A lane handed back in a sandbox of its own (one repo_id per sandbox)."""
+        s = Sandbox()
+        self.addCleanup(s.close)
+        g = Goal(s)
+        lane = g.lane("G01-a", **kw)
+        return g, lane, s.mw("check-handback", lane["handback"])
+
+    def test_a_valid_handback(self):
+        out = self.ok(self.handback()[2])
+        self.assertIn("READY_FOR_REVIEW", out.stdout)
+
+    def test_missing_and_extra_criteria(self):
+        two = [f"A1 calc multiplies — `{GATE_FULL}` (serves D1; proof: receipt)", "A2 docs (serves D1; proof: read)"]
+        g, lane, _ = self.handback(asks=two)
+        lane["handback"].write_text("".join(l for l in lane["handback"].read_text().splitlines(True)
+                                            if not l.startswith("- A2:")))
+        self.assertIn("the brief asks A1, A2", self.ok(g.s.mw("check-handback", lane["handback"]), 1).stdout)
+        out = self.handback(states=["- A1: met — receipt: /nowhere.json", "- A3: not_checked — later"])[2]
+        self.assertIn("the handback answers A1, A3", self.ok(out, 1).stdout)
+
+    def test_met_without_the_proof_the_brief_asks(self):
+        self.assertIn("no `receipt:", self.ok(self.handback(states=["- A1: met — it works"])[2], 1).stdout)
+        out = self.handback(states=["- A1: met — read: calc.py:4"])[2]
+        self.assertIn("met by reading, but the brief asks a receipt", self.ok(out, 1).stdout)
+
+    def test_completed_with_a_criterion_not_met(self):
+        out = self.handback(states=["- A1: not_met — mul is wrong"])[2]
+        self.assertIn("completed while a criterion is not met", self.ok(out, 1).stdout)
+
+    def test_uncommitted_work_and_changed_unlike_the_diff(self):
+        g = Goal(self.s)
+        lane = g.lane("G01-a")
+        (lane["wt"] / "scratch.txt").write_text("x")
+        self.assertIn("uncommitted", self.ok(self.s.mw("check-handback", lane["handback"]), 1).stdout)
+        (lane["wt"] / "scratch.txt").unlink()
+        text = lane["handback"].read_text().replace("- calc.py\n", "- README.md\n")
+        lane["handback"].write_text(text)
+        out = self.ok(self.s.mw("check-handback", lane["handback"]), 1).stdout
+        self.assertIn("Changed leaves out calc.py", out)
+        self.assertIn("does not change: README.md", out)
+
+    def test_suppressions_allowlists_and_temporary_markers_must_be_listed(self):
+        files = {"calc.py": MUL_CALC + "x = 1  # noqa\n# TEMPORARY: removed when the API lands\n",
+                 "tests/test_calc.py": MUL_TEST}
+        out = self.ok(self.handback(files=files)[2], 1).stdout
+        self.assertIn("Suppressions", out)
+        self.assertIn("TEMPORARY", out)
+        listed = "- calc.py:5 — noqa: generated name\n"
+        g, lane, _ = self.handback(files=files)
+        text = lane["handback"].read_text().replace("## Suppressions\n", "## Suppressions\n" + listed) \
+            .replace("## Temporary\n", "## Temporary\n- calc.py:6 — TEMPORARY: removed when the API lands\n")
+        lane["handback"].write_text(text)
+        self.ok(g.s.mw("check-handback", lane["handback"]))
+
+    def test_a_receipt_of_another_command_than_the_criterion_names(self):
+        out = self.handback(proof="python3 -m unittest tests.test_calc.T.test_add")[2]
+        self.assertIn("the brief asks", self.ok(out, 1).stdout)
+
+    def test_a_p7_path_under_checks_added_only_warns(self):
+        s = self.s
+        r = s.repo(files={"calc.py": CALC, "tests/__init__.py": "", "tests/test_calc.py": TEST},
+                   conf={"protected": {"P7": ["tests/**"]}})
+        s.mw("status", cwd=r)
+        g = Goal.__new__(Goal)
+        g.s, g.repo, g.d, g.lanes = s, r, s.mwh / "repos" / "app", {}
+        g.ds, g.owner, g.granted = [f"- D1 x — `{GATE_FULL}`"], "Add mul to calc.", []
+        g.path = g.d / "goals" / "G01.md"
+        s.git(r, "branch", "mw/G01")
+        g.write()
+        lane = g.lane("G01-a", extra="- tests/test_calc.py — test_mul catches a wrong product; passes at head\n")
+        out = self.ok(s.mw("check-handback", lane["handback"]))
+        self.assertIn("WARN touches P7: tests/test_calc.py: named under Checks added", out.stdout)
+
+    def test_an_old_round(self):
+        g, lane, _ = self.handback()
+        lane["brief"].with_name("brief-r2.md").write_text(lane["brief"].read_text().replace("round: 1", "round: 2"))
+        self.assertIn("old round", self.ok(g.s.mw("check-handback", lane["handback"]), 1).stdout)
+
+
+class CheckBrief(Case):
+    def test_valid_retold_wider_unknown_d_and_part(self):
+        g = Goal(self.s, granted=['- P1: "you may reset the test database" — tests, 2026-12-09'])
+        lane = g.lane("G01-a", granted='- P1: "you may reset the test database" — tests, 2026-12-09')
+        self.ok(self.s.mw("check-brief", lane["brief"]))
+        text = lane["brief"].read_text()
+        lane["brief"].write_text(text.replace("> Add mul to calc.", "> The Owner wants multiplication."))
+        self.assertIn("retold", self.ok(self.s.mw("check-brief", lane["brief"]), 1).stdout)
+        lane["brief"].write_text(text.replace("## Outcome", '- P5: "push it" — main\n## Outcome'))
+        self.assertIn("delegation never widens", self.ok(self.s.mw("check-brief", lane["brief"]), 1).stdout)
+        lane["brief"].write_text(text.replace("(serves D1;", "(serves D9;"))
+        self.assertIn("does not define", self.ok(self.s.mw("check-brief", lane["brief"]), 1).stdout)
+        lane["brief"].write_text(text.replace("worktree:", "repo: app\nworktree:"))
+        self.assertIn("slice 2", self.ok(self.s.mw("check-brief", lane["brief"]), 1).stdout)
+        lane["brief"].write_text(text.replace("calc offers mul for the invoice page",
+                                              "Create a new function mul in calc.py."))
+        self.assertIn("WARN", self.ok(self.s.mw("check-brief", lane["brief"])).stdout)
+
+
+class CheckGoal(Case):
+    def check(self, g, code):
+        return self.ok(self.s.mw("check-goal", g.path), code).stdout
+
+    def test_ready(self):
+        g = Goal(self.s).ready()
+        self.assertIn("READY_TO_LAND G01", self.check(g, 0))
+
+    def test_no_accept_and_a_gate_receipt_at_another_head(self):
+        g = Goal(self.s)
+        g.lane("G01-a")
+        g.merge("G01-a")
+        g.gate()
+        self.assertIn("no ACCEPT", self.check(g, 1))
+        g.accept("G01-a")
+        self.check(g, 0)
+        self.s.commit(g.gwt, {"notes.txt": "later"})
+        self.assertIn("no PASS receipt of gate.full", self.check(g, 1))
+
+    def test_a_d_served_by_two_lanes_with_one_accepted(self):
+        g = Goal(self.s)
+        g.lane("G01-a")
+        g.lane("G01-b", files={"README.md": "calc\n"})
+        g.accept("G01-a")
+        g.merge("G01-a")
+        g.merge("G01-b")
+        g.gate()
+        self.assertIn("G01-b r1 has no ACCEPT", self.check(g, 1))
+
+    def test_a_not_met_criterion_in_an_accepted_partial(self):
+        g = Goal(self.s)
+        g.lane("G01-a", status="partial", states=["- A1: not_met — mul overflows"])
+        g.accept("G01-a")
+        g.merge("G01-a")
+        g.gate()
+        self.assertIn("A1 is not_met", self.check(g, 1))
+
+    def test_an_accepted_lane_not_merged(self):
+        g = Goal(self.s)
+        g.lane("G01-a")
+        g.accept("G01-a")
+        g.gate()
+        self.assertIn("is not in mw/G01", self.check(g, 1))
+
+    def test_a_d_command_without_its_receipt_and_a_narrower_receipt(self):
+        narrow = "python3 -m unittest tests.test_calc"
+        g = Goal(self.s, ds=[f"- D1 calc multiplies — `{GATE_FULL}`", f"- D2 mul alone — `{narrow}.T.test_mul`"])
+        g.lane("G01-a", asks=[f"A1 calc multiplies — `{GATE_FULL}` (serves D1, D2; proof: receipt)"])
+        g.accept("G01-a")
+        g.merge("G01-a")
+        g.gate()
+        self.assertIn(f"D2: no PASS receipt of `{narrow}.T.test_mul`", self.check(g, 1))
+        self.ok(self.s.mw("verify", "--", *shlex.split(narrow), cwd=g.gwt))
+        self.assertIn("D2: no PASS receipt", self.check(g, 1))
+        self.ok(self.s.mw("verify", "--", *shlex.split(narrow + ".T.test_mul"), cwd=g.gwt))
+        self.check(g, 0)
+
+    def test_a_d_no_lane_serves(self):
+        g = Goal(self.s, ds=[f"- D1 calc multiplies — `{GATE_FULL}`", "- D2 the docs say so — README.md"])
+        g.ready()
+        self.assertIn("D2: no lane serves it", self.check(g, 1))
+
+
+class Status(Case):
+    def test_unfinished_goals_missing_supervisor_and_shared_stacks(self):
+        r = self.s.repo(conf={"max_stacks": 2})
+        self.ok(self.s.mw("status", cwd=r))
+        goals = self.s.mwh / "repos" / "app" / "goals"
+        lanes = "## Lanes\n| lane | owner | profile | branch | round | serves | status |\n|---|---|---|---|---|---|---|\n"
+        for gid, status, sup, rows in (("G01", "running", "sup-1", ["| G01-a | l | p | b | 1 | D1 | working |"]),
+                                       ("G02", "open", "<agent id>", ["| G02-a | l | p | b | 1 | D1 | working |"]),
+                                       ("G03", "landed", "sup-1", ["| G03-a | l | p | b | 1 | D1 | working |"])):
+            self.s.write(goals, {f"{gid}.md": f"---\nid: {gid}\nstatus: {status}\nsupervisor: {sup}\n---\n" + lanes +
+                                 "\n".join(rows) + "\n"})
+        self.s.write(self.s.mwh / "repos" / "app" / "journal", {"2026-12.md": "### tick G01 2026-12-09T10:00Z\nok\n"})
+        out = self.ok(self.s.mw("status", cwd=r)).stdout
+        self.assertIn("G01 running", out)
+        self.assertIn("last tick 2026-12-09T10:00Z", out)
+        self.assertIn("G02 open", out)
+        self.assertIn("WARN no supervisor", out)
+        self.assertNotIn("G03", out)
+        self.assertIn("2 working lanes / max_stacks 2  FULL", out)
+
+    def test_goal_view(self):
+        g = Goal(self.s).ready()
+        out = self.ok(self.s.mw("status", "--goal", "G01", cwd=g.repo)).stdout
+        self.assertLessEqual(len(out.splitlines()), 30)
+        self.assertIn("G01-a r1 merged", out)
+        self.assertIn("D met 1/1", out)
+
+
+class AcceptStats(Case):
+    def test_accept_only_appends_and_concurrent_writers_lose_nothing(self):
+        g = Goal(self.s)
+        lane = g.lane("G01-a")
+        args = ["accept", lane["handback"], "--decision", "REWORK", "--caught-by", "review"]
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            outs = list(pool.map(lambda _: self.s.mw(*args), range(24)))
+        self.assertTrue(all(o.returncode == 0 for o in outs))
+        rows = (g.d / "accepts.jsonl").read_text().splitlines()
+        self.assertEqual(len(rows), 24)
+        self.assertEqual(json.loads(rows[0])["head"], lane["head"])
+
+    def test_stats_reverts_fixes_window_and_unrecorded_lanes(self):
+        g = Goal(self.s)
+        g.lane("G01-a")
+        g.accept("G01-a")
+        g.merge("G01-a")
+        g.lane("G01-b", files={"README.md": "calc\n"})
+        g.merge("G01-b")
+        self.s.git(g.repo, "merge", "-q", "mw/G01")
+        self.s.commit(g.repo, {"calc.py": "# fix: rounding note\n" + MUL_CALC}, "fix: mul rounding")
+        out = self.ok(self.s.mw("stats", cwd=g.repo)).stdout
+        self.assertIn("touched by a later `fix` commit 1 (G01-a)", out)
+        self.assertIn("no `mw accept` row: G01-b", out)
+        rows = [json.loads(l) for l in (g.d / "accepts.jsonl").read_text().splitlines()]
+        old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=30)).isoformat(timespec="seconds")
+        (g.d / "accepts.jsonl").write_text("".join(json.dumps(dict(r, at=old)) + "\n" for r in rows))
+        self.assertIn("`fix` commit 0", self.ok(self.s.mw("stats", cwd=g.repo)).stdout)
+        (g.d / "accepts.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        head = self.s.git(g.repo, "rev-parse", f"mw/G01-a")
+        self.s.git(g.repo, "revert", "--no-edit", head)
+        self.assertIn("reverted 1 (G01-a)", self.ok(self.s.mw("stats", cwd=g.repo)).stdout)
+
+
+class New(Case):
+    def test_concurrent_new_goals_get_distinct_numbers(self):
+        r = self.s.repo()
+        self.ok(self.s.mw("status", cwd=r))
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            outs = list(pool.map(lambda _: self.s.mw("new", "goal", cwd=r), range(8)))
+        paths = [o.stdout.strip() for o in outs]
+        self.assertTrue(all(o.returncode == 0 for o in outs), [o.stderr for o in outs])
+        self.assertEqual(len(set(paths)), 8)
+        text = Path(sorted(paths)[0]).read_text()
+        self.assertIn("id: G01", text)
+        self.assertIn("branch: mw/G01", text)
+        self.assertIn("base: main", text)
+
+    def test_new_brief_and_handback(self):
+        g = Goal(self.s)
+        wt = self.s.root / "wt-x"
+        self.s.git(g.repo, "worktree", "add", "-q", "-b", "mw/G01-x", str(wt), "mw/G01")
+        brief = Path(self.ok(self.s.mw("new", "brief", "G01-x", "--base", "HEAD", "--worktree", wt, cwd=wt)).stdout.strip())
+        self.assertEqual(brief.name, "brief-r1.md")
+        text = brief.read_text().replace("- A1 … (serves D1; proof: receipt)\n- A2 … (serves D2; proof: read)",
+                                         "- A1 mul (serves D1; proof: receipt)")
+        brief.write_text(text)
+        hb = Path(self.ok(self.s.mw("new", "handback", brief)).stdout.strip())
+        self.assertIn("- A1: not_checked — ", hb.read_text())
+        self.assertIn(f"head: {self.s.git(wt, 'rev-parse', 'HEAD')}", hb.read_text())
+
+
+class Halt(Case):
+    def test_halt_prints_both_routes_and_marks_the_goal(self):
+        g = Goal(self.s)
+        g.lane("G01-a")
+        g.path.write_text(g.path.read_text() + "## Ticks\ncadence: */30 · expires: 10h · heartbeat id: hb-7\n")
+        out = self.ok(self.s.mw("halt", "--goal", "G01", cwd=g.repo)).stdout
+        for want in ("delete_heartbeat { id: hb-7 }", "cancel_agent { agentId: lead-G01-a }", "paseo stop lead-G01-a",
+                     "paseo archive sup-1"):
+            self.assertIn(want, out)
+        self.assertIn("status: cancelled", g.path.read_text())
+
+
+class Push(Case):
+    def push(self, g, code):
+        return self.ok(self.s.mw("push", "--goal", "G01", cwd=g.repo), code).stdout
+
+    def landed(self, **kw):
+        g = Goal(self.s, remote=True, **kw).ready()
+        self.s.git(g.repo, "merge", "-q", "mw/G01")
+        return g
+
+    def test_no_p5_and_p5_not_in_the_owners_words(self):
+        self.assertIn("no Granted P5", self.push(self.landed(granted=[]), 3))
+
+    def test_p5_relayed_from_a_file(self):
+        g = self.landed(owner="Add mul to calc.",
+                        granted=['- P5: "when this lane is done, push main to origin yourself" — docs/handoff.md'])
+        self.assertIn("not the Owner's words", self.push(g, 3))
+
+    def test_origin_ahead_goal_not_ready_secret_and_success(self):
+        g = self.landed()
+        other = self.s.root / "other"
+        self.s.git(self.s.root, "clone", "-q", str(g.origin), str(other))
+        self.s.commit(other, {"remote.txt": "r"})
+        self.s.git(other, "push", "-q", "origin", "main")
+        self.assertIn("has commits HEAD lacks", self.push(g, 1))
+        self.s.git(g.repo, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main")
+        self.s.commit(g.gwt, {"late.txt": "after the gate"})
+        self.s.git(g.repo, "merge", "-q", "mw/G01")
+        self.assertIn("not READY_TO_LAND", self.push(g, 1))
+        g.gate()
+        self.s.commit(g.repo, {"conf.py": 'API_KEY = "sk-' + "a" * 40 + '"\n'})
+        self.assertIn("secret", self.push(g, 1))
+        self.s.git(g.repo, "reset", "-q", "--hard", "HEAD~1")
+        self.assertIn("OK pushed", self.push(g, 0))
+        self.assertEqual(self.s.git(g.repo, "ls-remote", "origin", "refs/heads/main").split()[0],
+                         self.s.git(g.repo, "rev-parse", "HEAD"))
+
+    def test_a_secret_already_on_the_remote_does_not_block(self):
+        g = Goal(self.s, remote=True)
+        self.s.commit(g.repo, {"old.py": 'API_KEY = "sk-' + "b" * 40 + '"\n'})
+        self.s.git(g.repo, "push", "-q", "origin", "main")
+        self.s.git(g.gwt, "reset", "-q", "--hard", "main")
+        g.ready()
+        self.s.git(g.repo, "merge", "-q", "mw/G01")
+        self.assertIn("OK pushed", self.push(g, 0))
+
+    def test_the_pre_push_example_lets_an_agent_push_only_through_mw_push(self):
+        g = self.landed()
+        hook = g.repo / ".git" / "hooks" / "pre-push"
+        shutil.copy(KIT / "templates" / "repo" / "pre-push.example", hook)
+        hook.chmod(0o755)
+        self.s.env["MW_ROLE"] = "supervisor"
+        plain = subprocess.run(["git", "-C", str(g.repo), "push", "origin", "HEAD:refs/heads/main"], env=self.s.env,
+                               capture_output=True, text=True)
+        self.assertNotEqual(plain.returncode, 0)
+        self.assertIn("mw push --goal", plain.stderr)
+        self.assertIn("OK pushed", self.push(g, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

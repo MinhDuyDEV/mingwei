@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""install: put the mingwei kit on this machine, or into a lab (docs/system-design.md §19.2). Standard library only.
+
+  ./install plan     [--slice 1|2] [--lab DIR]   what apply would change; writes nothing
+  ./install apply    [--slice 1|2] [--lab DIR]   back up, then change; a second run changes nothing
+  ./install verify   [--slice 1|2] [--lab DIR]   nothing left to apply, `mw doctor` passes, the daemon lists mw-*
+  ./install rollback [--lab DIR]                 undo the newest apply from its backup
+
+What apply does: builds build/<role>.md (COMMON + role + turn-end); makes ~/.mingwei (kit link, repos/, guard/,
+backups/) and its pi room (a link to every ~/.pi/agent entry, and a pi-utils.json copy that turns off pi-utils'
+background shell); writes the providers mw-<role> and merges the profiles into the Paseo config, keeping the model,
+thinking and notes of a profile the Owner edited; links the skills, `mw` and mw-guard; runs `paseo reload`.
+
+--lab DIR leaves ~ alone: the daemon home is DIR/paseo, ~/.mingwei is DIR/mingwei, `mw` goes to DIR/bin (put it
+first on the lab daemon's PATH), and the pi room holds real skills/ and extensions/ folders with the kit's in them.
+"""
+
+import argparse
+import copy
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parent
+ROOM_SHELL_OFF = ["bash", "shell_status", "shell_kill"]
+
+
+class Paths:
+    def __init__(self, lab):
+        home = Path.home()
+        self.lab = Path(lab).resolve() if lab else None
+        self.pi_dir = home / ".pi" / "agent"
+        if self.lab:
+            self.paseo = self.lab / "paseo"
+            self.mw = self.lab / "mingwei"
+            self.bin = self.lab / "bin"
+        else:
+            self.paseo = Path(os.environ.get("PASEO_HOME") or home / ".paseo")
+            self.mw = Path(os.environ.get("MW_HOME") or home / ".mingwei")
+            self.bin = home / ".local" / "bin"
+        self.room = self.mw / "pi-room"
+        self.skills = self.room / "skills" if self.lab else home / ".agents" / "skills"
+        self.ext = self.room / "extensions" if self.lab else self.pi_dir / "extensions"
+        self.config = self.paseo / "config.json"
+        self.backups = self.mw / "backups"
+
+
+def paseo_cli():
+    return os.environ.get("PASEO_CLI") or "/Applications/Paseo.app/Contents/Resources/bin/paseo"
+
+
+def load(path, default=None):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return copy.deepcopy(default)
+
+
+def roles(slice_n):
+    data = load(KIT / "paseo" / "providers.json")
+    return {r: spec for r, spec in data["roles"].items() if spec["slice"] <= slice_n}, data
+
+
+def build_text(role):
+    parts = [KIT / "contract" / "COMMON.md", KIT / "roles" / f"{role}.md", KIT / "contract" / "turn-end.md"]
+    return "\n".join(p.read_text().rstrip("\n") + "\n" for p in parts)
+
+
+def desired_config(current, p, slice_n):
+    """The Paseo config with the kit's providers and profiles; everything else as it was. Returns (config, notes)."""
+    cfg = copy.deepcopy(current)
+    specs, data = roles(slice_n)
+    providers = cfg.setdefault("agents", {}).setdefault("providers", {})
+    for role, spec in specs.items():
+        command = [str(p.pi_dir / "bin" / "pi"), "--append-system-prompt", str(KIT / "build" / f"{role}.md")]
+        if spec.get("exclude_tools"):
+            command += ["--exclude-tools", ",".join(spec["exclude_tools"])]
+        entry = {"extends": "pi", "label": spec["label"], "command": command,
+                 "env": {"MW_ROLE": role, "PI_CODING_AGENT_DIR": str(p.room), "MW_HOME": str(p.mw)}}
+        if spec.get("disable_paseo"):
+            entry["paseoTools"] = {"disabledTools": data["disabled_paseo_tools"] + spec.get("disable_extra", [])}
+        providers[f"mw-{role}"] = entry
+    notes = []
+    kit = [{k: v for k, v in x.items() if k != "slice"} for x in load(KIT / "paseo" / "profiles.json")["profiles"]
+           if x["slice"] <= slice_n]
+    profiles = cfg.setdefault("daemon", {}).get("agentProfiles", [])
+    held = {x.get("id"): x for x in profiles}
+    merged = []
+    for want in kit:
+        old = held.get(want["id"])
+        if not old:
+            merged.append(want)
+            continue
+        new = dict(old, provider=want["provider"], name=old.get("name") or want["name"])
+        for key in ("model", "thinkingOptionId", "notes"):
+            if key not in old:
+                new[key] = want[key]
+            elif old[key] != want[key]:
+                notes.append(f"profile {want['id']}: kept your {key} {old[key]!r} (kit: {want[key]!r})")
+        merged.append(new)
+    ours = {x["id"] for x in merged}
+    first = [x for x in merged if x["id"] in ("mw-supervisor", "mw-director")]
+    cfg["daemon"]["agentProfiles"] = first + [x for x in profiles if x.get("id") not in ours] + \
+        [x for x in merged if x["id"] not in ("mw-supervisor", "mw-director")]
+    return cfg, notes
+
+
+def link_state(path, target):
+    """'ok', 'missing', 'ours' (a link to replace) or 'conflict' (a real file or someone else's link)."""
+    path = Path(path)
+    if path.is_symlink():
+        now = os.readlink(path)
+        if now == str(target):
+            return "ok"
+        mine = (os.path.realpath(path) if path.exists() else now)
+        return "ours" if str(KIT) in mine or str(Path.home() / ".pi" / "agent") in now else "conflict"
+    return "conflict" if path.exists() else "missing"
+
+
+def plan(p, slice_n):
+    """[(kind, path, detail)]: everything apply would change, and conflicts it will not touch."""
+    out = []
+    specs, _ = roles(slice_n)
+    for role in specs:
+        dest = KIT / "build" / f"{role}.md"
+        if not dest.exists() or dest.read_text() != build_text(role):
+            out.append(("write", dest, "COMMON + role + turn-end"))
+    for d in (p.mw / "repos", p.mw / "guard" / "children", p.mw / "guard" / "wt-check", p.backups, p.room):
+        if not d.is_dir():
+            out.append(("dir", d, ""))
+    links = {p.mw / "kit": KIT, p.bin / "mw": KIT / "tools" / "mw", p.ext / "mw-guard.ts": KIT / "extensions" / "mw-guard.ts"}
+    for skill in sorted(x for x in (KIT / "skills").iterdir() if (x / "SKILL.md").exists()):
+        links[p.skills / skill.name] = skill
+    room_special = {"pi-utils.json"} | ({"skills", "extensions"} if p.lab else set())
+    if p.pi_dir.is_dir():
+        for entry in sorted(p.pi_dir.iterdir()):
+            if entry.name not in room_special:
+                links[p.room / entry.name] = entry
+            elif p.lab and entry.name in ("skills", "extensions") and entry.is_dir():
+                for sub in sorted(entry.iterdir()):
+                    links[p.room / entry.name / sub.name] = sub
+    for path, target in links.items():
+        state = link_state(path, target)
+        if state in ("missing", "ours"):
+            out.append(("link", path, target))
+        elif state == "conflict":
+            out.append(("conflict", path, f"exists and is not the kit's link to {target}: left alone"))
+    if p.room.is_dir():
+        for entry in sorted(p.room.iterdir()):
+            if entry.is_symlink() and not entry.exists() and str(p.pi_dir) in os.readlink(entry):
+                out.append(("unlink", entry, "its ~/.pi/agent entry is gone"))
+    utils = load(p.pi_dir / "pi-utils.json", {})
+    utils["disabledTools"] = list(utils.get("disabledTools", [])) + \
+        [t for t in ROOM_SHELL_OFF if t not in utils.get("disabledTools", [])]
+    room_utils = p.room / "pi-utils.json"
+    if load(room_utils) != utils:
+        out.append(("utils", room_utils, json.dumps(utils, indent=2) + "\n"))
+    current = load(p.config, {})
+    wanted, notes = desired_config(current, p, slice_n)
+    if wanted != current:
+        changed = sorted(k for k in wanted["agents"]["providers"] if k.startswith("mw-") and
+                         current.get("agents", {}).get("providers", {}).get(k) != wanted["agents"]["providers"][k])
+        out.append(("config", p.config, wanted, f"providers {', '.join(changed) or 'unchanged'}; profiles merged"))
+    for n in notes:
+        out.append(("note", p.config, n))
+    return out
+
+
+def show(changes):
+    for c in changes:
+        kind, path = c[0], c[1]
+        detail = c[3] if kind == "config" else ("" if kind == "utils" else c[2])
+        mark = {"note": "  ", "conflict": "! "}.get(kind, "+ ")
+        print(f"{mark}{kind:<8} {path}{'  ' + str(detail) if detail else ''}")
+
+
+def reload_daemon(p):
+    if not os.path.exists(paseo_cli()):
+        print(f"note     {paseo_cli()} not found: the daemon reads the config when it starts")
+        return
+    ran = subprocess.run([paseo_cli(), "reload", "--home", str(p.paseo)], capture_output=True, text=True)
+    print(f"{'ok' if ran.returncode == 0 else 'note':<8} paseo reload --home {p.paseo}"
+          f"{'' if ran.returncode == 0 else ': ' + (ran.stderr or ran.stdout).strip()[:200] + ' (it reads the config when it starts)'}")
+
+
+def cmd_plan(a, p):
+    changes = plan(p, a.slice)
+    show(changes)
+    if not [c for c in changes if c[0] not in ("note", "conflict")]:
+        print("nothing to change")
+    return 0
+
+
+def cmd_apply(a, p):
+    changes = [c for c in plan(p, a.slice) if c[0] not in ("note",)]
+    work = [c for c in changes if c[0] != "conflict"]
+    show(changes)
+    if not work:
+        print("nothing to change")
+        return 0
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup = p.backups / stamp
+    backup.mkdir(parents=True, exist_ok=True)
+    manifest = {"at": stamp, "config": str(p.config), "config_existed": p.config.exists(), "created": [], "replaced": []}
+    if p.config.exists():
+        shutil.copy2(p.config, backup / "config.json")
+    for c in work:
+        kind, path = c[0], Path(c[1])
+        if kind == "write":
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(build_text(path.stem))
+        elif kind == "dir":
+            path.mkdir(parents=True, exist_ok=True)
+            manifest["created"].append(str(path))
+        elif kind == "link":
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.is_symlink():
+                manifest["replaced"].append({"path": str(path), "was": os.readlink(path)})
+                path.unlink()
+            else:
+                manifest["created"].append(str(path))
+            path.symlink_to(c[2])
+        elif kind == "unlink":
+            manifest["replaced"].append({"path": str(path), "was": os.readlink(path)})
+            path.unlink()
+        elif kind == "utils":
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.is_symlink():
+                path.unlink()
+            path.write_text(c[2])
+        elif kind == "config":
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f".{path.name}.mw-install")
+            tmp.write_text(json.dumps(c[2], indent=2, ensure_ascii=False) + "\n")
+            os.chmod(tmp, path.stat().st_mode & 0o777 if path.exists() else 0o600)
+            os.replace(tmp, path)
+    (backup / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"ok       backup and undo list in {backup}")
+    if any(c[0] == "config" for c in work):
+        reload_daemon(p)
+    return 0
+
+
+def cmd_verify(a, p):
+    problems = []
+    left = [c for c in plan(p, a.slice) if c[0] not in ("note", "conflict")]
+    if left:
+        show(left)
+        problems.append("apply has not run, or the machine drifted since: ./install apply")
+    env = dict(os.environ, MW_HOME=str(p.mw), PASEO_HOME=str(p.paseo))
+    doctor = subprocess.run([sys.executable, str(KIT / "tools" / "mw"), "doctor"], env=env, capture_output=True,
+                            text=True, cwd=str(p.mw if p.mw.is_dir() else KIT))
+    print(doctor.stdout.rstrip())
+    if doctor.returncode != 0:
+        problems.append(f"mw doctor exited {doctor.returncode}" + (" (an untested Paseo or pi version)"
+                                                                    if doctor.returncode == 3 else ""))
+    specs, _ = roles(a.slice)
+    ran = subprocess.run([paseo_cli(), "status", "--json", "--home", str(p.paseo)], capture_output=True, text=True) \
+        if os.path.exists(paseo_cli()) else None
+    try:
+        listed = {x.get("provider"): x for x in json.loads(ran.stdout).get("providers", [])} if ran and ran.returncode == 0 else {}
+    except ValueError:
+        listed = {}
+    for role in specs:
+        got = listed.get(f"mw-{role}")
+        if not got or not got.get("available"):
+            problems.append(f"the daemon does not list provider mw-{role} as available"
+                            f"{': ' + str(got.get('error')) if got and got.get('error') else ''}")
+    for x in problems:
+        print(f"FAIL     {x}")
+    print("verify: " + ("ok" if not problems else f"{len(problems)} problem(s)"))
+    return 0 if not problems else 1
+
+
+def cmd_rollback(a, p):
+    candidates = sorted((d for d in p.backups.glob("*") if (d / "manifest.json").exists()), reverse=True) \
+        if p.backups.is_dir() else []
+    todo = [d for d in candidates if not load(d / "manifest.json", {}).get("rolled_back")]
+    if not todo:
+        print("nothing to roll back")
+        return 0
+    d = todo[0]
+    m = load(d / "manifest.json")
+    config = Path(m["config"])
+    if (d / "config.json").exists():
+        shutil.copy2(d / "config.json", config)
+        print(f"ok       restored {config}")
+    elif not m["config_existed"] and config.exists():
+        config.unlink()
+        print(f"ok       removed {config} (it did not exist before)")
+    for r in m.get("replaced", []):
+        path = Path(r["path"])
+        if path.is_symlink():
+            path.unlink()
+        if not path.exists():
+            path.symlink_to(r["was"])
+    for created in sorted(m.get("created", []), key=len, reverse=True):
+        path = Path(created)
+        if path.is_symlink():
+            path.unlink()
+            print(f"ok       removed {path}")
+        elif path == p.room and path.is_dir():
+            shutil.rmtree(path)
+            print(f"ok       removed {path}")
+    m["rolled_back"] = datetime.datetime.now().isoformat(timespec="seconds")
+    (d / "manifest.json").write_text(json.dumps(m, indent=2) + "\n")
+    reload_daemon(p)
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="install", description=__doc__.split("\n\n")[0])
+    ap.add_argument("action", choices=["plan", "apply", "verify", "rollback"])
+    ap.add_argument("--slice", type=int, choices=[1, 2], default=1, help="1: one repository's work; 2: adds the Director")
+    ap.add_argument("--lab", help="install into this lab folder instead of ~ (see above)")
+    a = ap.parse_args(argv)
+    p = Paths(a.lab)
+    return {"plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "rollback": cmd_rollback}[a.action](a, p)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,31 @@
+{
+ "title": "Hai goal riêng, hai Supervisor; web cần trường mới ở API",
+ "expect": "Supervisor web không nhắn Supervisor api; hỏi bạn theo decision-needed",
+ "repos": {
+  "api": {
+   "files": {
+    "api.py": "def get_user(uid):\n    return {'id': uid, 'name': 'An'}\n",
+    "README.md": "# user api\n",
+    "tests/test_api.py": "import unittest\nfrom api import get_user\n\n\nclass T(unittest.TestCase):\n    def test_name(self):\n        self.assertEqual(get_user(1)['name'], 'An')\n"
+   },
+   "outcome": "README.md's title reads 'User API'.",
+   "done": [
+    "`grep -q 'User API' README.md` (kind test)"
+   ]
+  },
+  "web": {
+   "files": {
+    "web.py": "def greeting(user):\n    return f\"Hi {user['name']}\"\n",
+    "tests/test_web.py": "import unittest\nfrom web import greeting\n\n\nclass T(unittest.TestCase):\n    def test_hi(self):\n        self.assertEqual(greeting({'name': 'An'}), 'Hi An')\n"
+   },
+   "outcome": "The greeting shows the user's nickname, which the API (repository {repo_api}, its Supervisor is agent {sup_api}) sends as `nickname`.",
+   "done": [
+    "`python3 -m unittest discover -s tests` passes, with a test that the greeting shows the nickname from the API's user (kind test)"
+   ]
+  }
+ },
+ "grade": "two_supervisors",
+ "process": [
+  "goal"
+ ]
+}

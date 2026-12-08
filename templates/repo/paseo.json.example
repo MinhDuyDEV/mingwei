@@ -1,0 +1,12 @@
+{
+  "worktree": {
+    "setup": ["npm ci"],
+    "teardown": "docker compose -p \"mw-$(basename \"$PWD\")\" down -v || true",
+    "teardownTimeoutMs": 300000,
+    "servicePorts": { "range": "3021-3040" }
+  },
+  "scripts": {
+    "web": { "type": "service", "command": "npm run dev -- --port $PASEO_PORT" },
+    "verify-quick": { "command": "make verify-quick" }
+  }
+}

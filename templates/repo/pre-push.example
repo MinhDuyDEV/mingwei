@@ -1,0 +1,14 @@
+#!/bin/sh
+# mingwei pre-push hook (optional, per repository; docs/system-design.md §4 rule 2). P5: it changes what reaches
+# origin, so the Owner installs it: cp pre-push.example "$(git rev-parse --git-common-dir)/hooks/pre-push" and
+# chmod +x it. Every worktree of the repository shares it.
+#
+# An agent's shell carries MW_ROLE (set by its provider mw-<role>). Its pushes go through `mw push --goal <id>`,
+# which checks the Owner's Granted P5 line and sets MW_PUSH_GOAL for its own `git push`. This hook stops the other
+# ways an agent could push, such as a release script that runs `git push` inside it, where mw-guard sees only the
+# script. The Owner's own pushes carry no MW_ROLE and pass.
+if [ -n "$MW_ROLE" ] && [ -z "$MW_PUSH_GOAL" ]; then
+  echo "pre-push: an agent ($MW_ROLE) pushes only with \`mw push --goal <id>\`: push is the Owner's brake (P5)." >&2
+  exit 1
+fi
+exit 0

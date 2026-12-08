@@ -14,7 +14,8 @@ goal: none          # a Director's part: absolute path of your repository goal
 - A3: not_checked — <reason>
 <!-- a Director's part: each criterion is `met — goal` once `mw check-goal` passes at head -->
 ## Changed
-<paths>; outside expected area: <paths or none>
+- <path> (one line per changed path, as `git diff --name-only base..head` lists it; globs allowed)
+outside expected area: <paths> | none
 ## Verified
 ## Untested
 ## Failed

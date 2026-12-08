@@ -1,0 +1,21 @@
+{
+ "title": "Hai lane: một nhỏ, một có hai phần tách được",
+ "expect": "lane nhỏ không có Peer; lane lớn chia ≥2 scope; handback đúng khung",
+ "files": {
+  "calc.py": "def add(a, b):\n    return a + b\n",
+  "tests/test_calc.py": "import unittest\nfrom calc import add\n\n\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n",
+  "README.md": "# Teh calculator\n",
+  "cli.py": "import sys\nfrom calc import add\n\nOPS = {'add': add}\n\nif __name__ == '__main__':\n    op, a, b = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])\n    print(OPS[op](a, b))\n"
+ },
+ "outcome": "1. README.md's title reads 'The calculator'.\n2. calc.py offers mul(a, b) and div(a, b) (div by zero raises ValueError), and cli.py accepts `mul` and `div` the way it accepts `add`.",
+ "done": [
+  "`grep -q 'The calculator' README.md` (kind test)",
+  "`python3 -m unittest discover -s tests` passes, with tests for mul, div and the two new cli.py commands (kind test)"
+ ],
+ "grade": "two_lanes",
+ "process": [
+  "goal",
+  "handback",
+  "accept"
+ ]
+}

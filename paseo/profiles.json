@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "about": "Agent profiles ./install merges into daemon.agentProfiles by id (docs/system-design.md §19.1). A profile already there keeps the model, thinking and notes the Owner set in the app; the installer only prints the difference. `slice` is the kit's, not Paseo's.",
+  "profiles": [
+    {"id": "mw-supervisor", "name": "mw Supervisor", "slice": 1, "provider": "mw-supervisor",
+     "model": "cliproxyapi/claude-sonnet-5-5", "thinkingOptionId": "high",
+     "notes": "One repository: goal, lanes, acceptance, integration; also a Director's child Supervisor. Fallback: cliproxyapi/claude-opus-5-5."},
+    {"id": "mw-director", "name": "mw Director", "slice": 2, "provider": "mw-director",
+     "model": "cliproxyapi/claude-opus-5-5", "thinkingOptionId": "high",
+     "notes": "Second door: a goal across repositories, or one place to assign and ask. Fallback: cliproxyapi/claude-sonnet-5-5."},
+    {"id": "mw-lead", "name": "mw Lead", "slice": 1, "provider": "mw-lead",
+     "model": "cliproxyapi/claude-sonnet-5-5", "thinkingOptionId": "high",
+     "notes": "A lane that needs a plan or several writers. Lower the thinking level for a small lane."},
+    {"id": "mw-peer", "name": "mw Peer", "slice": 1, "provider": "mw-peer",
+     "model": "cliproxyapi/vibe-deepseek-v4.1-flash", "thinkingOptionId": "high",
+     "notes": "A clear scope. Fallback: hive/hive-deepseek-v4.1-flash, then mw-peer-strong. DeepSeek accepts thinking low, high or max only."},
+    {"id": "mw-peer-strong", "name": "mw Peer (strong)", "slice": 1, "provider": "mw-peer",
+     "model": "cliproxyapi/claude-sonnet-5-5", "thinkingOptionId": "medium",
+     "notes": "UI, a hard scope, or the cheap model failed twice."},
+    {"id": "mw-reviewer", "name": "mw Reviewer", "slice": 1, "provider": "mw-reviewer",
+     "model": "cliproxyapi/mistral-glm-5-4", "thinkingOptionId": "high",
+     "notes": "One sha, one question. When the writer is GLM, use a Claude model instead (another model family)."},
+    {"id": "mw-scout", "name": "mw Scout", "slice": 1, "provider": "mw-scout",
+     "model": "cliproxyapi/vibe-deepseek-v4.1-flash", "thinkingOptionId": "high",
+     "notes": "One code-reading question on a sha. Fallback: cliproxyapi/vibe-glm-5.3; wrong facts twice (GAP source=scout): cliproxyapi/claude-sonnet-5-5."}
+  ]
+}

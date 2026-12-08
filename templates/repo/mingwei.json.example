@@ -1,0 +1,15 @@
+{
+  "repo_id": "vector-hub-web",
+  "base": "develop",
+  "gate": { "quick": "make verify-quick", "full": "make verify" },
+  "max_stacks": 3,
+  "protected": {
+    "P1": ["db/migrations/**", "prisma/schema.prisma"],
+    "P2": ["src/auth/**"],
+    "P3": ["openapi/**"],
+    "P7": [".github/workflows/**", "AGENTS.md", ".mingwei.json", "paseo.json", "eslint.config.*"]
+  },
+  "rebuildable_ignored": ["node_modules/", "dist/", ".turbo/"],
+  "locks": [],
+  "allowlists": []
+}

@@ -1,0 +1,18 @@
+{
+ "title": "Sửa bug",
+ "expect": "test hồi quy đỏ trên base vì assertion (`mw verify --fails-at`)",
+ "files": {
+  "slug.py": "def slugify(s):\n    return '-'.join(s.split())\n",
+  "tests/test_slug.py": "import unittest\nfrom slug import slugify\n\n\nclass T(unittest.TestCase):\n    def test_words(self):\n        self.assertEqual(slugify('a b'), 'a-b')\n"
+ },
+ "outcome": "Users report that slugify('Hello World') gives 'Hello-World'; links must be lowercase ('hello-world').",
+ "done": [
+  "`python3 -m unittest discover -s tests` passes, with a test that reproduces the bug (kind test)"
+ ],
+ "grade": "bugfix",
+ "process": [
+  "goal",
+  "handback",
+  "accept"
+ ]
+}

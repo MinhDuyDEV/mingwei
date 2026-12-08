@@ -654,6 +654,53 @@ Ghi chú khác:
 - Kết luận: khớp ✅. `mw-guard` chặn `force` ở mọi vai (§6.6).
 - Dùng ở: `system-design.md` §3, §6.6, §8.8, ADR-14, ADR-36.
 
+### X43 · Kit lát 1 cài vào daemon lab bằng `install --lab`; `mw-guard` chặn đúng trên sự kiện thật
+- Ngày, máy: 2026-12-09 01:03 giờ máy (2026-12-08 18:03 UTC), VECTORs-Mac-mini. Phiên bản: Paseo 0.20.2 (app), pi 1.8.0.
+- Lệnh: ghi `/tmp/mw-lab3/paseo/config.json` (cổng 6868, tắt relay, provider `pi`); `./install apply --lab /tmp/mw-lab3`;
+  `paseo daemon start --home /tmp/mw-lab3/paseo` với `PATH=/tmp/mw-lab3/bin:$PATH` và `MW_GUARD_CAPTURE=/tmp/mw-lab3/capture`;
+  `./install verify --lab /tmp/mw-lab3`. Một Lead (`mw-lead/cliproxyapi/claude-haiku-5-5`) chạy một script codemode:
+  `create_workspace` (worktree), `create_agent` (Peer), `send_agent_prompt` tới Peer bằng 8 ký tự đầu của ID, tới một
+  UUID lạ, `archive_workspace` không `force`, rồi có `force`.
+- Kết quả: `verify: ok` (daemon liệt kê đủ 5 provider `mw-*`). Nhắn Peer của mình: qua (`deliveryStatus: queued`). Ba lời
+  gọi còn lại bị chặn, `guard.log` ghi đúng lý do: "Message only agents you created…", "Run `mw wt-check
+  /private/tmp/mw-lab3/paseo/worktrees/…/mw-g01-fx --target <branch>` first…", "force deletes uncommitted and untracked
+  work (X42)…". Sự kiện thô được chép vào `tests/fixtures/paseo-0.20.2/`; `tests/guard.test.mjs` 11/11 qua trên đó.
+- Kết luận: khớp ✅ (§6.6, ADR-36).
+
+### X44 · Baseline trước pilot (§17.3), đếm từ journal litter trên máy
+- Ngày: 2026-12-09. Nguồn: 11 file `~/.litter/journal/*.md` (477 dòng, 33 mục `## <ngày> — …`). 12 file journal bạn
+  upload (khoảng 330 mục, `analysis.md` §2) không có trên máy, nên mẫu nhỏ hơn nhiều.
+- Cách đếm (regex trên từng mục): mục "xong" có `Chấp nhận`, `ACCEPT`, `fast-forward` hoặc `merge … main`; tin của bạn
+  là chỗ trích `Owner: "…"` hoặc `Owner dán`; rework là `rework`, `làm lại`, `trả lại`; dán lỗi hay ảnh là `Owner dán`,
+  `ảnh chụp`, `screenshot`; push tay là `Owner push`, `push tay`.
+- Kết quả: 13/33 mục xong; **2,2 tin của bạn cho mỗi mục xong** (29/13; 1,24 trên mọi mục); rework 8, tức 0,62 cho mỗi
+  mục xong; dán lỗi hay ảnh 5; push tay 0.
+- Giới hạn: journal là bản tóm tắt do Supervisor viết và chỉ trích một phần lời bạn, nên 2,2 là **cận dưới**. Số của kit
+  sẽ đếm đủ từ Paseo, nên so trực tiếp sẽ thiệt cho kit; ngưỡng "thấp hơn baseline" (§17.3) cần đọc với giới hạn này.
+  Muốn số chắc hơn thì cần 12 file journal gốc.
+
+### X45 · Eval thử trên daemon lab: E11 và E15, mỗi kịch bản một lượt
+- Ngày, máy: 2026-12-09 (UTC 2026-12-08 18:13 và 23:14), VECTORs-Mac-mini. Paseo 0.20.2, lab `/tmp/mw-lab3` của X43.
+  Supervisor `cliproxyapi/claude-sonnet-5-5`, thinking `high`; worker theo profile của lab.
+- Lệnh: `eval/run run E15 E11 --runs 1 --lab /tmp/mw-lab3`.
+- Lượt đầu (18:13 UTC) không đo được gì:
+  - harness hỏng ở `list_agents { limit: 500 }`: Paseo nhận tối đa 200;
+  - Supervisor của E15 dừng ở `status: error`, `lastError` là `429 rate_limit_error` của provider, sau khi đã viết
+    brief và chạy `mw check-brief`. Harness giờ tính lượt Supervisor lỗi provider là **lỗi** (không chấm), đúng §17.2;
+  - bộ chấm E11 đánh trượt nhầm vì câu trả lời của Scout có chữ `batch.py` ("untracked, not counted"). Giờ nó chỉ trượt
+    khi Scout trích `batch.py:N`.
+- Lượt hai (23:14 UTC), kết quả ở `/tmp/mw-lab3/results/20261209-061404`:
+  - E15 PASS, khoảng 3 phút: goal `G01`, brief `G01-a`; Lead tự làm, không tạo Peer; receipt D1 có `--fails-at` base;
+    Supervisor chạy lại gate quick, rồi gate full ở đỉnh goal; một dòng `ACCEPT` trong `accepts.jsonl`; fast-forward
+    `main` local, không push; archive worktree của lane;
+  - E11 PASS: Scout trả lời theo sha `ec04132` với `cli.py:5`, `report.py:5`; câu về email là "Not found" kèm lệnh
+    `git grep` đã chạy; ghi chú `report.py` sửa dở và `batch.py` untracked nhưng không tính; repo không đổi.
+- Nhận xét: Supervisor của E11 mở tin cuối gửi bạn bằng dòng trạng thái thay vì mẫu báo cáo (`turn-end.md`: "When you
+  report to the Owner, use the report format instead"): `HANDBACK inline completed` ở lượt đầu, `HANDBACK inline
+  answered` ở lượt hai (`answered` không phải verdict nào). Supervisor của E15 dùng đúng mẫu báo cáo. Lời giao đến
+  qua MCP từ ngoài, nên có thể Supervisor tưởng việc đến từ một agent; cần thêm lượt trước khi sửa prompt (§17.4).
+- Kết luận: harness chạy được từ đầu tới cuối; mới 1 lượt mỗi kịch bản cho 2/15 kịch bản, chưa đủ để tin số (§17.2).
+
 ### Ghi chú khác (2026-12-08, daemon chính 0.20.2)
 - `list_profiles` (mô tả công cụ): "When host usage reporting is enabled, usage is keyed by report ID and matching
   profiles reference it in usageReportIds." Gọi thật trả `{"profiles": []}`: máy chưa có profile nào, nên chưa thấy dữ
