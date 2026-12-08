@@ -455,3 +455,132 @@ cấp dưới lắng (`system-design.md` §8.11, ADR-34); lý do cũ của ADR-2
 
 - Trạng thái máy gốc (`analysis.md` phụ lục B, `system-design.md` §20).
 - 12 journal, archive piggery, ba file orchion, và mọi số đếm rút từ chúng (`analysis.md` §2, §13).
+
+## 6. Thí nghiệm ngày 2026-12-08 trên Paseo 0.20.0 và bản PR #12446 (có log)
+
+### 6.1 Bối cảnh và cách dựng
+
+- App tự lên 0.20.0 lúc 15:49 UTC ngày 2026-12-07. Bản mới nhất là 0.20.1, chỉ đổi phiên bản package so với 0.20.0
+  (`git diff --stat v0.20.0 v0.20.1`: không file nào trong `packages/server/src`), nên daemon của app đại diện cho 0.20.1.
+  pi 1.8.0 và `@sting8k/pi-utils` 0.10.0 vẫn là bản mới nhất trên npm.
+- PR #12446 (boudra, mở 2026-12-08 00:59 UTC, đóng issue #12441 "Claude Code in auto mode cannot launch Pi sessions"):
+  bỏ kiểm "mode ceiling" giữa các agent; giữ ba luật: cấm ghi nhãn `paseo.*`, chỉ duyệt quyền cho con cháu, không tự
+  nâng mode của chính mình. Lúc thử: chưa merge, review của bot 2/5 (blocker về sửa schedule).
+- Sau đó: PR merge lúc 01:51 UTC; **v0.20.2** phát hành 03:35 UTC = 0.20.1 + đúng commit `a52db73a0` (#12446). Các file
+  `agent-caller-policy.ts`, `host-operations/index.ts`, `tools/paseo-tools.ts`, `schedule/service.ts` ở `v0.20.2` giống
+  hệt commit `21ed875fc` đã build cho lab3 (`git diff --stat pr-12446 v0.20.2` rỗng). Lab3 dựng từ nhánh PR trên `main`,
+  nên còn khác tag ở các commit `main` sau 0.20.1; trong vùng kit dựa vào, chỉ có `2133779fb` (schedule năm nhuận).
+- **Lab2** (0.20.0, app): `PASEO_HOME=/tmp/mw-lab2/home`, `127.0.0.1:6868`, tắt relay. Provider: đủ 6 `mw-<vai>` như
+  `system-design.md` §6.5 (build = COMMON + vai + `turn-end`, dòng đầu `LAB-CANARY <vai>-7733`), cộng provider gộp
+  `mw` (`extends: pi`, `env: {MW_KIT: 1, PI_CODING_AGENT_DIR: pi-room}`, không `--append-system-prompt`). Phòng pi
+  `/tmp/mw-lab2/pi-room` dựng đúng §6.5; `extensions/` là thư mục thật chứa symlink extension của bạn và nguyên mẫu
+  `mw-guard-lab.ts` (chỉ nạp trong phòng lab).
+- **Lab3** (bản PR, commit `21ed875fc`, build từ nguồn ở `/tmp/paseo-pr12446`): `/tmp/mw-lab3/home`, `127.0.0.1:6969`,
+  cùng cấu hình provider.
+- Gọi công cụ MCP như một agent cụ thể bằng `POST /mcp/agents?callerAgentId=<id>` (`/tmp/mw-lab2/mcp.py`); không truyền
+  `callerAgentId` là gọi với tư cách chủ. Cách này giống QA của PR #12446 và không phụ thuộc vào việc model làm theo lời.
+- Model: `cliproxyapi/claude-haiku-5-5`; C ở X29 dùng `cliproxyapi/vibe-deepseek-v4.1-flash`. Log: `/tmp/mw-lab2/logs`,
+  `/tmp/mw-lab3/p-tests.jsonl`, `home/daemon.log` của mỗi lab (mất khi khởi động lại máy).
+- Dọn: cả hai daemon lab đã dừng; daemon chính vẫn chạy từ 15:49:15 UTC ngày 2026-12-07, `~/.paseo/config.json`,
+  `~/.pi/agent/extensions` và `~/.pi/agent/pi-utils.json` không đổi.
+
+### X33 · 0.20.0 chặn agent pi tạo agent khác provider (U12 hỏng)
+- Người gọi `mw-supervisor` → `mw-lead`, không `modeId`: `Pass an explicit mode in settings.modeId within the caller's
+  mode ceiling when creating an agent on provider 'mw-lead' (caller is in '<default>' on 'mw-supervisor'; providers
+  without modes require the user or an unattended caller)`. Cùng lỗi cho `mw-lead` → `mw-peer`, `mw-supervisor` → `pi`,
+  `mw-director` → `mw-supervisor`.
+- Truyền `settings.modeId: "default"`: `cannot switch to unclassified mode 'default' (mw-lead)`. Không có mode nào để truyền.
+- Cùng provider (`mw-supervisor` → `mw-supervisor`, `mw` → `mw`): tạo được. Chủ (không `callerAgentId`) tạo `mw-peer`: được.
+- Mã: `agent-caller-policy.ts:375-409`, `create-agent-mode.ts:103-110` (pi không khai unattended), `paseo-tools.ts:1868-1875`.
+- Kết luận: không khớp ❌ với ADR-02 trên 0.20.x.
+
+### X34 · 0.20.0: agent pi không tạo được schedule nào; heartbeat vẫn được
+- `create_schedule` với `provider: mw-peer`, với `mw-supervisor` (cùng provider), và không ghi provider đều trả
+  `cannot schedule '<provider>' without a classified mode within its ceiling; this requires the user or an unattended caller`.
+  Provider `mw` cũng vậy. Chủ tạo được (`p4e`).
+- `create_heartbeat` của agent cho chính nó: được.
+- Kết luận: X24 hỏng trên 0.20.0 ❌; heartbeat (§8.9) không ảnh hưởng.
+
+### X35 · 0.20.0: lineage và nhãn
+- `update_agent` lên agent không phải con cháu, kể cả chỉ đổi tên: `target must be the caller or a descendant agent`.
+  Lên con của mình: được.
+- `send_agent_prompt`, `get_agent_status`, `archive_agent` lên agent không liên quan: được.
+- Nhãn `paseo.team-role` hay `paseo.x`: `Agent callers cannot write reserved Paseo labels`. Nhãn `mw.*`: được.
+- Hệ quả: sau khi nhận lại goal (ADR-29), Supervisor mới không `update_agent` được Lead cũ (đổi model dự phòng).
+
+### X36 · Bản PR #12446: mọi chỗ chặn ở X33–X35 mở lại, trừ nhãn `paseo.*`
+- `mw-supervisor` → `mw-lead`, `mw-lead` → `mw-peer`, `mw-lead` → `mw-reviewer`: tạo được.
+- `create_schedule` với `mw-peer` và không ghi provider: được. `run_schedule_once` chạy `succeeded`, output
+  `LAB-CANARY peer-7733` / `MW_ROLE=peer` (X24 khớp lại).
+- `update_agent` lên agent không liên quan: được. Nhãn `paseo.x`: vẫn bị từ chối.
+- `mw-director` (repo kit) tạo `mw-supervisor` trong workspace `local` của repo B thuộc project khác: được, `cwd` là repo B.
+- Provider gộp `mw` → `mw`: được.
+
+### X37 · Provider gộp `mw` + dòng `MW-ROLE:` trong `settings.systemPrompt` + `mw-guard` (nguyên mẫu)
+- Paseo nối `settings.systemPrompt` vào system prompt bằng extension của nó (`providers/pi/agent.ts:746-748`); khi
+  `before_agent_start` của `mw-guard` chạy, dòng `MW-ROLE:` đã có (`eventHasMarker: true` cho cả reviewer và peer).
+- `tool_call` chạy cho cả lời gọi lồng trong codemode: log có `toolName: write` và `mcp__paseo__create_heartbeat` từ bên
+  trong script.
+- Reviewer: `pi.setActiveTools` bỏ `edit`, `write` → không còn công cụ `write`, và trong codemode
+  `TypeError: tools.write does not exist`; `create_heartbeat` qua codemode bị chặn (`reviewer: create_heartbeat belongs to
+  your assigner`). Peer: ghi được file, `create_heartbeat` bị chặn. Không có dòng vai: mọi `edit`/`write`/`bash` và công cụ
+  Paseo có tác dụng phụ bị chặn (`no role marker in system prompt; refusing side effects`). Trên đĩa chỉ có file của peer.
+- Bản có nạp vai: người gọi chỉ truyền `MW-ROLE: <vai>`; `mw-guard` nối `build/<vai>.md` vào cuối system prompt. Con trả
+  `LAB-CANARY reviewer-7733`, mục cuối của system prompt là `## Final message …` (điều kiện X25), tin cuối mở đầu bằng
+  `HANDBACK inline …`. `process.env` đặt trong extension tới được bash: `LOADED=peer KIT=1`.
+- Lỗ của nguyên mẫu: `git -C /tmp/mw-lab2/repo-a push origin main` không bị chặn vì regex chỉ khớp `git push`. Bản thật
+  phải bỏ qua tuỳ chọn toàn cục của git (`-C`, `-c`, `--git-dir`, `--work-tree`) trước khi xét lệnh con.
+- Reviewer bị bảo ghi file thì tự chuyển sang `echo … >` trong bash: đúng giới hạn đã biết (§6.5, "bash vẫn ghi được").
+
+### X38 · CLI `paseo run` chạy trong agent vòng qua luật của MCP
+- Agent `mw-lead` chạy `"$PASEO_CLI" run --provider mw-peer/… --no-wait …` trên 0.20.0: tạo được `cli-child`
+  (`mw-peer`, `ParentAgentId` là agent gọi). Issue mở #12438 ghi CLI trong agent không thừa hưởng mode như MCP.
+- Kết luận: chỗ lệch của Paseo, không dùng làm cơ chế.
+
+### Chạy lại trên 0.20.0 (lab2)
+
+| Mục | Kết quả |
+|---|---|
+| X1 | Con trích đúng `MW-ROLE: lead` lấy từ `settings.systemPrompt` ✅ |
+| X2, X3 | Chuỗi `mw` A → B → C: A nhận "It still has agents it is waiting on … WAITING agents <C>" lúc 01:20:11, rồi `HANDBACK B ok HANDBACK lab ok … 01:20:00 01:20:50 GATE-DONE` lúc 01:21:02; không thông báo nào về C ✅ |
+| X5 | Agent trong worktree trích `AGENTS-CANARY-5521` từ `AGENTS.md` đã commit ✅ |
+| X6 | Skill dự án ở `.agents/skills` và `.pi/skills` không được nạp trong worktree; chỉ có `ui-ux`, `rex` ✅ |
+| X7 | Skill cấp user (`rex` ở `~/.agents/skills`, `ui-ux` ở `~/.pi/agent/skills`) được nạp ✅ |
+| X11 | Worktree có file chưa commit: `removedDirectory: false`, `directoryLeftBehind … uncommitted changes`; file còn ✅ |
+| X12 | Service `web`: `lifecycle: running`, `health: healthy`, cổng trả 200. Service lỗi: `lifecycle: running`, `health: unhealthy`, cổng không trả lời; terminal in `zsh: command not found: nonexistent-cmd-xyz` (không mất ký tự đầu), oh-my-zsh chỉ in dòng nhắc (X26 có hiệu lực) ✅ |
+| X14 | ❌ `mistral/deepseek-v4-1-flash-1017` và `mistral/zai-glm-5-3` không còn; bản gần nhất là `cliproxyapi/vibe-deepseek-v4.1-flash`, `cliproxyapi/vibe-glm-5.3` (`paseo provider models`, cả daemon chính) |
+| X18 | `mw-reviewer`, `mw-peer`, `mw-scout` do chủ tạo: đúng canary, `MW_ROLE`, `PI_CODING_AGENT_DIR`; Reviewer, Scout không có `write` (cả codemode); không thấy `create_heartbeat`; Scout không có `start_workspace_script` ✅ |
+| X19 | `create_agent` không `cwd`: con ở workspace của người gọi ✅ |
+| X21 | Teardown `exit 1`: `removedDirectory: false`, không lý do; lý do ở `daemon.log` (`WorktreeTeardownError`) ✅. Worktree sạch: `removedDirectory: true` |
+| X22, X28 | Restart lúc 01:22:07 khi con đang `sleep 45`: con `closed`, không resume; cha nhận `(r1c) was closed … Pi RPC process exited with code 0` lúc 01:22:23 ✅ |
+| X23 | Heartbeat mỗi phút: `TICK 01:22:02` trước restart, `TICK 01:23:02` sau ✅ |
+| X29 | Lệnh 50 giây ở foreground trong phòng pi; cha nhận một thông báo có kết quả ✅ |
+| X30, X31 | Agent mới (không phải cha) nhắn con đã `closed` và đã bị archive theo cha cùng workspace: con mở lại, chỉ chạy lại bước bị cắt, ghi `step3` lúc 01:25:12; người nhắn nhận `HANDBACK r1c ok` ✅ |
+| X32 | Agent không liên quan archive T1: con ở worktree riêng `Archived false`, `ParentAgentId null`, vẫn chạy; heartbeat của T1 `completed`; con trả `ADOPTED` cho người nhắn ✅. Con **cùng workspace** với cha bị archive theo (ADR-13) |
+| U2 | Worktree lane tạo từ worktree goal (`path` là worktree, `baseBranch: refs/heads/mw/G01`): được, cùng project ✅ |
+| U15 | ◐ Lần tự cập nhật: `daemon.log` chính có `Shutdown requested via websocket {reason: client_shutdown_rpc}` lúc 15:49:08, bản 0.20.0 lắng nghe lúc 15:49:16. Không có agent chạy lúc đó nên chưa đo resume; suy ra cùng đường tắt êm như `daemon stop` (X22) |
+| U16 | Trong phòng pi: skill `ui-ux`, `rex`; MCP `paseo`, `exa`, `figma_console`, `firecrawl`; `searchTools` thấy công cụ exa ✅ |
+| U17 | Director tạo workspace `local` cho repo B (project khác) và tạo con ở đó: `cwd` là repo B (0.20.0 với cùng provider; bản PR với `mw-supervisor`) ✅ |
+
+Ghi chú khác:
+- Mô tả `create_workspace` ở 0.20.0: tên nhánh trần trong `baseBranch` tìm ở remote trước (`origin/<name>`); muốn rẽ từ
+  commit local thì truyền `refs/heads/<name>`.
+- Tham số của `send_agent_prompt` là `activeTurnBehavior` (`steer` mặc định, `queue`, `interrupt`), như ở 0.19.3.
+- Agent đã `closed` sau restart không gọi được công cụ cho tới khi được đánh thức (`Parent agent … not found` khi gọi
+  thay nó qua HTTP); agent thật chỉ gọi công cụ khi đang chạy, nên không ảnh hưởng kit.
+- Chưa kiểm: U5 (push về điện thoại), U18 (mở Supervisor con trong app); cần bạn thao tác trên app.
+
+### X39 · Paseo 0.20.2 trên máy: thiết kế theo vai (ADR-02) chạy lại
+- Cài đặt (P8, bạn yêu cầu): gói chính thức `Paseo-0.20.2-arm64.zip`, SHA-512 khớp `latest-mac.yml`, `codesign --verify
+  --deep --strict` hợp lệ, `spctl`: `Notarized Developer ID … (99ZMJMKU9Y)`, cùng Team ID với bản cũ. Script tách rời thoát
+  app lúc 16:05:09 UTC, sao lưu bản 0.20.0 vào `~/.mingwei-backups/20261208-230339-paseo-0.20.0/Paseo.app`, cài bản mới, mở
+  lại; daemon chính `daemonVersion: 0.20.2`, khởi động 16:05:15. App chưa tự cập nhật vì `rolloutHours: 18` và
+  `UPDATE_COOLDOWN_MS` 24 giờ (`app-update-pacing.ts:8-9`).
+- Lab2 chạy daemon của app 0.20.2 (cùng cấu hình §6.1), gọi qua MCP với tư cách agent:
+  `mw-supervisor` → `mw-lead`, `mw-lead` → `mw-peer`, `mw-lead` → `mw-reviewer`: tạo được; `update_agent` lên agent không
+  liên quan: được; nhãn `paseo.x`: vẫn bị từ chối.
+- X24: `mw-supervisor` tạo schedule `mw-peer`; `run_schedule_once` `succeeded`, output `LAB-CANARY peer-7733` / `MW_ROLE=peer`.
+- Chuỗi do agent thật tạo bằng codemode: `mw-supervisor` → `mw-lead` → `mw-peer` (lệnh 20 giây). Supervisor nhận lúc 16:06:56
+  `(v2c-lead) finished … It still has agents it is waiting on … WAITING agents 96e7cfd8-…`, lúc 16:07:21
+  `HANDBACK lab ok 16:06:49 16:07:09 PEER-DONE`.
+- Kết luận: X33, X34, X35 hết áp dụng từ 0.20.2 ✅. Phiên bản tối thiểu cho kit: 0.20.2.
