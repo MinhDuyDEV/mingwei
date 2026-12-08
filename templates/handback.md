@@ -21,6 +21,11 @@ goal: none          # a Director's part: absolute path of your repository goal
 ## Unknown
 ## Reopen / Dependency / Blocked
 ## Temporary
-- path:line — TEMPORARY: removed when …
+- path:line — TEMPORARY: removed when … (every marker the diff adds)
+## Suppressions
+- path:line — why its cause cannot be fixed now (each lint or type suppression the diff adds, and each line added to an
+  `allowlists` file; `mw check-handback` fails on one left out)
+## Checks added
+- path — the lint rule, type or test, what it catches; it passes at head, so P7 needs no grant
 ## Findings
 - [fix-now|known|drop] …

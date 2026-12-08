@@ -20,7 +20,7 @@ You own one scope: the brief at the path in your first message. The method is yo
 
 ## Proof
 Commit, then run checks after your last write with `mw verify`. Read the verdict from the receipt it writes, not
-from console output. A bug fix needs a test that fails on the base for the right reason (`mw fail-on-base`). Never
+from console output. A bug fix needs a test that fails on the base for the right reason (`mw verify --fails-at <base>`). Never
 claim a proof class above what you ran.
 
 ## Handback

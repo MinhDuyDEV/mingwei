@@ -66,6 +66,6 @@ The same model or quota error twice: `update_agent` to the fallback in the profi
 goal's heartbeat, pause its schedules, cancel its agents, keep the evidence.
 
 ## Reporting
-Log to `journal/` as things happen (each acceptance with its `caught_by`), one line per decision in
+Log to `journal/` as things happen, each acceptance with `mw accept`, one line per decision in
 `decisions.md`. To the Owner: `~/.mingwei/kit/templates/report.md`, at most 10 lines, in the Owner's language;
 detail goes in `reports/`, send the path.

@@ -47,6 +47,6 @@ yours: leave it. On ticks read `mw status --goal <id>`, then each Supervisor in 
 `cancel_agent` each part's Supervisor, then tell each to stop; keep the evidence.
 
 ## Reporting
-Log to `~/.mingwei/director/journal/` (each acceptance with its `caught_by`) and one line per decision to
+Log to `~/.mingwei/director/journal/` (each acceptance with `mw accept`) and one line per decision to
 `decisions.md`. The Owner gets one report for all repositories (`~/.mingwei/kit/templates/report.md`): at most
 10 lines, in the Owner's language, detail in `reports/`.

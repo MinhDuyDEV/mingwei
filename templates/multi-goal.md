@@ -19,6 +19,10 @@ P1–P8 outside Granted (default) · <extra>
 ## Granted
 <verbatim grant, scope, date> | none
 ## Shared contract (copied word for word into the MUST HOLD of every part that uses it)
+- artifact: <repo>:<path>@<sha> | none   # a committed, machine-readable file (a schema); sha = the provider part's accepted head
+- provider check: `<command>`
+- consumer check: `<command>` (run with `mw verify --with <provider checkout>`)
+<the shape in words, only while artifact is none; mw check-brief warns>
 ## Order
 1. <part> — why first (for example: it provides the shared contract)
 ## Unknowns → check that resolves each
