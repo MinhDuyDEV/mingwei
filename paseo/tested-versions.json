@@ -1,7 +1,7 @@
 {
-  "checked": "2026-12-07",
+  "checked": "2026-12-08",
   "paseo": [
-    "0.19.3"
+    "0.20.2"
   ],
   "pi": [
     "1.8.0"
@@ -9,6 +9,6 @@
   "pi-utils": [
     "0.10.0"
   ],
-  "notes": "pi-room: pi-utils.json disabledTools includes bash, shell_status, shell_kill, so agents use pi native bash (X29). shellBg.autoBackgroundMs 0 is invalid and falls back to 30000.",
-  "evidence": "docs/experiments.md \u00a73 (X15-X31)"
+  "notes": "Only 0.20.2 is listed: 0.20.0 and 0.20.1 block a pi agent from creating an agent on another provider and from creating schedules (X33, X34); 0.19.3 passed X2-X32 but not refs/heads/ bases or mw-guard on Paseo tools (X40-X42). X11-X32 were re-run on 0.20.0; 0.20.2 is 0.20.1 plus PR #12446, which X39 re-ran. pi-room: pi-utils.json disabledTools includes bash, shell_status, shell_kill, so agents use pi native bash (X29). shellBg.autoBackgroundMs 0 is invalid and falls back to 30000.",
+  "evidence": "docs/experiments.md \u00a73 (X15-X32), \u00a76 (X33-X39), \u00a77 (X40-X42)"
 }

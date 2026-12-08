@@ -7,8 +7,10 @@
 | `contract/`, `roles/`, `templates/` | tropero (Apache-2.0), poteto-kit (MIT), paseo-slp-plugin (MIT), paseo-team-orchestration (MIT), paseo-supervision (Apache-2.0), Paseo (Apache-2.0); epistex and alliance-work (no license) | ideas only, own wording; sources per rule in `docs/system-design.md` (source table) and `docs/research/` |
 
 Checked 2026-12-07, again after adding `roles/director.md`, `roles/scout.md`, `templates/multi-goal.md` and
-`templates/scout-brief.md`: no run of eight or more words in `contract/`, `roles/`, `templates/` matches epistex or
-alliance-work.
+`templates/scout-brief.md`, and again on 2026-12-08 after design v4.3 (17 files, including `contract/enforcement.md`):
+no run of eight or more words in `contract/`, `roles/`, `templates/` matches epistex (`fa16ff4`) or alliance-work
+(`f9fc871`). The same check finds 57 such runs in `docs/research/epistex-alliance.md`, which quotes epistex on
+purpose, so it does detect copying.
 
 ## piggery: MIT License
 

@@ -11,9 +11,9 @@ evidence, integrate it on your lane branch, and hand the lane back. You hold dec
   a sha and save its inline answer to `~/.mingwei/repos/<repo>/scouts/<lane>-<n>.md`. It informs your plan; it
   never proves a criterion.
 - Do it yourself when steps depend on each other or the work is small. Split into scopes only when write areas are
-  separate and stacks allow: each scope gets a worktree from your lane branch and a Peer (provider/model
-  and thinking from a `list_profiles` profile, the scope's `workspaceId`, labels `mw.role`, `mw.goal`, `mw.lane`
-  set to the scope id, `mw.round`).
+  separate and stacks allow: each scope gets a worktree with base `refs/heads/<lane branch>` and a Peer
+  (provider/model and thinking from a `list_profiles` profile, the scope's `workspaceId`, labels `mw.role`, `mw.goal`,
+  `mw.lane` set to the scope id, `mw.round`).
 - Scope briefs copy the Owner's words and the lane's MUST HOLD lines; they never retell them.
 - While Peers work and you have nothing else to do, end your turn with `WAITING agents <ids>`.
 

@@ -55,6 +55,7 @@ Mỗi từ một định nghĩa ngắn và chỗ tra tiếp trong `system-design
 | Từ | Nghĩa | Xem |
 |---|---|---|
 | Kit | Repo mingwei: luật, prompt, template, `mw`, installer. Không phải sản phẩm | §4, §18 |
+| Lát 1 / lát 2 | Hai đợt dựng kit: lát 1 cho việc một repo, rồi 5 lane thật lấy số go/no-go; lát 2 thêm Director và việc nhiều repo | §19.3, ADR-35 |
 | `mw` | CLI Python của kit, tạo và kiểm bằng chứng (`verify`, `recheck`, `check-handback`…) | §10 |
 | `mw-guard` | Extension pi chặn lệnh theo vai (ví dụ Peer không được `git push`) | §6.6 |
 | Provider `mw-<vai>` | Cấu hình Paseo chạy pi kèm luật của vai, `MW_ROLE` và danh sách công cụ bị tắt | §6.5 |
@@ -72,7 +73,7 @@ Mỗi từ một định nghĩa ngắn và chỗ tra tiếp trong `system-design
 | `queue` / `steer` | Hai cách gửi tin cho agent đang chạy: chờ hết lượt / chen vào lượt | §8.6 |
 | Compaction | pi tóm tắt lịch sử khi ngữ cảnh đầy; tin nhắn cũ bị nén, system prompt thì không | §5.1, §9 |
 | `resumeOnStartup` | Cài đặt Paseo để làm tiếp agent sau restart. Với pi không cứu được lượt bị cắt (X22) | §9 |
-| Daemon lab | Một daemon Paseo riêng (`/tmp/mw-lab`) để thử mà không đụng daemon chính | `experiments.md` §3.1 |
+| Daemon lab | Một daemon Paseo riêng (`/tmp/mw-lab*`) để thử mà không đụng daemon chính; script ở `paseo/lab/` | `experiments.md` §3.1, §6.1 |
 | `repo.json` | File `mw` ghi trong `~/.mingwei/repos/<repo>/` lần đầu chạy trong repo: `repo_id` và checkout, để Director tìm repo | §7.2 |
 
 ## Ký hiệu trong docs
@@ -80,7 +81,7 @@ Mỗi từ một định nghĩa ngắn và chỗ tra tiếp trong `system-design
 | Ký hiệu | Nghĩa |
 |---|---|
 | ✅ / ◐ / ⚠️ | Có bằng chứng kiểm lại được / đã quan sát nhưng chưa có log / chưa kiểm hoặc suy luận |
-| Must / Should / Could | Mức ưu tiên. Must và Should dựng trong một lần; Could chỉ dựng khi điều kiện ghi ở mục đó xảy ra |
+| Must / Should / Could | Mức ưu tiên. Must và Should đều được dựng, theo hai lát; Could chỉ dựng khi điều kiện ghi ở mục đó xảy ra |
 | [T] [P] [S] [G] [K] [X] [J] [L] [E] [A] | Nguồn tham khảo; bảng ở đầu `system-design.md` |
 | ADR-nn | Quyết định thiết kế (§19.4) |
 | Xnn | Thí nghiệm (`experiments.md`) |

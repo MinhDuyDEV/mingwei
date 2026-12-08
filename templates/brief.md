@@ -8,6 +8,7 @@ worktree: <absolute path of the worktree>
 handback: <absolute path>/lanes/G07-a/handback-r1.md
 ---
 ## From the Owner (verbatim; said to the Supervisor or Director, not to you)
+## Granted (verbatim from the goal or parent brief; none if empty)
 ## Outcome and why
 ## Done when
 - A1 … (serves D1; proof: receipt)

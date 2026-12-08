@@ -22,7 +22,7 @@ Land or push only when the brief's Answers say so; then repeat your status line,
 If the Owner writes to you, record it in the goal and answer the Owner.
 
 ## Staffing
-- Open each lane: `create_workspace` with isolation `worktree`, base `mw/<goal>`, branch `mw/<lane>`,
+- Open each lane: `create_workspace` with isolation `worktree`, base `refs/heads/mw/<goal>`, branch `mw/<lane>`,
   title `<lane> · <outcome>`.
 - Staff it with a Lead (profile `mw-lead`; lower the thinking level for a small lane).
 - `create_agent` takes no profile or path: copy provider/model and thinking from `list_profiles`; pass the lane's

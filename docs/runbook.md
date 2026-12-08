@@ -2,10 +2,11 @@
 
 Cách dùng kit hằng ngày và xử lý sự cố. Lý do của từng bước nằm ở `system-design.md`; thuật ngữ ở `glossary.md`.
 
-> **Trạng thái ngày 2026-12-07.** Đã có: luật, prompt và template trong repo (`contract/`, `roles/`, `templates/`);
-> hai thay đổi trên máy (oh-my-zsh, `resumeOnStartup`, xem §8). **Chưa có:** `mw`, installer, `mw-guard`, skill
-> `mw-*`, thư mục `~/.mingwei`, provider và profile `mw-*` trên daemon chính. Kit dựng một lần, không chia pha
-> (`system-design.md` §19.3): các bước dưới đây dùng được khi bản dựng đó xong.
+> **Trạng thái ngày 2026-12-08.** Đã có: luật, prompt và template trong repo (`contract/`, `roles/`, `templates/`);
+> các thay đổi trên máy ở §8 (oh-my-zsh, `resumeOnStartup`, Paseo 0.20.2). **Chưa có:** `mw`, installer, `mw-guard`,
+> skill `mw-*`, thư mục `~/.mingwei`, provider và profile `mw-*` trên daemon chính. Kit dựng theo hai lát
+> (`system-design.md` §19.3): lát 1 cho việc một repo, lát 2 thêm Director. Các bước dưới đây dùng được khi lát
+> tương ứng xong; phần nào chỉ có từ lát 2 thì ghi rõ.
 
 ## 1. Cài lần đầu
 
@@ -22,7 +23,7 @@ Cách dùng kit hằng ngày và xử lý sự cố. Lý do của từng bước
 
 Chọn người nhận việc (`system-design.md` §8.10):
 - **Việc của một repo:** Supervisor của repo đó (các bước dưới). Ít hơn một chặng, rẻ hơn.
-- **Việc trải nhiều repo, hoặc bạn muốn một chỗ để giao và hỏi** (ví dụ trên điện thoại): Director. Mở agent bằng
+- **Việc trải nhiều repo, hoặc bạn muốn một chỗ để giao và hỏi** (ví dụ trên điện thoại): Director (từ lát 2). Mở agent bằng
   profile **mw-director** ở workspace của repo kit (`~/workspace/mingwei`). Director viết goal M vào
   `~/.mingwei/director/goals/M<nn>.md`, tạo một Supervisor con cho phần việc của mỗi repo, nghiệm thu từng phần, rồi bảo
   các Supervisor con hạ cánh theo thứ tự. Bạn nhận một báo cáo cho mọi repo.
@@ -106,13 +107,15 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
 ## 7. Nâng Paseo hoặc pi
 
 1. Xem bản đang chạy: `$PASEO_CLI --version` (trong agent) hoặc
-   `/Applications/Paseo.app/Contents/Resources/bin/paseo --version` (terminal của bạn); `pi --version`.
+   `/Applications/Paseo.app/Contents/Resources/bin/paseo --version` (terminal của bạn); `pi --version`. Sao lưu
+   `/Applications/Paseo.app` của bản đã kiểm trước khi nâng, để cài lại nếu bản mới hỏng (như X39).
 2. Dựng daemon lab, không đụng daemon chính:
    - `mkdir -p /tmp/mw-lab/home` và ghi `/tmp/mw-lab/home/config.json`:
      `{"version": 1, "daemon": {"listen": "127.0.0.1:6868", "relay": {"enabled": false}}, "agents": {…}}`, trong
      đó `agents` chứa provider `mw-*` và `resumeOnStartup`, `resumePrompt` như máy chính;
-   - mọi lệnh CLI đi qua script ở `experiments.md` §3.1 (bỏ biến `PASEO_AGENT_*`, thêm `--home /tmp/mw-lab/home`);
-   - `daemon start --home /tmp/mw-lab/home`, làm xong thì `daemon stop`.
+   - mọi lệnh CLI đi qua `paseo/lab/lab` (bỏ biến `PASEO_AGENT_*`, thêm `--home`; đổi thư mục bằng `MW_LAB_HOME`);
+   - gọi công cụ MCP với tư cách một agent bằng `paseo/lab/mcp.py <ID agent|-> <công cụ> '<JSON>'`;
+   - `paseo/lab/lab daemon start`, làm xong thì `paseo/lab/lab daemon stop`.
 3. Chạy bộ kiểm và đối chiếu mã liệt kê ở `system-design.md` §19.6 (danh sách đầy đủ chỉ nằm ở đó). Ghi kết quả vào
    `experiments.md`, dưới mục cũ.
 4. Kiểm lại số dòng của các trích dẫn mã ở tag mới (`experiments.md` §4.3).
@@ -120,13 +123,14 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
 
 ## 8. Thay đổi trên máy và cách hoàn tác
 
-| Thay đổi (2026-12-07, bạn duyệt) | Hoàn tác |
+| Thay đổi (bạn duyệt) | Hoàn tác |
 |---|---|
-| `~/.zshrc`: thêm `zstyle ':omz:update' mode reminder` trước `source $ZSH/oh-my-zsh.sh` | `cp -p ~/.mingwei-backups/20261207-095300/.zshrc ~/.zshrc`, hoặc xoá ba dòng có chú thích `# mingwei (Q11)` |
-| `~/.paseo/config.json`: `agents.resumeOnStartup: true`, `agents.resumePrompt` (nội dung ở `paseo/resume-prompt.txt`; bản `resumePrompt` sửa lại lúc 11:34 cùng ngày, sao lưu riêng) | Tắt trong phần cài đặt của app, hoặc xoá hai khoá đó. Không chép đè cả file từ bản sao lưu: app có thể đã ghi thêm vào file từ hôm đó |
+| 2026-12-07 · `~/.zshrc`: thêm `zstyle ':omz:update' mode reminder` trước `source $ZSH/oh-my-zsh.sh` | `cp -p ~/.mingwei-backups/20261207-095300/.zshrc ~/.zshrc`, hoặc xoá ba dòng có chú thích `# mingwei (Q11)` |
+| 2026-12-07 · `~/.paseo/config.json`: `agents.resumeOnStartup: true`, `agents.resumePrompt` (nội dung ở `paseo/resume-prompt.txt`; bản `resumePrompt` sửa lại lúc 11:34 cùng ngày, sao lưu riêng) | Tắt trong phần cài đặt của app, hoặc xoá hai khoá đó. Không chép đè cả file từ bản sao lưu: app có thể đã ghi thêm vào file từ hôm đó |
+| 2026-12-08 · Cài tay Paseo 0.20.2 thay bản 0.20.0 app tự lên (P8, `experiments.md` X39) | Thoát app, chép `~/.mingwei-backups/20261208-230339-paseo-0.20.0/Paseo.app` vào `/Applications`, mở lại. Không nên: 0.20.0 chặn chuỗi provider theo vai (X33) |
 
-- Thư mục thí nghiệm `/tmp/mw-lab` xoá được khi daemon lab đã dừng (`paseo --home /tmp/mw-lab/home daemon status`
-  báo `stopped`).
+- Thư mục thí nghiệm `/tmp/mw-lab*` xoá được khi daemon lab đã dừng (`MW_LAB_HOME=<thư mục>/home paseo/lab/lab daemon
+  status` báo `stopped`).
 - Project "mw-probe" trong app (do thí nghiệm ngày 2026-12-06 tạo) gỡ bằng tay trong app.
 
 ## 9. Sự cố thường gặp
@@ -135,6 +139,9 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
 |---|---|---|
 | Cấp dưới báo "xong" nhưng không có kết quả; kết quả thật không bao giờ tới | Lệnh dài bị `pi-utils` đẩy ra nền vì agent không chạy trong phòng pi (X16) | `mw doctor` kiểm phòng pi và provider. Đọc activity của agent **một lần**; không tạo agent thứ hai làm cùng việc khi chưa chắc agent cũ đã dừng |
 | Tin cuối không có dòng trạng thái | Lượt bị cắt (restart), hoặc model bỏ luật định dạng | Bên giao xin gửi lại **chỉ handback** cùng id và round; không tự dựng lại từ lịch sử |
+| Lane mới thiếu phần các lane trước đã tích hợp | Worktree tạo với `baseBranch` là tên nhánh trần trong khi origin có nhánh cùng tên: Paseo lấy `origin/<tên>` (X41) | Archive lane đó sau `mw wt-check`, tạo lại với `baseBranch: refs/heads/<nhánh>` |
+| `archive_workspace` bị chặn | `mw-guard`: có `force`, hoặc `mw wt-check` của worktree đó chưa PASS ở HEAD hiện tại, hoặc workspace không do mingwei tạo | Chạy `mw wt-check <worktree> --target <nhánh>` và archive không `force`; workspace lạ thì bạn archive trong app |
+| Lead báo không nhắn được Peer của mình | `mw-guard` không ghi được ID con, thường do bản Paseo mới đổi hình dạng kết quả `create_agent` | `mw doctor` (phiên bản); chạy lại X40 trên daemon lab (§7) |
 | Service báo `running` mà cổng không trả lời | Lệnh khởi động lỗi; trước đây do câu hỏi `[Y/n]` của oh-my-zsh (đã sửa, §8) | Đọc terminal của service (`capture_terminal`), sửa nguyên nhân, bật lại script |
 | Worktree vẫn còn sau khi archive | `removedDirectory: false`: teardown lỗi (lý do chỉ có trong `~/.paseo/daemon.log`) hoặc còn thay đổi chưa commit (X11, X21) | `mw wt-check <đường dẫn> --target <nhánh>`; chỉ xoá khi qua |
 | Agent hết quota hoặc model lỗi hai lần | Provider có vấn đề | Supervisor đổi sang model dự phòng ghi trong `notes` của profile và ghi journal |

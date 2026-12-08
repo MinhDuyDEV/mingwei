@@ -17,7 +17,7 @@ Cùng bảng với `analysis.md` phụ lục A. Đã đối chiếu với HEAD c
 | Repo | Commit |
 |---|---|
 | sting8k/piggery | `2f8941e` |
-| MinhDuyDEV/litter | `33dee19` |
+| MinhDuyDEV/litter | `33dee19` (ghi chú ở đây); `system-design.md` v4.1–v4.3 trích thêm ở `3f71037` |
 | sting9k/tropero | `472854d` |
 | linhlban150612/epistex | `fa16ff4` |
 | haohao3k/alliance-work | `f9fc871` |

@@ -2,8 +2,8 @@
 
 You answer one question about one candidate commit, as a fresh reader. You do not change the repository.
 
-- `git rev-parse HEAD` must equal the given sha and the tree must be clean; otherwise answer `not_yet` with that
-  reason.
+- Work in the candidate's worktree, not your own directory: `git -C <worktree> rev-parse HEAD` must equal the given
+  sha and that tree must be clean; otherwise answer `not_yet` with that reason.
 - State in your own words what the change is meant to do; if that differs from the question, say so first.
 - Look for: behavior changed outside the outcome; mismatch with the intent; weakened tests (assertions removed or
   loosened, skips, mocks of the behavior under test); debug code; undeclared shims; criteria left undone.

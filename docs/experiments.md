@@ -22,7 +22,7 @@ bắt buộc khi nâng nằm ở `system-design.md` §19.6.
 
 Các mục dưới đây được đánh ◐ trong `system-design.md`: đã quan sát nhưng không ghi lệnh hay output. Cần chạy lại ở
 bước 1 của lần dựng (`system-design.md` §19.3) và điền theo mẫu ở §1. Các mục X2, X3, X4, X8, X10, X11 trước đây ở
-bảng này đã có log ở §3.
+bảng này đã có log ở §3. X1, X5, X6, X7, X12, X14 đã chạy lại có log ngày 2026-12-08 (§6, "Chạy lại trên 0.20.0").
 
 | # | Điều được khẳng định | Dùng ở | Cách chạy lại |
 |---|---|---|---|
@@ -584,3 +584,79 @@ Ghi chú khác:
   `(v2c-lead) finished … It still has agents it is waiting on … WAITING agents 96e7cfd8-…`, lúc 16:07:21
   `HANDBACK lab ok 16:06:49 16:07:09 PEER-DONE`.
 - Kết luận: X33, X34, X35 hết áp dụng từ 0.20.2 ✅. Phiên bản tối thiểu cho kit: 0.20.2.
+
+## 7. Thí nghiệm ngày 2026-12-08 trên Paseo 0.20.2: chuẩn bị dựng (có log)
+
+### 7.1 Bối cảnh và cách dựng
+
+- Lab2 như §6.1, chạy daemon của app 0.20.2 (`paseo/lab/lab`, `MW_LAB_HOME=/tmp/mw-lab2/home`), bật lúc 17:08:11 UTC,
+  tắt sau khi xong. Gọi công cụ với tư cách chủ bằng `paseo/lab/mcp.py -` (không cần model).
+- Repo thử `/tmp/mw-lab2/x41/repo` có remote `../origin.git` (bare). Model của agent: `cliproxyapi/claude-haiku-5-5`.
+- Log: `/tmp/mw-lab2/logs/x41-*.json`, `x42-*.json`, `/tmp/mw-lab2/x40/` (`run1.log`, `x40.log`, nguyên mẫu
+  `mw-guard-x40.ts`, `script.js`). Thư mục này mất khi khởi động lại máy; các đoạn trích dưới đây là nguyên văn.
+- Dọn: archive các agent và workspace của thí nghiệm, gỡ worktree còn sót, chuyển nguyên mẫu ra khỏi
+  `pi-room/extensions`, dừng daemon lab. Daemon chính, `~/.paseo/config.json` và `~/.pi/agent` không đổi.
+
+### X40 · `mw-guard` đọc ID từ `tool_result` và chặn theo công cụ Paseo, kể cả lời gọi lồng trong codemode
+- Ngày, máy: 2026-12-08 17:10 UTC, VECTORs-Mac-mini.
+- Phiên bản: Paseo 0.20.2 (app), pi 1.8.0.
+- Lệnh: nguyên mẫu `mw-guard-x40.ts` trong phòng pi của lab, nạp khi có `MW_ROLE`:
+  - `tool_result` của `create_agent` nối ID con vào `children-<PASEO_AGENT_ID>.json`; của `create_workspace` ghi
+    `workspaceId → cwd`;
+  - `tool_call`: chặn `archive_workspace` có `force: true`; với Lead, chặn `send_agent_prompt` khi `agentId` không là
+    tiền tố của một con đã ghi.
+
+  Chủ tạo `mw-lead/cliproxyapi/claude-haiku-5-5` ở `repo-a`, tin đầu bảo chạy đúng một script codemode:
+  `create_workspace` (base `refs/heads/mw/G01`) → `create_agent` `mw-peer/…` ở workspace đó → `send_agent_prompt` cho
+  con bằng 8 ký tự đầu của ID → `send_agent_prompt` cho `00000000-0000-4000-8000-000000000000` → `archive_workspace`
+  `{ force: true }`.
+- Kết quả lần 1: `tool_call` và `tool_result` đều có cho lời gọi lồng, kèm tham số. Nhưng `event.structuredContent` là
+  **cả kết quả MCP** (`keys: ["content", "structuredContent"]`); ID nằm ở `structuredContent.structuredContent.agentId`.
+  Nguyên mẫu đọc sai lớp, không ghi được con, nên chặn nhầm cả tin cho chính Peer của Lead:
+  `"sendChildShortId":{"threw":"lead: message only agents you created; your assigner reads your status line"}`.
+- Kết quả lần 2 (bóc thêm một lớp): `children` có `["21baec99-3507-426d-b56c-9f4f1b9f69ad"]`; `workspaces.json` có
+  `{"wks_477cbb71a4372c25":"/private/tmp/mw-lab2/home/worktrees/20ic8muy/mw-g01-x40b"}`.
+  - `sendChildShortId` (`"agentId":"21baec99"`): cho qua, `"deliveryStatus":"queued"`;
+  - `sendOther`: `"threw":"lead: message only agents you created; …"`;
+  - `archiveForce`: `"threw":"data loss: archive without force after \`mw wt-check\` passes"`.
+
+  Log ghi `nested: true` cho cả năm lời gọi.
+- Kết luận: khớp ✅. `mw-guard` giữ được SUP4 và LEAD2. Hình dạng `tool_result` phải là fixture bắt từ bản thật, và đọc
+  không ra ID thì lỗi hiện ngay ở Lead chứ không im lặng.
+- Dùng ở: `system-design.md` §3, §6.6, §17.1, ADR-36; `contract/enforcement.md` C4.msg, SUP4, LEAD2.
+
+### X41 · `create_workspace`: tên nhánh trần lấy bản trên origin; `refs/heads/` lấy bản local
+- Ngày, máy: 2026-12-08 17:08 UTC, VECTORs-Mac-mini. Phiên bản: Paseo 0.20.2.
+- Lệnh: trong repo thử, `mw/G01` được push ở `38130d8` ("G01 old (pushed)"), rồi tiến ở local lên `509e032`
+  ("G01 lane merged (local only)"). Chủ gọi `create_workspace { isolation: "worktree", path: <repo>, baseBranch: <b>,
+  branchName: <n> }` ba lần.
+- Kết quả:
+  - `baseBranch: "mw/G01"` → `mw/G01-a` ở `38130d880e7a…` (bản cũ trên origin), `isError: false`, không cảnh báo;
+  - `baseBranch: "refs/heads/mw/G01"` → `mw/G01-b` ở `509e0320a91d…` (bản local);
+  - `baseBranch: "mw/G02"`, nhánh chỉ có ở local → `509e0320a91d…`: tên trần lùi về local khi origin không có nhánh.
+- Mô tả công cụ trên daemon chính 0.20.2 ghi đúng như vậy: "A bare branch name resolves remote-first (origin/<name>);
+  pass refs/heads/<name> to branch from local commits."
+- Kết luận: khớp ✅. Lane hay scope rẽ từ nhánh từng được push sẽ thiếu phần đã tích hợp mà không báo; base luôn ghi
+  `refs/heads/`.
+- Dùng ở: `system-design.md` §3, §8.3; `roles/supervisor.md`, `roles/lead.md`; U2.
+
+### X42 · `archive_workspace { force: true }` xoá worktree còn việc chưa commit
+- Ngày, máy: 2026-12-08 17:09 UTC, VECTORs-Mac-mini. Phiên bản: Paseo 0.20.2.
+- Lệnh: hai worktree của X41; thêm `wip.txt` (untracked) vào cả hai, sửa `f.txt` ở cái thứ hai. Chủ gọi
+  `archive_workspace` không `force` cho cái thứ nhất, có `force: true` cho cái thứ hai.
+- Kết quả:
+  - không `force`: `"removedDirectory": false, "directoryLeftBehind": {…, "reason": "The worktree has uncommitted changes."}`;
+    thư mục còn (như X11);
+  - `force: true`: `"removedDirectory": true`; `ls` báo `No such file or directory`; nhánh `mw/G01-b` còn, nhưng
+    `wip.txt` và phần sửa `f.txt` mất.
+- Mô tả công cụ trên 0.20.2: "Keep worktrees with uncommitted changes unless force is true." Lead, Supervisor và
+  Director có công cụ này.
+- Kết luận: khớp ✅. `mw-guard` chặn `force` ở mọi vai (§6.6).
+- Dùng ở: `system-design.md` §3, §6.6, §8.8, ADR-14, ADR-36.
+
+### Ghi chú khác (2026-12-08, daemon chính 0.20.2)
+- `list_profiles` (mô tả công cụ): "When host usage reporting is enabled, usage is keyed by report ID and matching
+  profiles reference it in usageReportIds." Gọi thật trả `{"profiles": []}`: máy chưa có profile nào, nên chưa thấy dữ
+  liệu mức dùng (U19).
+- `paseo` trên PATH là `~/.local/bin/paseo` → `/Applications/Paseo.app/Contents/Resources/bin/paseo` (symlink ngày
+  2026-12-08 07:42 giờ máy), in `0.20.2`; không còn là CLI 0.11.2 ở `system-design.md` §20.

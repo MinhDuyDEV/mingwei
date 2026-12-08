@@ -17,6 +17,7 @@ branch: mw/G07
 ## Done when (set by whoever gave the goal: the Owner, or a Director's brief; never edited to fit results)
 - D1 <observable> — `<command>` or <where to look>
 - D2 …
+<!-- a D# with a command in backticks is met only with a PASS receipt of exactly that command at the goal branch head (mw check-goal) -->
 ## Not allowed
 P1–P8 outside Granted (default) · <extra>
 ## Granted

@@ -1,0 +1,6 @@
+#!/bin/bash
+# Paseo CLI against a lab daemon, never the main one (docs/experiments.md §3.1).
+# The PASEO_AGENT_* variables are dropped: from inside an agent the CLI would otherwise attach to that agent's
+# workspace on the main daemon. MW_LAB_HOME defaults to /tmp/mw-lab/home.
+exec env -u PASEO_AGENT_ID -u PASEO_WORKSPACE_ID -u PASEO_AGENT_CWD -u PASEO_HOME \
+  /Applications/Paseo.app/Contents/Resources/bin/paseo --home "${MW_LAB_HOME:-/tmp/mw-lab/home}" "$@"

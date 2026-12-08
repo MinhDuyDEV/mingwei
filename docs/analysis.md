@@ -2,7 +2,7 @@
 
 Ngày: 2026-12-06 · Trạng thái: **bản nháp để review, chưa triển khai gì trong repo**.
 
-> Thiết kế để dựng nằm ở `system-design.md` (v3). File đó thay phần 5–9 và §13 của file này. Bảng model 7.2 ở đây đã
+> Thiết kế để dựng nằm ở `system-design.md` (phiên bản ghi ở đầu file đó). File đó thay phần 5–9 và §13 của file này. Bảng model 7.2 ở đây đã
 > cũ. Chữ "mandate" ở đây nay gọi là **goal** (theo poteto-kit), và mô hình vai đã đổi thành Supervisor → Lead → Peer.
 
 > **Đính chính sau review độc lập** (chi tiết ở `experiments.md`; thân file giữ nguyên làm dữ liệu gốc):
@@ -563,7 +563,7 @@ pi 1.8.0 hoặc máy của bạn. **Chưa chạy thử** cái nào.
 | Nguồn | Commit / phiên bản | Đọc |
 |---|---|---|
 | sting8k/piggery | 2f8941e (v0.14.0) | README, guide, manifests |
-| MinhDuyDEV/litter | 33dee19 | README, law, manifest, prompts |
+| MinhDuyDEV/litter | 33dee19; `3f71037` cho v4.1–v4.3 của thiết kế | README, law, manifest, prompts; ở `3f71037`: `litter.py`, `docs/measure.md`, skill `litter-journeys`, `litter-retro`, `litter-measure` |
 | sting9k/tropero | 472854d (1.0.0-rc.1) | README, SPEC §1–4.5, design-background, ROADMAP |
 | linhlban150612/epistex | fa16ff4 | README, COMMON, PEER handoff, eval, delivery-plugin |
 | haohao3k/alliance-work | f9fc871 | README, engineering-laws, write-brief |
