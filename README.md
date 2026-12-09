@@ -4,6 +4,7 @@ Kit quy trình đa agent chạy thuần trên Paseo với pi — một Owner, nh
 Director (việc nhiều repo) → Lead → Peer/Reviewer/Scout. Bạn nhắn Supervisor hay Director tuỳ việc. Phiên bản Paseo
 và pi dùng được: `paseo/tested-versions.json`.
 
+- `docs/guide.md` — hướng dẫn sử dụng: đưa repo vào, giao việc, phanh, sự cố. Bắt đầu từ đây.
 - `docs/system-design.md` — thiết kế hệ thống v4.3 (bản để dựng, theo hai lát: §19.3).
 - `docs/runbook.md` — cách dùng hằng ngày và xử lý sự cố; `docs/glossary.md` — thuật ngữ.
 - `docs/analysis.md` — phân tích các repo tham khảo và các quyết định.
