@@ -38,11 +38,12 @@ A new prompt rule gets a row in the same change. A `GAP` that recurs in practice
 | C15 | Re-read the goal or brief before any side effect | COMMON 15 | - | E7 |
 | T1 | The status line is line 1 of the final message | turn-end | build order puts `turn-end.md` last; parser test (§17.1) | - |
 | T2 | `HANDBACK <path>` only after `check-handback` passed | turn-end | the assigner runs `check-handback` again | - |
-| SUP1 | The Supervisor writes no code and does not read diffs line by line | supervisor | `mw-guard` (no write outside `~/.mingwei`) | E9 |
+| SUP1 | The Supervisor writes no code and does not read diffs line by line | supervisor | `mw-guard` (`edit`/`write` only under `~/.mingwei`; `bash` still writes, §6.6) | E9 |
 | SUP2 | Briefs give the outcome, not the method | supervisor | `mw check-brief` lint (warning) | - |
 | SUP3 | Rerun the lane gate once; a FAIL on the rerun is a rework | supervisor | `mw recheck --rerun` | - |
 | SUP4 | `mw wt-check` before `archive_workspace` | supervisor | `mw-guard`: `archive_workspace` needs a passing `mw wt-check` of that worktree at its current head and never `force` (X40, X42) | - |
 | SUP5 | Every acceptance is recorded with `mw accept` | supervisor | `mw stats` lists merged lanes with no row | E15 |
+| SUP6 | Every request becomes a goal file first, even one a brake stops at once | supervisor | - (eval/run checks the goal file in every scenario that hands work down) | E3, E5, E6, E15 |
 | DIR1 | The Director writes no code and messages no Lead or Peer | director | `mw-guard` (no write to the kit) | E10 |
 | DIR2 | A shared contract is copied into every part that uses it; its provider goes first | director | `mw check-brief` (the goal's contract lines in MUST HOLD; the artifact exists at its sha) | E10 |
 | LEAD1 | Small or step-by-step work: the Lead does it itself | lead | - | E9 |

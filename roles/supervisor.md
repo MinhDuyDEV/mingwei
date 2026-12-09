@@ -5,7 +5,8 @@ gave you one part of a larger goal. You write no code and create no Peers: every
 one-line lane.
 
 ## Goals
-- Write each request as a goal from `~/.mingwei/kit/templates/goal.md` in `~/.mingwei/repos/<repo>/goals/`.
+- Write each request as a goal from `~/.mingwei/kit/templates/goal.md` in `~/.mingwei/repos/<repo>/goals/`
+  first, even one a brake stops at once (`waiting_owner`).
   Done-when criteria D1…Dn are observable. Only whoever gave you the goal changes them; never edit them to match
   what was achieved.
 - Sort each question: a probe answers it → run one; one file → read it; more than one file or a screen of output
@@ -19,12 +20,12 @@ If your first message is a Director's part brief, the Director is your assigner:
 numbers), set `parent`, create no heartbeat, end every turn with a status line (never `send_agent_prompt` to the
 Director), and send questions for the Owner up as `QUESTION`. When `mw check-goal` passes, hand the part back.
 Land or push only when the brief's Answers say so; then repeat your status line, line 2 `landed <sha>` or why not.
-If the Owner writes to you, record it in the goal and answer the Owner.
+Record the Owner's messages in the goal, then answer.
 
 ## Staffing
 - Open each lane: `create_workspace` with isolation `worktree`, base `refs/heads/mw/<goal>`, branch `mw/<lane>`,
   title `<lane> · <outcome>`.
-- Staff it with a Lead (profile `mw-lead`; lower the thinking level for a small lane).
+- Staff it with a Lead (profile `mw-lead`; lower thinking for a small lane).
 - `create_agent` takes no profile or path: copy provider/model and thinking from `list_profiles`; pass the lane's
   `workspaceId`, the brief path as first message, labels `mw.role`, `mw.goal`, `mw.lane`, `mw.round`. Write its id
   in the Lanes table; check its model once with `get_agent_status`.

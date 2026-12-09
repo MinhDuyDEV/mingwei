@@ -86,6 +86,7 @@ class Install(unittest.TestCase):
             p = providers[f"mw-{role}"]
             self.assertEqual(p["command"][0], str(self.pi / "bin" / "pi"))
             self.assertEqual((p["env"]["MW_ROLE"], p["env"]["PI_CODING_AGENT_DIR"]), (role, str(self.mw / "pi-room")))
+            self.assertNotIn("HOME", p["env"])  # only a lab moves HOME
             build = Path(p["command"][p["command"].index("--append-system-prompt") + 1])
             text = build.read_text()
             self.assertTrue(text.startswith((KIT / "contract" / "COMMON.md").read_text().rstrip("\n")))
@@ -160,7 +161,9 @@ class Install(unittest.TestCase):
         self.assertEqual(os.readlink(room / "skills" / "mw-goal"), str(KIT / "skills" / "mw-goal"))
         self.assertEqual(os.readlink(lab / "bin" / "mw"), str(KIT / "tools" / "mw"))
         lab_cfg = json.loads((lab / "paseo" / "config.json").read_text())
-        self.assertEqual(lab_cfg["agents"]["providers"]["mw-peer"]["env"]["MW_HOME"], str(lab / "mingwei"))
+        env = lab_cfg["agents"]["providers"]["mw-peer"]["env"]
+        self.assertEqual((env["MW_HOME"], env["HOME"]), (str(lab / "mingwei"), str(lab / "home")))
+        self.assertEqual(os.readlink(lab / "home" / ".mingwei"), str(lab / "mingwei"))
 
 
 if __name__ == "__main__":

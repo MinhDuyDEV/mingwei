@@ -1626,8 +1626,8 @@ Bạn chốt ngày 2026-12-08 (ADR-35), thay cho "dựng một lần" của ngà
 | 1 | Thí nghiệm còn mở (§21): U5 (cần bạn thao tác trên app), U6 (chạy `mw verify` trong repo pilot). Cài 4 skill Paseo (P8, bạn duyệt). Mục nào hỏng thì dùng phương án dự phòng ghi ở mục đó và sửa tài liệu trước khi dựng tiếp. (Đã làm: oh-my-zsh, `resumeOnStartup`, U1, U2, U8, U10–U13, U16, U17; X1–X42, X20 không dùng) |
 | 2 | Kit: build `COMMON` + vai + `turn-end` cho 5 vai; template; phòng pi; 5 provider và 6 profile (§6.5, §19.1); `mw-guard` đủ §6.6 (cả luật cho công cụ Paseo); installer `plan \| apply \| verify \| rollback`; `AGENTS.md` của kit (§18) |
 | 3 | `mw`: `verify` (kể cả `--gate`, `--pre`, `--fails-at`, `--again`, dùng lại PASS y hệt), `recheck`, `delta`, `check-brief`, `check-handback`, `check-goal`, `accept`, `wt-check`, `status` (không `--all`), `push`, `doctor`, `halt`, `new`, `stats`; `repo.json` |
-| 4 | Skill `mw-goal`, `mw-recover` (Must; prompt nhắc tới) và `mw-adopt-repo` (chuẩn bị repo pilot). (Bước 2–4 đã có code ngày 2026-12-09; cài thử vào daemon lab, X43; chưa cài lên máy chính) |
-| 5 | Test §17.1 cho mọi thứ ở bước 2–4, mỗi check có fixture đỏ trước; eval E1–E9, E11, E13–E16 hai lần (§17.2); baseline §17.3. (Đã làm: test `tests/`, harness `eval/run` với 15 kịch bản, baseline X44. Còn: eval đủ hai lần mỗi kịch bản, `eval/scoreboard.md`) |
+| 4 | Skill `mw-goal`, `mw-recover` (Must; prompt nhắc tới) và `mw-adopt-repo` (chuẩn bị repo pilot). (Bước 2–4 có code và đã cài lên máy chính ngày 2026-12-09, `install verify` qua) |
+| 5 | Test §17.1 cho mọi thứ ở bước 2–4, mỗi check có fixture đỏ trước; eval E1–E9, E11, E13–E16 hai lần (§17.2); baseline §17.3. (Đã làm: test `tests/`, harness `eval/run` với 15 kịch bản, eval hai lần mỗi kịch bản (X47: 13/15 qua 2/2; E08b 1/2; E09 chờ bạn quyết), baseline X44) |
 | 6 | Chuẩn bị repo pilot: `.mingwei.json` (có `repo_id`), `paseo.json`, snippet `AGENTS.md`, commit ở base. Cả ba là P7 nên bạn duyệt |
 
 **Lát 1 xong khi:** `install verify` qua; test xanh; eval của lát ổn định qua hai lần chạy; có số baseline. Rồi chạy
@@ -1734,7 +1734,7 @@ Paseo tự cập nhật và tự khởi động lại daemon (máy gốc lên 0.
 | U3 | Gửi thư giữa hai agent cấp cao nhất (Supervisor ↔ Supervisor) | Không còn cần: v4 bỏ nhắn ngang (ADR-32). Người gửi không phải cha vẫn được báo ✅ (X30, X32) |
 | U4 | pi 1.8.0 còn âm thầm đổi thinking hoặc khớp nhầm model không | Một phần từ mã: Paseo nhận mức thinking thực tế của pi, nên mức xin và mức thật có thể khác (`agent.test.ts:300-302`, `:2646-2648`). Bước `get_agent_status` ở §8.3 giữ nguyên |
 | U5 | Khi nào Paseo push về điện thoại | ⚠️ Thử ở bước 1 của lát 1, cần bạn thao tác trên app: luật "báo bạn khi hai tick không chuyển động" dựa vào nó |
-| U6 | File sinh ra lúc build có làm tree bẩn không | ⚠️ Chạy `mw verify` trong repo thật; thêm vào `.gitignore` nếu cần |
+| U6 | File sinh ra lúc build có làm tree bẩn không | ✅ Không, ở vector-hub-web: `mw verify --gate full` (có `next build`) để tree sạch (2026-12-09, `~/.mingwei/repos/vector-hub-web/adopt/stock-taking.md`). Repo khác kiểm lại lúc đưa vào |
 | U7 | `resumePrompt` áp cho cả agent ngoài mingwei | Chấp nhận: lời lẽ viết chung chung |
 | U8 | Provider `mw-*` với `--append-system-prompt` và `env` | ✅ X18. Chưa ép compaction (system prompt không bị compaction theo thiết kế của pi) |
 | U9 | Cha có được báo khi con xong **lượt thứ hai**, sau một `send_agent_prompt` | ✅ đóng ở v4: tin đăng ký theo dõi cho người gửi (`paseo-tools.ts:2122-2138`), và người gửi không phải cha vẫn được báo (X30, X32). Giới hạn: lượt chỉ do thông báo thì im khi đang theo (§8.11) |

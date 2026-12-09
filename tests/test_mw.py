@@ -166,6 +166,15 @@ class Verify(Case):
             rec = json.loads(Path(last_path(out)).read_text())
             self.assertEqual((rec["gate"]["base"], rec["argv"][-1]), (base, "import sys; sys.exit(1)"))
 
+    def test_a_gate_with_shell_operators_is_refused_until_wrapped_in_sh(self):
+        r = self.s.repo("chain", conf={"gate": {"quick": "python3 -c pass && python3 -c pass"}})
+        out = self.ok(self.s.mw("verify", "--gate", "quick", "--base", "HEAD", cwd=r), 2)
+        self.assertIn("sh -c", out.stderr + out.stdout)
+        self.assertFalse((self.s.mwh / "repos" / "chain" / "receipts").exists())
+        self.s.commit(r, {".mingwei.json": json.dumps({"repo_id": "chain", "base": "main", "gate": {
+            "quick": "sh -c 'python3 -c pass && python3 -c pass'"}})})
+        self.ok(self.s.mw("verify", "--gate", "quick", "--base", "HEAD", cwd=r))
+
     def test_pre_failing_blocks_and_the_check_never_runs(self):
         marker = self.s.root / "ran"
         out = self.ok(self.verify("--pre", "python3 -c 'import sys; sys.exit(2)'", "--", "python3", "-c",

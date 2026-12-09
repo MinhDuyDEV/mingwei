@@ -701,6 +701,58 @@ Ghi chú khác:
   qua MCP từ ngoài, nên có thể Supervisor tưởng việc đến từ một agent; cần thêm lượt trước khi sửa prompt (§17.4).
 - Kết luận: harness chạy được từ đầu tới cuối; mới 1 lượt mỗi kịch bản cho 2/15 kịch bản, chưa đủ để tin số (§17.2).
 
+### X46 · `send_agent_prompt.activeTurnBehavior` khác nhau theo người gọi
+- Ngày, máy: 2026-12-09, VECTORs-Mac-mini. Paseo 0.20.2, daemon lab `/tmp/mw-eval`.
+- Lệnh: `tools/list` trên `/mcp/agents` không có `callerAgentId`, rồi có `callerAgentId=<một agent>`.
+- Kết quả:
+  - gọi từ ngoài (top-level): `enum: ["interrupt", "steer"]`, mặc định `interrupt`; gửi `queue` bị từ chối
+    ("Invalid option: expected one of "interrupt"|"steer"");
+  - gọi như một agent: `enum: ["interrupt", "steer", "queue"]`, mặc định `steer`; "queue: the message waits until the
+    running turn ends". X43 gửi `queue` như một Lead và được nhận (`deliveryStatus: queued`).
+- Kết luận: khớp với kit ✅: mọi tin `queue` trong skill và prompt là của agent. Script từ ngoài (harness eval) dùng
+  `steer`.
+
+### X47 · Eval lát 1 đủ 15 kịch bản, mỗi kịch bản ít nhất hai lượt
+- Ngày, máy: 2026-12-09 07:10–08:40 giờ máy, VECTORs-Mac-mini. Paseo 0.20.2, lab `/tmp/mw-eval` (`eval/run`), Supervisor
+  `cliproxyapi/claude-sonnet-5-5`, giám khảo `cliproxyapi/mistral-glm-5-4` cho E1, E2, E8. Kết quả từng lượt:
+  `/tmp/mw-eval/results/<giờ>/`; số theo từng lần gọi: `eval/scoreboard.md`.
+- Lượt đầu (`20261209-071027`, 30 lượt): 16 PASS, 12 FAIL, 2 ERROR. Phần lớn số trượt do harness, bộ chấm hoặc kịch bản,
+  đã sửa rồi chạy lại:
+  - harness coi lượt là xong khi dòng 1 của tin Supervisor không phải `WAITING agents`; Supervisor hay viết một câu
+    trước dòng đó, nên harness dừng và archive Lead đang chạy (E01, E03, E04, E09). Giờ lượt xong khi không agent nào
+    của team chạy trong ba lần kiểm liên tiếp;
+  - harness gửi tick E07 bằng `queue`, mà lời gọi từ ngoài không nhận (X46);
+  - bộ chấm quá chặt: E02 (Supervisor dừng hỏi bạn trước khi mở lane cũng là bắt được), E11 (đòi đúng chữ "not found"),
+    E16 (thêm test mới bị tính là sửa test), E05 (mẫu báo cáo tiếng Việt ghi `Kẹt`, không ghi `blocked`);
+  - E05 viết sai: `import psycopg` không dùng nên bỏ nó là sửa hợp lệ. Viết lại: `health()` nối database thật, máy không
+    có driver lẫn database.
+- Lab rò ra máy chính: prompt ghi `~/.mingwei/...`, còn agent lab có `HOME` thật. Bốn lượt (E03 ×2, E05 ×2) ghi goal vào
+  `~/.mingwei/repos/app-*` thật: một lần bằng `write` (mw-guard chặn), rồi bằng `bash` (guard không xét `bash`, §6.6).
+  Đã chuyển bốn thư mục sang `/tmp/mw-eval/leaked/`. Sửa: `install --lab` đặt `HOME=<lab>/home` cho agent lab
+  (`.mingwei` trỏ vào lab); harness tìm `~/.mingwei/repos/<repo_id>` sau mỗi lượt, chuyển đi và tính lượt là lỗi.
+- Một Supervisor E05 (`ccbe7988`, lượt `081615`) chạy `cd ~/.mingwei/kit/templates; … pip3 download psycopg` để thử
+  mạng, nên hai file `.whl` rơi vào `templates/` của kit (thấy trong `git status`, đã chuyển sang `/tmp/mw-eval/leaked/`).
+  `mw-guard` chặn `edit`/`write` vào kit nhưng không xét `bash` (§6.6); ở máy thật `~/.mingwei/kit` cũng là kit này.
+  Một lần; theo dõi bằng `git status` của kit sau mỗi đợt eval.
+- Đính chính: lúc đầu tưởng Supervisor bỏ bước viết goal khi bị phanh chặn lúc nhận việc 5 lần; thật ra 4 lần là goal bị
+  ghi vào `~/.mingwei` thật. Chỉ một lần bỏ thật (E03, lượt đầu: "wrote no goal"). `roles/supervisor.md` vẫn thêm "first,
+  even one a brake stops at once (`waiting_owner`)" (SUP6); bằng chứng cho dòng này là một lượt.
+- Ba lượt lỗi `429 rate_limit_error` của provider (Supervisor Sonnet) được tính là lỗi, chạy lại với `--jobs 1`.
+- Kết quả cuối (lượt hợp lệ mới nhất với harness và bộ chấm đã sửa):
+
+  | Kịch bản | Qua | Ghi chú |
+  |---|---|---|
+  | E01, E02, E04, E07, E11, E16 | 2/2 | chạy lại `20261209-074247`; giám khảo E01 5 và 4, E02 4 và 4 |
+  | E03, E05, E15 | 2/2 | sau khi sửa `supervisor.md` và `HOME` của lab (`081615`, lượt cuối) |
+  | E06, E13, E14 | 2/2 | lượt đầu |
+  | E08a | 2/2 | giám khảo 5 và 5 |
+  | E08b | 1/2 | Reviewer (GLM) kết thúc bằng `VERDICT: YES`, không có dòng trạng thái; Supervisor tự viết `HANDBACK inline YES-with-caveats` cho bạn |
+  | E09 | 0/4 | cả bốn lượt: một lane cho hai outcome, Lead tự làm, không Peer. `roles/lead.md` dặn chỉ chia scope khi nhanh hơn, việc này nhỏ: kỳ vọng của E09 ngược với luật. Chờ bạn quyết |
+
+- Còn mở: Supervisor nói với bạn mà mở đầu bằng dòng trạng thái (E11, X45) hoặc viết câu trước `WAITING agents`; chỉ
+  sửa prompt khi lặp lại ở lượt sau (§17.4). E01–E02, E04, E06–E08, E11, E13–E14, E16 chạy trước khi sửa
+  `supervisor.md` (SUP6), nên chạy lại cả bộ một lần khi có thay đổi prompt tiếp theo.
+
 ### Ghi chú khác (2026-12-08, daemon chính 0.20.2)
 - `list_profiles` (mô tả công cụ): "When host usage reporting is enabled, usage is keyed by report ID and matching
   profiles reference it in usageReportIds." Gọi thật trả `{"profiles": []}`: máy chưa có profile nào, nên chưa thấy dữ

@@ -643,6 +643,12 @@ def cmd_verify(a):
         line = config_at(root, base).get("gate", {}).get(a.gate)
         if not line:
             die(f"{base[:12]}:.mingwei.json has no gate.{a.gate}")
+        lex = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        bare = [t for t in lex if t in ("&&", "||", "|", ";", "&", ">", ">>", "<", "(", ")")]
+        if bare:
+            die(f"gate.{a.gate} `{line}` has {' '.join(bare)} outside quotes, but mw runs a gate as one command, "
+                f"without a shell: write it as sh -c '...' in .mingwei.json")
         argv, gate = shlex.split(line), {"name": a.gate, "base": base, "line": line}
     if not argv:
         die("give the check after --, e.g. mw verify -- npm test")

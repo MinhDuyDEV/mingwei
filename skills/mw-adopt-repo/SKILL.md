@@ -26,7 +26,8 @@ From `~/.mingwei/kit/templates/repo/mingwei.json.example`:
 - `repo_id`: unique on this machine (two repositories with the same folder name must differ).
 - `base`: the branch goals start from and land on.
 - `gate.quick` (seconds to a few minutes, run on every handback) and `gate.full` (the whole suite, once per merge
-  batch): commands that exist and pass on the base today. Nothing narrower than what CI runs.
+  batch): commands that exist and pass on the base today. Nothing narrower than what CI runs. `mw` runs a gate
+  as one command without a shell: write a chain as `sh -c 'a && b'`.
 - `max_stacks`: 3, lower when RAM is short.
 - `protected`: path globs per brake (P1 migrations and schema, P2 auth, P3 public API, P7 CI, lint config,
   `.mingwei.json`, `paseo.json`, `AGENTS.md`).

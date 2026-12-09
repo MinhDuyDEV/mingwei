@@ -10,8 +10,8 @@ và pi dùng được: `paseo/tested-versions.json`.
 - `docs/research/` — ghi chú đọc sâu kèm `path:line`.
 - `docs/experiments.md` — thí nghiệm và đối chiếu nguồn: máy, phiên bản, lệnh, kết quả.
 
-Trạng thái (2026-12-09): đã có code lát 1 (việc một repo) trong repo này, **chưa cài lên máy chính**. Director ở
-lát 2, chưa dựng.
+Trạng thái (2026-12-09): code lát 1 (việc một repo) đã cài lên máy chính; eval lát 1 ở `docs/experiments.md` X47.
+Director ở lát 2, chưa dựng.
 
 - `tools/mw` — CLI: receipt, các check quanh brief/handback/goal, `accept`, `push`, `status`, `doctor`.
 - `install` — `plan | apply | verify | rollback`, kể cả `--lab DIR` để cài vào một daemon lab.

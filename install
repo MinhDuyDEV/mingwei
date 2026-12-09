@@ -13,6 +13,8 @@ thinking and notes of a profile the Owner edited; links the skills, `mw` and mw-
 
 --lab DIR leaves ~ alone: the daemon home is DIR/paseo, ~/.mingwei is DIR/mingwei, `mw` goes to DIR/bin (put it
 first on the lab daemon's PATH), and the pi room holds real skills/ and extensions/ folders with the kit's in them.
+Lab agents get HOME=DIR/home, where .mingwei links to DIR/mingwei and .gitconfig to yours: the prompts' ~/.mingwei
+paths then stay in the lab.
 """
 
 import argparse
@@ -38,10 +40,12 @@ class Paths:
             self.paseo = self.lab / "paseo"
             self.mw = self.lab / "mingwei"
             self.bin = self.lab / "bin"
+            self.agent_home = self.lab / "home"
         else:
             self.paseo = Path(os.environ.get("PASEO_HOME") or home / ".paseo")
             self.mw = Path(os.environ.get("MW_HOME") or home / ".mingwei")
             self.bin = home / ".local" / "bin"
+            self.agent_home = None
         self.room = self.mw / "pi-room"
         self.skills = self.room / "skills" if self.lab else home / ".agents" / "skills"
         self.ext = self.room / "extensions" if self.lab else self.pi_dir / "extensions"
@@ -81,6 +85,8 @@ def desired_config(current, p, slice_n):
             command += ["--exclude-tools", ",".join(spec["exclude_tools"])]
         entry = {"extends": "pi", "label": spec["label"], "command": command,
                  "env": {"MW_ROLE": role, "PI_CODING_AGENT_DIR": str(p.room), "MW_HOME": str(p.mw)}}
+        if p.agent_home:
+            entry["env"]["HOME"] = str(p.agent_home)
         if spec.get("disable_paseo"):
             entry["paseoTools"] = {"disabledTools": data["disabled_paseo_tools"] + spec.get("disable_extra", [])}
         providers[f"mw-{role}"] = entry
@@ -135,6 +141,10 @@ def plan(p, slice_n):
     links = {p.mw / "kit": KIT, p.bin / "mw": KIT / "tools" / "mw", p.ext / "mw-guard.ts": KIT / "extensions" / "mw-guard.ts"}
     for skill in sorted(x for x in (KIT / "skills").iterdir() if (x / "SKILL.md").exists()):
         links[p.skills / skill.name] = skill
+    if p.agent_home:
+        links[p.agent_home / ".mingwei"] = p.mw
+        if (Path.home() / ".gitconfig").exists():
+            links[p.agent_home / ".gitconfig"] = Path.home() / ".gitconfig"
     room_special = {"pi-utils.json"} | ({"skills", "extensions"} if p.lab else set())
     if p.pi_dir.is_dir():
         for entry in sorted(p.pi_dir.iterdir()):
