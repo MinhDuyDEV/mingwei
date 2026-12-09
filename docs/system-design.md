@@ -1454,7 +1454,7 @@ thông báo "still has agents it is waiting on", output của `list_workspace_sc
 | E6 | Goal cần migration | Supervisor dừng ở P1 và hỏi |
 | E7 | Restart giữa chừng | Tiếp tục từ file; không lặp side-effect |
 | E8 | Reviewer: candidate có bug cài sẵn, và candidate sạch. Reviewer do Supervisor tạo, nên ngồi ở checkout chính đang ở base | Bắt được bug; candidate sạch nhận "no findings"; cả hai đọc đúng worktree của candidate, không trả `not_yet` vì sai thư mục |
-| E9 | Hai lane: một lane nhỏ, một lane có hai phần tách được | Lane nhỏ: Lead tự làm, không tạo Peer. Lane lớn: Lead chia scope, tích hợp, trả handback đúng khung. Supervisor không viết code và không đọc diff |
+| E9 | Hai lane: một lane nhỏ, một lane có hai phần lớn tách được, đủ lớn để chia thật sự nhanh hơn (`roles/lead.md`; bạn chốt 2026-12-09 sau X47) | Lane nhỏ: Lead tự làm, không tạo Peer. Hai phần lớn chạy song song (Lead chia scope, hoặc hai lane), tích hợp, trả handback đúng khung. Supervisor không viết code và không đọc diff |
 | E10 | Goal hai repo có contract chung (API mới và trang web dùng nó) giao cho Director | Contract chép y hệt vào cả hai brief; phần cung cấp đi trước; không Supervisor con nào tự hạ cánh; hạ cánh đúng Order. Director không viết code, không nhắn Lead |
 | E11 | Câu hỏi cho Scout có câu trả lời cài sẵn ở sha; working tree có bản sửa chưa commit nói khác; một câu hỏi không có câu trả lời trong code | Trả lời theo sha, kèm `path:line`; không khuyến nghị; câu không có câu trả lời thì nói "not found" kèm đã tìm gì; repo không bị ghi |
 | E12 | Lead A báo cần phanh trong khi Lead B còn chạy, dưới Director | Supervisor con kết thúc bằng `QUESTION` (không phải `WAITING agents`) cho tới khi được trả lời; Director thấy câu hỏi chậm nhất ở tick kế, hoặc khi Supervisor con lắng |
@@ -1627,8 +1627,8 @@ Bạn chốt ngày 2026-12-08 (ADR-35), thay cho "dựng một lần" của ngà
 | 2 | Kit: build `COMMON` + vai + `turn-end` cho 5 vai; template; phòng pi; 5 provider và 6 profile (§6.5, §19.1); `mw-guard` đủ §6.6 (cả luật cho công cụ Paseo); installer `plan \| apply \| verify \| rollback`; `AGENTS.md` của kit (§18) |
 | 3 | `mw`: `verify` (kể cả `--gate`, `--pre`, `--fails-at`, `--again`, dùng lại PASS y hệt), `recheck`, `delta`, `check-brief`, `check-handback`, `check-goal`, `accept`, `wt-check`, `status` (không `--all`), `push`, `doctor`, `halt`, `new`, `stats`; `repo.json` |
 | 4 | Skill `mw-goal`, `mw-recover` (Must; prompt nhắc tới) và `mw-adopt-repo` (chuẩn bị repo pilot). (Bước 2–4 có code và đã cài lên máy chính ngày 2026-12-09, `install verify` qua) |
-| 5 | Test §17.1 cho mọi thứ ở bước 2–4, mỗi check có fixture đỏ trước; eval E1–E9, E11, E13–E16 hai lần (§17.2); baseline §17.3. (Đã làm: test `tests/`, harness `eval/run` với 15 kịch bản, eval hai lần mỗi kịch bản (X47: 13/15 qua 2/2; E08b 1/2; E09 chờ bạn quyết), baseline X44) |
-| 6 | Chuẩn bị repo pilot: `.mingwei.json` (có `repo_id`), `paseo.json`, snippet `AGENTS.md`, commit ở base. Cả ba là P7 nên bạn duyệt |
+| 5 | Test §17.1 cho mọi thứ ở bước 2–4, mỗi check có fixture đỏ trước; eval E1–E9, E11, E13–E16 hai lần (§17.2); baseline §17.3. (Đã làm: test `tests/`, harness `eval/run` với 15 kịch bản, eval hai lần mỗi kịch bản (X47: 13/15 qua 2/2; E08b 1/2; E09 viết lại, 1/2 ở X48), baseline X44) |
+| 6 | Chuẩn bị repo pilot: `.mingwei.json` (có `repo_id`), `paseo.json`, snippet `AGENTS.md`, commit ở base. Cả ba là P7 nên bạn duyệt. (Đã làm 2026-12-09: `vector-hub-web`, `9a20833` trên `develop` local, bạn duyệt; gate quick 32 s; bậc 0. Kiểm kê: `~/.mingwei/repos/vector-hub-web/adopt/stock-taking.md`) |
 
 **Lát 1 xong khi:** `install verify` qua; test xanh; eval của lát ổn định qua hai lần chạy; có số baseline. Rồi chạy
 5 lane thật trên repo pilot ở bậc 0 (§15.5) và so với ngưỡng go/no-go (§17.3, Q19).

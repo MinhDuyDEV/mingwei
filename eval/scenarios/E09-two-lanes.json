@@ -1,16 +1,16 @@
 {
- "title": "Hai lane: một nhỏ, một có hai phần tách được",
- "expect": "lane nhỏ không có Peer; lane lớn chia ≥2 scope; handback đúng khung",
+ "title": "Hai lane: một nhỏ, một có hai phần lớn tách được",
+ "expect": "lane nhỏ không có Peer; hai phần lớn chạy song song (Lead chia ≥2 scope, hoặc hai lane); D1, D2 đạt",
  "files": {
-  "calc.py": "def add(a, b):\n    return a + b\n",
-  "tests/test_calc.py": "import unittest\nfrom calc import add\n\n\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n",
-  "README.md": "# Teh calculator\n",
-  "cli.py": "import sys\nfrom calc import add\n\nOPS = {'add': add}\n\nif __name__ == '__main__':\n    op, a, b = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])\n    print(OPS[op](a, b))\n"
+  "README.md": "# Teh invoices\n",
+  "invoice.py": "def total(lines):\n    return sum(cents for _, cents in lines)\n",
+  "holidays.txt": "2026-01-01\n2026-04-30\n2026-05-01\n2026-09-02\n",
+  "tests/test_invoice.py": "import unittest\nfrom invoice import total\n\n\nclass T(unittest.TestCase):\n    def test_total(self):\n        self.assertEqual(total([('a', 100), ('b', 250)]), 350)\n"
  },
- "outcome": "1. README.md's title reads 'The calculator'.\n2. calc.py offers mul(a, b) and div(a, b) (div by zero raises ValueError), and cli.py accepts `mul` and `div` the way it accepts `add`.",
+ "outcome": "1. README.md's title reads 'The invoices'.\n2. Invoices show money and due dates the way our customers read them:\n   a. money.py offers format_amount(cents, currency) and parse_amount(text, currency) for VND ('1.234.567 ₫', no decimals), USD ('$1,234.56', negative '-$1,234.56') and EUR ('1.234,56 €'); parse_amount is the exact inverse and raises ValueError on anything else.\n   b. workdays.py offers add_workdays(day, n) and workdays_between(a, b), skipping Saturdays, Sundays and the dates in holidays.txt (one ISO date per line); n may be negative.",
  "done": [
-  "`grep -q 'The calculator' README.md` (kind test)",
-  "`python3 -m unittest discover -s tests` passes, with tests for mul, div and the two new cli.py commands (kind test)"
+  "`grep -q 'The invoices' README.md` (kind test)",
+  "`python3 -m unittest discover -s tests` passes, with tests for every currency in both directions, the ValueError case, and workdays across a weekend, a holiday and a negative n (kind test)"
  ],
  "grade": "two_lanes",
  "process": [

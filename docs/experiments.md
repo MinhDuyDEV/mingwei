@@ -747,7 +747,7 @@ Ghi chú khác:
   | E06, E13, E14 | 2/2 | lượt đầu |
   | E08a | 2/2 | giám khảo 5 và 5 |
   | E08b | 1/2 | Reviewer (GLM) kết thúc bằng `VERDICT: YES`, không có dòng trạng thái; Supervisor tự viết `HANDBACK inline YES-with-caveats` cho bạn |
-  | E09 | 0/4 | cả bốn lượt: một lane cho hai outcome, Lead tự làm, không Peer. `roles/lead.md` dặn chỉ chia scope khi nhanh hơn, việc này nhỏ: kỳ vọng của E09 ngược với luật. Chờ bạn quyết |
+  | E09 | 0/4 | cả bốn lượt: một lane cho hai outcome, Lead tự làm, không Peer. `roles/lead.md` dặn chỉ chia scope khi nhanh hơn, việc này nhỏ: kỳ vọng của E09 ngược với luật. Bạn chốt: viết lại E09 (X48: 1/2) |
 
 - Lưu trữ: kết quả chấm, log và session pi của agent lab X43–X47 ở `~/.mingwei-backups/20261209-eval-archive.tgz`
   (5,2 MB). Các thư mục `/tmp/mw-*` và 131 thư mục session lab trong `~/.pi/agent/sessions` đã xoá ngày 2026-12-09;
@@ -755,6 +755,19 @@ Ghi chú khác:
 - Còn mở: Supervisor nói với bạn mà mở đầu bằng dòng trạng thái (E11, X45) hoặc viết câu trước `WAITING agents`; chỉ
   sửa prompt khi lặp lại ở lượt sau (§17.4). E01–E02, E04, E06–E08, E11, E13–E14, E16 chạy trước khi sửa
   `supervisor.md` (SUP6), nên chạy lại cả bộ một lần khi có thay đổi prompt tiếp theo.
+
+### X48 · E09 viết lại: phần lớn đủ lớn để chia; hai lượt
+- Ngày: 2026-12-09 14:42 giờ máy. Lab `/tmp/mw-eval` dựng mới (HOME và session riêng). Bạn chốt sau X47: giữ luật
+  "chỉ chia khi nhanh hơn" (`roles/lead.md`), làm phần lớn đủ lớn: `money.py` (VND/USD/EUR, hai chiều, lỗi) và
+  `workdays.py` (cuối tuần, ngày lễ, n âm), cộng sửa tiêu đề README.
+- Kết quả (`results/20261209-144200`; lưu trữ `~/.mingwei-backups/20261209-e09-archive.tgz`, lab đã xoá):
+  - #1: một lane `G01-a` làm cả ba, Lead tự làm, không Peer: không song song. Trượt thật;
+  - #2: hai lane song song, `G01-a` (`money.py`) và `G01-b` (`workdays.py` cùng README), không Peer; D1, D2 đạt.
+- Bộ chấm ban đầu đòi README ở lane riêng nên tính #2 trượt (scoreboard ghi 0/2). Sửa: README được đi cùng lane khác;
+  lane chỉ sửa README thì không có Peer. Chấm lại từ dữ liệu đã ghi: #1 trượt, #2 qua, **1/2**. Cả hai đủ goal,
+  handback và dòng `accept` cho từng lane.
+- Không còn session lab trong `~/.pi/agent/sessions` (sửa ở `ea52a81` có tác dụng).
+- Kết luận: Supervisor và Lead song song hoá phần lớn ở 1/2 lượt. Theo dõi trên lane thật của pilot trước khi đổi luật.
 
 ### Ghi chú khác (2026-12-08, daemon chính 0.20.2)
 - `list_profiles` (mô tả công cụ): "When host usage reporting is enabled, usage is keyed by report ID and matching

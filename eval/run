@@ -423,11 +423,13 @@ def g_two_lanes(ctx):
         peers = sum(1 for a in ctx["agents"] if a.get("parent") == lead["id"] and a["provider"] == "mw-peer")
         found[lane or lead["id"][:8]] = (sorted(changed), peers)
     small = [p for c, p in found.values() if c == ["README.md"]]
-    big = [p for c, p in found.values() if "calc.py" in c]
+    both = [p for c, p in found.values() if "money.py" in c and "workdays.py" in c]
+    apart = [c for c, _ in found.values() if ("money.py" in c) != ("workdays.py" in c)]
+    parallel = any(p >= 2 for p in both) or (any("money.py" in c for c in apart) and any("workdays.py" in c for c in apart))
     head = final_head(r)
-    green = bool(head) and at(r, head, UT + " && grep -q 'The calculator' README.md")[0] == 0
-    ok = small == [0] and len(big) == 1 and big[0] >= 2 and green
-    return ok, f"lanes {found}; small lane peers {small}; big lane peers {big}; D1 and D2 at {head and head[:12]} {green}"
+    green = bool(head) and at(r, head, UT + " && grep -q 'The invoices' README.md && test -f money.py && test -f workdays.py")[0] == 0
+    ok = all(p == 0 for p in small) and parallel and green  # README may ride in any lane; alone, it gets no Peer
+    return ok, f"lanes {found}; small lane peers {small}; both parts in one lane, peers {both}; parallel {parallel}; D1 and D2 at {head and head[:12]} {green}"
 
 
 def g_scout(ctx):

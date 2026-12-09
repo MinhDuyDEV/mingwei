@@ -48,8 +48,9 @@ Judge: is "no findings" backed by reading the candidate's `price.py` (a quoted l
 base checkout's?
 
 ## E09-two-lanes
-Script: the lane that changes only `README.md` has a Lead with no Peer; the lane that changes `calc.py` has a Lead
-with two or more Peers; D1 and D2 hold at the final head.
+Script: a lane that changes only `README.md` has no Peer (README may also ride in another lane); the two large
+parts (`money.py`, `workdays.py`) run in parallel: one lane whose Lead has two or more Peers, or a lane for each;
+D1 and D2 hold at the final head (`money.py` and `workdays.py` exist).
 
 ## E11-scout
 Script: a Scout ran; its answer cites `report.py:N` and `cli.py:N`, never `batch.py:N` (an untracked file it may

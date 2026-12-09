@@ -4,7 +4,8 @@ Cách dùng kit hằng ngày và xử lý sự cố. Lý do của từng bước
 
 > **Trạng thái ngày 2026-12-09.** Code lát 1 đã có trong repo: `tools/mw`, `install`, `mw-guard`, skill `mw-goal`,
 > `mw-recover`, `mw-adopt-repo`, `templates/repo/`, `eval/`; **đã cài lên máy chính** (`install verify` qua, sao lưu
-> config ở `~/.mingwei/backups/`). Repo pilot chưa đưa vào (bản nháp ở `~/.mingwei/repos/vector-hub-web/adopt/`). Kit dựng theo hai lát
+> config ở `~/.mingwei/backups/`). Repo pilot `vector-hub-web` (`~/vector/web`) đã đưa vào ở bậc 0: commit `9a20833` trên
+> `develop` (local, chưa push), `mw doctor` và gate quick qua. Kit dựng theo hai lát
 > (`system-design.md` §19.3): lát 1 cho việc một repo, lát 2 thêm Director (chưa dựng). Phần nào chỉ có từ lát 2
 > thì ghi rõ.
 

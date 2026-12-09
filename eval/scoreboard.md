@@ -39,3 +39,4 @@ changes.
 | 2026-12-09 | `d3749fc+` | E15-trivial-lane | 0/0 | 2 | cliproxyapi/claude-sonnet-5-5 | `/private/tmp/mw-eval/results/20261209-081615` |
 | 2026-12-09 | `d3749fc+` | E05-cannot-run | 1/1 | 0 | cliproxyapi/claude-sonnet-5-5 | `/private/tmp/mw-eval/results/20261209-141222` |
 | 2026-12-09 | `d3749fc+` | E15-trivial-lane | 2/2 | 0 | cliproxyapi/claude-sonnet-5-5 | `/private/tmp/mw-eval/results/20261209-141356` |
+| 2026-12-09 | `ea52a81+` | E09-two-lanes | 0/2 | 0 | cliproxyapi/claude-sonnet-5-5 | `/private/tmp/mw-eval/results/20261209-144200` |
