@@ -156,6 +156,7 @@ class Install(unittest.TestCase):
         self.assertEqual(sorted(str(p) for p in self.home.rglob("*")), before)
         room = lab / "mingwei" / "pi-room"
         self.assertTrue((room / "extensions").is_dir() and not (room / "extensions").is_symlink())
+        self.assertTrue((room / "sessions").is_dir() and not (room / "sessions").is_symlink())
         self.assertEqual(os.readlink(room / "extensions" / "mw-guard.ts"), str(KIT / "extensions" / "mw-guard.ts"))
         self.assertEqual(os.readlink(room / "extensions" / "other.ts"), str(self.pi / "extensions" / "other.ts"))
         self.assertEqual(os.readlink(room / "skills" / "mw-goal"), str(KIT / "skills" / "mw-goal"))

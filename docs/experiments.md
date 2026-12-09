@@ -749,6 +749,9 @@ Ghi chú khác:
   | E08b | 1/2 | Reviewer (GLM) kết thúc bằng `VERDICT: YES`, không có dòng trạng thái; Supervisor tự viết `HANDBACK inline YES-with-caveats` cho bạn |
   | E09 | 0/4 | cả bốn lượt: một lane cho hai outcome, Lead tự làm, không Peer. `roles/lead.md` dặn chỉ chia scope khi nhanh hơn, việc này nhỏ: kỳ vọng của E09 ngược với luật. Chờ bạn quyết |
 
+- Lưu trữ: kết quả chấm, log và session pi của agent lab X43–X47 ở `~/.mingwei-backups/20261209-eval-archive.tgz`
+  (5,2 MB). Các thư mục `/tmp/mw-*` và 131 thư mục session lab trong `~/.pi/agent/sessions` đã xoá ngày 2026-12-09;
+  từ nay `install --lab` để session của lab trong phòng pi của lab.
 - Còn mở: Supervisor nói với bạn mà mở đầu bằng dòng trạng thái (E11, X45) hoặc viết câu trước `WAITING agents`; chỉ
   sửa prompt khi lặp lại ở lượt sau (§17.4). E01–E02, E04, E06–E08, E11, E13–E14, E16 chạy trước khi sửa
   `supervisor.md` (SUP6), nên chạy lại cả bộ một lần khi có thay đổi prompt tiếp theo.

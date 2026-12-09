@@ -14,7 +14,7 @@ thinking and notes of a profile the Owner edited; links the skills, `mw` and mw-
 --lab DIR leaves ~ alone: the daemon home is DIR/paseo, ~/.mingwei is DIR/mingwei, `mw` goes to DIR/bin (put it
 first on the lab daemon's PATH), and the pi room holds real skills/ and extensions/ folders with the kit's in them.
 Lab agents get HOME=DIR/home, where .mingwei links to DIR/mingwei and .gitconfig to yours: the prompts' ~/.mingwei
-paths then stay in the lab.
+paths then stay in the lab. Their pi sessions go to the room's own sessions/ folder, not ~/.pi/agent/sessions.
 """
 
 import argparse
@@ -135,7 +135,8 @@ def plan(p, slice_n):
         dest = KIT / "build" / f"{role}.md"
         if not dest.exists() or dest.read_text() != build_text(role):
             out.append(("write", dest, "COMMON + role + turn-end"))
-    for d in (p.mw / "repos", p.mw / "guard" / "children", p.mw / "guard" / "wt-check", p.backups, p.room):
+    lab_dirs = (p.room / "sessions",) if p.lab else ()  # a lab's pi sessions stay in the lab
+    for d in (p.mw / "repos", p.mw / "guard" / "children", p.mw / "guard" / "wt-check", p.backups, p.room) + lab_dirs:
         if not d.is_dir():
             out.append(("dir", d, ""))
     links = {p.mw / "kit": KIT, p.bin / "mw": KIT / "tools" / "mw", p.ext / "mw-guard.ts": KIT / "extensions" / "mw-guard.ts"}
@@ -145,7 +146,7 @@ def plan(p, slice_n):
         links[p.agent_home / ".mingwei"] = p.mw
         if (Path.home() / ".gitconfig").exists():
             links[p.agent_home / ".gitconfig"] = Path.home() / ".gitconfig"
-    room_special = {"pi-utils.json"} | ({"skills", "extensions"} if p.lab else set())
+    room_special = {"pi-utils.json"} | ({"skills", "extensions", "sessions"} if p.lab else set())
     if p.pi_dir.is_dir():
         for entry in sorted(p.pi_dir.iterdir()):
             if entry.name not in room_special:

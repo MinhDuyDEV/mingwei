@@ -136,6 +136,7 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
 | 2026-12-07 · `~/.paseo/config.json`: `agents.resumeOnStartup: true`, `agents.resumePrompt` (nội dung ở `paseo/resume-prompt.txt`; bản `resumePrompt` sửa lại lúc 11:34 cùng ngày, sao lưu riêng) | Tắt trong phần cài đặt của app, hoặc xoá hai khoá đó. Không chép đè cả file từ bản sao lưu: app có thể đã ghi thêm vào file từ hôm đó |
 | 2026-12-08 · Cài tay Paseo 0.20.2 thay bản 0.20.0 app tự lên (P8, `experiments.md` X39) | Thoát app, chép `~/.mingwei-backups/20261208-230339-paseo-0.20.0/Paseo.app` vào `/Applications`, mở lại. Không nên: 0.20.0 chặn chuỗi provider theo vai (X33) |
 
+- Lưu trữ eval ngày 2026-12-09: `~/.mingwei-backups/20261209-eval-archive.tgz`.
 - Thư mục thí nghiệm `/tmp/mw-lab*` xoá được khi daemon lab đã dừng (`MW_LAB_HOME=<thư mục>/home paseo/lab/lab daemon
   status` báo `stopped`).
 - Project "mw-probe" trong app (do thí nghiệm ngày 2026-12-06 tạo) gỡ bằng tay trong app.
