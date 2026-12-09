@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "The providers mw-<role> that ./install writes into agents.providers of the Paseo config (docs/system-design.md §6.5). The role's rules ride on the provider: build/<role>.md is appended to the system prompt; the tool list is fixed here.",
+  "about": "The providers mw-<role> that ./install writes into agents.providers of the Paseo config (docs/system-design.md §6.5). The role's rules ride on the provider: build/<role>.md is appended to the system prompt; the tool list is fixed here. `models` is the Owner's fixed list for the role, the first one the default, each with its one thinking level: ./install writes it as the provider's model list, and mw-guard blocks any other model or level (§6.6).",
   "disabled_paseo_tools": [
     "create_agent", "send_agent_prompt", "cancel_agent", "archive_agent", "kill_agent",
     "update_agent", "set_agent_mode", "respond_to_permission",
@@ -10,12 +10,21 @@
     "create_terminal", "send_terminal_keys", "kill_terminal"
   ],
   "roles": {
-    "supervisor": {"slice": 1, "label": "mw Supervisor"},
-    "lead": {"slice": 1, "label": "mw Lead"},
-    "peer": {"slice": 1, "label": "mw Peer", "disable_paseo": true},
-    "reviewer": {"slice": 1, "label": "mw Reviewer", "exclude_tools": ["edit", "write"], "disable_paseo": true},
+    "supervisor": {"slice": 1, "label": "mw Supervisor",
+                   "models": [{"id": "cliproxyapi/claude-opus-5-5", "label": "Claude Opus 5.5", "thinking": "high"}]},
+    "lead": {"slice": 1, "label": "mw Lead",
+             "models": [{"id": "cliproxyapi/claude-opus-5-5", "label": "Claude Opus 5.5", "thinking": "high"}]},
+    "peer": {"slice": 1, "label": "mw Peer", "disable_paseo": true,
+             "models": [{"id": "cliproxyapi/vibe-deepseek-v4.1-flash", "label": "Mistral Vibe DeepSeek V4.1 Flash", "thinking": "high"},
+                        {"id": "hive/hive-deepseek-v4.1-flash", "label": "Hive DeepSeek V4.1 Flash", "thinking": "high"},
+                        {"id": "cliproxyapi/claude-sonnet-5-5", "label": "Claude Sonnet 5.5", "thinking": "high"}]},
+    "reviewer": {"slice": 1, "label": "mw Reviewer", "exclude_tools": ["edit", "write"], "disable_paseo": true,
+                 "models": [{"id": "cliproxyapi/mistral-glm-5-4", "label": "Mistral GLM 5.4", "thinking": "max"},
+                            {"id": "cliproxyapi/vibe-glm-5.3", "label": "Mistral Vibe GLM 5.3", "thinking": "max"}]},
     "scout": {"slice": 1, "label": "mw Scout", "exclude_tools": ["edit", "write"], "disable_paseo": true,
-              "disable_extra": ["start_workspace_script", "stop_workspace_script"]},
+              "disable_extra": ["start_workspace_script", "stop_workspace_script"],
+              "models": [{"id": "cliproxyapi/claude-haiku-5-5", "label": "Claude Haiku 5.5", "thinking": "high"},
+                         {"id": "cliproxyapi/vibe-deepseek-v4.1-flash", "label": "Mistral Vibe DeepSeek V4.1 Flash", "thinking": "low"}]},
     "director": {"slice": 2, "label": "mw Director"}
   }
 }

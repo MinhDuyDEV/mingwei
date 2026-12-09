@@ -24,7 +24,13 @@
     "archive_unknown": "This workspace was not created by a mingwei agent: name it in your handback or tell the Owner.",
     "lead_message": "Message only agents you created; your assigner reads your status line.",
     "scout_git": "A Scout reads commits only: `git -C <repo> show <sha>:<path>`, `git grep <pattern> <sha>`, or `git archive <sha> | tar -x -C \"$(mktemp -d)\"`.",
-    "no_rules": "mw-guard cannot read its rules ({file}): ask the Owner to run `./install verify`."
+    "no_rules": "mw-guard cannot read its rules ({file}): ask the Owner to run `./install verify`.",
+    "model_provider": "A new agent runs on one of {providers} (a mw-<role> provider with the Owner's model list); not on {provider}.",
+    "model_list": "{provider} runs only {allowed}: the Owner fixed its models (paseo/providers.json). Copy provider/model from `list_profiles`.",
+    "model_thinking": "{model} on {provider} runs with thinking {thinking} only: pass settings.thinkingOptionId \"{thinking}\".",
+    "model_unknown_agent": "mw-guard does not know which provider agent {agent} runs on (it knows the agents mingwei agents created): ask the Owner to change its model or thinking.",
+    "schedule_provider": "Pass `provider` with `model`: mw-guard checks a model against its provider's list.",
+    "no_models": "mw-guard cannot read the model lists ({file}): ask the Owner to run `./install verify`."
   },
   "deny": [
     {"id": "git-push", "brake": "P5", "kind": "brake", "program": "git", "args": [["push"]],

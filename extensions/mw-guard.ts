@@ -16,7 +16,12 @@ export type Rules = {
   wrappers: Record<string, string[]>; shells: string[]; git_options_with_value: string[];
   scout_git_readonly: string[]; reasons: Record<string, string>; deny: Rule[];
 };
-export type Ctx = { role: string; cwd: string; home: string; self: string; rules: Rules | null; rulesFile: string };
+/** provider mw-<role> → model id → its one thinking level: the Owner's fixed lists (paseo/providers.json `models`). */
+export type Models = Record<string, Record<string, string>>;
+export type Ctx = {
+  role: string; cwd: string; home: string; self: string; rules: Rules | null; rulesFile: string;
+  models?: Models | null; modelsFile?: string;
+};
 
 const WORKERS = ["lead", "peer", "reviewer", "scout"];
 const ASSIGNERS = ["supervisor", "director"];
@@ -31,6 +36,27 @@ export function rulesPath(): string {
 
 export function mwHome(): string {
   return process.env.MW_HOME || join(homedir(), ".mingwei");
+}
+
+export function modelsPath(): string {
+  try {
+    return join(dirname(dirname(realpathSync(fileURLToPath(import.meta.url)))), "paseo", "providers.json");
+  } catch {
+    return join(mwHome(), "kit", "paseo", "providers.json");
+  }
+}
+
+export function loadModels(file: string): Models | null {
+  try {
+    const roles = JSON.parse(readFileSync(file, "utf8")).roles as Record<string, any>;
+    const out: Models = {};
+    for (const [role, spec] of Object.entries(roles)) {
+      if (spec?.models?.length) out[`mw-${role}`] = Object.fromEntries(spec.models.map((m: any) => [m.id, m.thinking]));
+    }
+    return out;
+  } catch {
+    return null;
+  }
 }
 
 export function loadRules(file: string): Rules | null {
@@ -269,6 +295,58 @@ function archiveReason(input: any, ctx: Ctx, rules: Rules): string | null {
   return say(rules, "archive_unchecked", { path: real });
 }
 
+const MODEL_TOOLS = ["create_agent", "create_schedule", "update_schedule", "update_agent"];
+type AgentRecord = { agentId: string; provider: string; model?: string | null; thinking?: string | null };
+
+/** The newest record of the one agent whose id is `target` or starts with it (kept from create_agent results). */
+function agentRecord(home: string, target: string): AgentRecord | null {
+  if (!target) return null;
+  const rows = lines(join(home, "guard", "agents.jsonl"))
+    .map((l) => { try { return JSON.parse(l) as AgentRecord; } catch { return null; } })
+    .filter((r): r is AgentRecord => typeof r?.agentId === "string" && r.agentId.startsWith(target));
+  return new Set(rows.map((r) => r.agentId)).size === 1 ? rows[rows.length - 1] : null;
+}
+
+function splitProvider(value: unknown): { provider: string; model: string | null } {
+  const s = String(value ?? "").trim();
+  const i = s.indexOf("/");
+  return i < 0 ? { provider: s, model: null } : { provider: s.slice(0, i), model: s.slice(i + 1) };
+}
+
+/** The Owner's fixed models (§6.6): an agent mingwei starts runs on a listed model at that model's thinking level. */
+function modelReason(tool: string, input: any, ctx: Ctx, rules: Rules): string | null {
+  let provider: string;
+  let model: string | null;
+  let thinking: string | null | undefined;
+  if (tool === "update_agent") {
+    const s = input?.settings ?? {};
+    if (s.model === undefined && s.thinkingOptionId === undefined) return null;
+    if (!ctx.models) return say(rules, "no_models", { file: ctx.modelsFile ?? "" });
+    const agent = String(input?.agentId ?? ctx.self ?? "");
+    const known = agentRecord(ctx.home, agent);
+    if (!known) return say(rules, "model_unknown_agent", { agent: agent || "(this agent)" });
+    provider = known.provider;
+    model = s.model === undefined ? known.model ?? null : s.model;
+    thinking = s.thinkingOptionId === undefined ? known.thinking : s.thinkingOptionId;
+  } else {
+    if (tool === "update_schedule" && input?.provider === undefined && input?.model != null) {
+      return say(rules, "schedule_provider");
+    }
+    if (tool !== "create_agent" && input?.provider === undefined) return null; // the caller's own provider and model
+    if (!ctx.models) return say(rules, "no_models", { file: ctx.modelsFile ?? "" });
+    ({ provider, model } = splitProvider(input?.provider));
+    if (tool === "update_schedule" && input?.model !== undefined) model = input.model; // its own field there
+    thinking = input?.settings?.thinkingOptionId;
+  }
+  const list = ctx.models[provider];
+  if (!list) return say(rules, "model_provider", { provider, providers: Object.keys(ctx.models).join(", ") });
+  const schedule = tool === "create_schedule" || tool === "update_schedule";
+  if (schedule && model === null) return null; // Paseo takes the provider's default, the first on the list
+  if (!model || !(model in list)) return say(rules, "model_list", { provider, allowed: Object.keys(list).join(", ") });
+  if (!schedule && thinking !== list[model]) return say(rules, "model_thinking", { provider, model, thinking: list[model] });
+  return null; // a schedule takes no thinking level: its agent starts at the provider's default
+}
+
 /** Why the call is blocked, or null when it may run. */
 export function decide(toolName: string, input: any, ctx: Ctx): string | null {
   const rules = ctx.rules;
@@ -300,6 +378,10 @@ export function decide(toolName: string, input: any, ctx: Ctx): string | null {
     return null;
   }
   if (paseo === "archive_workspace") return archiveReason(input, ctx, rules);
+  if (paseo && MODEL_TOOLS.includes(paseo)) {
+    const reason = modelReason(paseo, input, ctx, rules);
+    if (reason) return reason;
+  }
   if (paseo === "send_agent_prompt" && role === "lead") {
     const target = String(input?.agentId ?? "");
     const children = ctx.self ? lines(join(ctx.home, "guard", "children", ctx.self)) : [];
@@ -321,14 +403,30 @@ export function resultObject(ev: any): any {
   }
 }
 
-/** What a create_agent or create_workspace result teaches the guard: the caller's children and workspaces. */
+/** What a create_agent, update_agent or create_workspace result teaches the guard: the caller's children, each
+ * agent's provider, model and thinking, and the workspaces mingwei created. */
 export function remember(ev: any, ctx: Ctx): void {
   const tool = paseoTool(ev?.toolName);
-  if ((tool !== "create_agent" && tool !== "create_workspace") || ev?.isError) return;
+  if (ev?.isError) return;
+  const agents = join(ctx.home, "guard", "agents.jsonl");
+  if (tool === "update_agent") {
+    const s = ev?.input?.settings ?? {};
+    const known = agentRecord(ctx.home, String(ev?.input?.agentId ?? ctx.self ?? ""));
+    if (known && (s.model !== undefined || s.thinkingOptionId !== undefined)) {
+      append(agents, JSON.stringify({ ...known, ...(s.model !== undefined ? { model: s.model } : {}),
+        ...(s.thinkingOptionId !== undefined ? { thinking: s.thinkingOptionId } : {}), at: new Date().toISOString() }));
+    }
+    return;
+  }
+  if (tool !== "create_agent" && tool !== "create_workspace") return;
   const r = resultObject(ev);
   if (tool === "create_agent") {
     if (r?.agentId && ctx.self) append(join(ctx.home, "guard", "children", ctx.self), String(r.agentId));
     else log(ctx.home, { ev: "create_agent result without agentId", role: ctx.role, self: ctx.self, keys: Object.keys(r ?? {}) });
+    if (r?.agentId) {
+      append(agents, JSON.stringify({ agentId: String(r.agentId), ...splitProvider(ev?.input?.provider),
+        thinking: ev?.input?.settings?.thinkingOptionId ?? null, by: ctx.self, at: new Date().toISOString() }));
+    }
   } else if (r?.workspaceId && r?.cwd) {
     append(join(ctx.home, "guard", "workspaces.jsonl"),
       JSON.stringify({ workspaceId: r.workspaceId, cwd: r.cwd, by: ctx.self, at: new Date().toISOString() }));
@@ -352,7 +450,9 @@ export default function (pi: any) {
   const role = process.env.MW_ROLE;
   if (!role) return;
   const rulesFile = rulesPath();
-  const base = { role, home: mwHome(), self: process.env.PASEO_AGENT_ID ?? "", rules: loadRules(rulesFile), rulesFile };
+  const modelsFile = modelsPath();
+  const base = { role, home: mwHome(), self: process.env.PASEO_AGENT_ID ?? "", rules: loadRules(rulesFile), rulesFile,
+    models: loadModels(modelsFile), modelsFile };
   pi.on("tool_call", async (ev: any, ctx: any) => {
     capture("call", ev);
     const reason = decide(ev.toolName, ev.input ?? {}, { ...base, cwd: ctx?.cwd ?? process.cwd() });

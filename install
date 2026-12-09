@@ -8,8 +8,9 @@
 
 What apply does: builds build/<role>.md (COMMON + role + turn-end); makes ~/.mingwei (kit link, repos/, guard/,
 backups/) and its pi room (a link to every ~/.pi/agent entry, and a pi-utils.json copy that turns off pi-utils'
-background shell); writes the providers mw-<role> and merges the profiles into the Paseo config, keeping the model,
-thinking and notes of a profile the Owner edited; links the skills, `mw` and mw-guard; runs `paseo reload`.
+background shell); writes the providers mw-<role> with their fixed model lists and merges the profiles into the Paseo
+config, keeping the model, thinking and notes of a profile the Owner edited while its model and thinking are on its
+provider's list (otherwise all three go back to the kit's); links the skills, `mw` and mw-guard; runs `paseo reload`.
 
 --lab DIR leaves ~ alone: the daemon home is DIR/paseo, ~/.mingwei is DIR/mingwei, `mw` goes to DIR/bin (put it
 first on the lab daemon's PATH), and the pi room holds real skills/ and extensions/ folders with the kit's in them.
@@ -89,6 +90,10 @@ def desired_config(current, p, slice_n):
             entry["env"]["HOME"] = str(p.agent_home)
         if spec.get("disable_paseo"):
             entry["paseoTools"] = {"disabledTools": data["disabled_paseo_tools"] + spec.get("disable_extra", [])}
+        if spec.get("models"):
+            entry["models"] = [{"id": m["id"], "label": m["label"], "isDefault": i == 0,
+                                "thinkingOptions": [{"id": m["thinking"], "label": m["thinking"], "isDefault": True}]}
+                               for i, m in enumerate(spec["models"])]
         providers[f"mw-{role}"] = entry
     notes = []
     kit = [{k: v for k, v in x.items() if k != "slice"} for x in load(KIT / "paseo" / "profiles.json")["profiles"]
@@ -102,6 +107,13 @@ def desired_config(current, p, slice_n):
             merged.append(want)
             continue
         new = dict(old, provider=want["provider"], name=old.get("name") or want["name"])
+        allowed = {m["id"]: m["thinking"] for m in data["roles"].get(want["provider"][3:], {}).get("models", [])}
+        if allowed and "model" in old and allowed.get(old["model"]) != old.get("thinkingOptionId"):
+            notes.append(f"profile {want['id']}: reset {old['model']!r}, thinking {old.get('thinkingOptionId')!r} and its "
+                         f"notes to {want['model']!r}, {want['thinkingOptionId']!r}: not on {want['provider']}'s list")
+            reset = {k: want[k] for k in ("model", "thinkingOptionId", "notes")}  # the notes speak of the old model
+            old = dict(old, **reset)
+            new.update(reset)
         for key in ("model", "thinkingOptionId", "notes"):
             if key not in old:
                 new[key] = want[key]
@@ -207,8 +219,8 @@ def cmd_plan(a, p):
 
 
 def cmd_apply(a, p):
-    changes = [c for c in plan(p, a.slice) if c[0] not in ("note",)]
-    work = [c for c in changes if c[0] != "conflict"]
+    changes = plan(p, a.slice)
+    work = [c for c in changes if c[0] not in ("note", "conflict")]
     show(changes)
     if not work:
         print("nothing to change")

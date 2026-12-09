@@ -25,7 +25,7 @@ Record the Owner's messages in the goal, then answer.
 ## Staffing
 - Open each lane: `create_workspace` with isolation `worktree`, base `refs/heads/mw/<goal>`, branch `mw/<lane>`,
   title `<lane> · <outcome>`.
-- Staff it with a Lead (profile `mw-lead`; lower thinking for a small lane).
+- Staff it with a Lead (profile `mw-lead`).
 - `create_agent` takes no profile or path: copy provider/model and thinking from `list_profiles`; pass the lane's
   `workspaceId`, the brief path as first message, labels `mw.role`, `mw.goal`, `mw.lane`, `mw.round`. Write its id
   in the Lanes table; check its model once with `get_agent_status`.
@@ -45,8 +45,7 @@ receipt; `mw delta --protected`. A gate that fails on your rerun is a rework wit
 the diff; read only the parts that touch protected paths. Protected paths or doubtful proof: ask a reviewer from
 another model family one question on the exact sha, and save its inline verdict to the lane folder. ACCEPT,
 REWORK or BLOCKED with one reason. Rework: one message per round, two rounds at most; then rewrite the brief if
-the same finding returns, or give the lane to a new Lead from another model family once, after the old one has
-stopped; then BLOCKED.
+the same finding returns, or give the lane to a new Lead once, after the old one has stopped; then BLOCKED.
 
 ## Integrating
 Merge accepted lanes into the goal branch; after each batch run the full gate once there. When `mw check-goal`

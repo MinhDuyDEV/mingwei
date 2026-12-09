@@ -155,6 +155,7 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
 | Service báo `running` mà cổng không trả lời | Lệnh khởi động lỗi; trước đây do câu hỏi `[Y/n]` của oh-my-zsh (đã sửa, §8) | Đọc terminal của service (`capture_terminal`), sửa nguyên nhân, bật lại script |
 | Worktree vẫn còn sau khi archive | `removedDirectory: false`: teardown lỗi (lý do chỉ có trong `~/.paseo/daemon.log`) hoặc còn thay đổi chưa commit (X11, X21) | `mw wt-check <đường dẫn> --target <nhánh>`; chỉ xoá khi qua |
 | Agent hết quota hoặc model lỗi hai lần | Provider có vấn đề | Supervisor đổi sang model dự phòng ghi trong `notes` của profile và ghi journal |
+| Agent báo `mw-guard`: "… runs only …" hoặc "… runs with thinking … only" | Nó tạo hay đổi agent sang model hoặc mức thinking ngoài danh sách bạn chốt (ADR-38). Supervisor và Lead không có model dự phòng | Báo agent chép provider/model và thinking từ `list_profiles`. Muốn đổi danh sách: sửa `paseo/providers.json`, `paseo/profiles.json` rồi `./install apply` |
 | `git push` bị chặn | `mw-guard` chỉ cho push qua `mw push`, và `mw push` cần Granted P5 trong goal | Mở P5 cho goal đó, hoặc tự push |
 | Hai tick liền không có gì chuyển động | Mọi việc còn lại đang chờ bạn, hoặc một lane kẹt | Đọc mục "Cần bạn" trong goal; Supervisor đã ghi việc cần, lý do và bằng chứng |
 | Director báo repo chưa được đưa vào mingwei | `mw status --all` không thấy repo: thiếu `.mingwei.json` ở base, hoặc `mw` chưa chạy lần nào trong repo đó nên chưa có `repo.json` | Làm §1 bước 2–3 cho repo đó |

@@ -24,8 +24,10 @@ if args[:1] == ["status"]:
                                                                 for n in names]}))
 """
 USER_PROFILE = {"id": "my-claude", "name": "Mine", "provider": "claude", "model": "opus"}
-EDITED_PEER = {"id": "mw-peer", "name": "mw Peer", "provider": "pi", "model": "my/own-model",
-               "thinkingOptionId": "low", "notes": "my notes"}
+EDITED_PEER = {"id": "mw-peer", "name": "mw Peer", "provider": "pi", "model": "hive/hive-deepseek-v4.1-flash",
+               "thinkingOptionId": "high", "notes": "my notes"}  # the Owner's pick, on mw-peer's list: kept
+EDITED_SCOUT = {"id": "mw-scout", "name": "mw Scout", "provider": "pi", "model": "my/own-model",
+                "thinkingOptionId": "low", "notes": "scout notes"}  # off mw-scout's list: model, thinking, notes reset
 
 
 class Install(unittest.TestCase):
@@ -45,7 +47,7 @@ class Install(unittest.TestCase):
         (pi / "pi-utils.json").write_text(self.utils)
         self.paseo = self.home / ".paseo"
         self.paseo.mkdir()
-        self.config = {"version": 1, "daemon": {"listen": "127.0.0.1:6767", "agentProfiles": [USER_PROFILE, EDITED_PEER]},
+        self.config = {"version": 1, "daemon": {"listen": "127.0.0.1:6767", "agentProfiles": [USER_PROFILE, EDITED_PEER, EDITED_SCOUT]},
                        "agents": {"providers": {"pi": {"enabled": True}}, "resumeOnStartup": True}}
         self.config_text = json.dumps(self.config, indent=1)
         (self.paseo / "config.json").write_text(self.config_text)
@@ -78,8 +80,9 @@ class Install(unittest.TestCase):
         self.assertEqual((self.paseo / "config.json").read_text(), self.config_text)
 
     def test_apply_providers_profiles_room_links_backup_and_a_second_run(self):
-        self.run_install("apply")
+        out = self.run_install("apply")
         providers = self.cfg()["agents"]["providers"]
+        roles = json.loads((KIT / "paseo" / "providers.json").read_text())["roles"]
         self.assertEqual(providers["pi"], {"enabled": True})
         disabled = json.loads((KIT / "paseo" / "providers.json").read_text())["disabled_paseo_tools"]
         for role in ("supervisor", "lead", "peer", "reviewer", "scout"):
@@ -101,13 +104,21 @@ class Install(unittest.TestCase):
             self.assertEqual("--exclude-tools" in p["command"], role in ("reviewer", "scout"))
             if role in ("reviewer", "scout"):
                 self.assertEqual(p["command"][p["command"].index("--exclude-tools") + 1], "edit,write")
+            self.assertEqual([(m["id"], m["isDefault"], [t["id"] for t in m["thinkingOptions"]]) for m in p["models"]],
+                             [(m["id"], i == 0, [m["thinking"]]) for i, m in enumerate(roles[role]["models"])], role)
         self.assertNotIn("mw-director", providers)
         profiles = self.cfg()["daemon"]["agentProfiles"]
         self.assertEqual(profiles[0]["id"], "mw-supervisor")
         self.assertIn(USER_PROFILE, profiles)
         peer = next(x for x in profiles if x["id"] == "mw-peer")
         self.assertEqual((peer["model"], peer["thinkingOptionId"], peer["notes"], peer["provider"]),
-                         ("my/own-model", "low", "my notes", "mw-peer"))
+                         ("hive/hive-deepseek-v4.1-flash", "high", "my notes", "mw-peer"))
+        scout = next(x for x in profiles if x["id"] == "mw-scout")
+        kit_scout = next(x for x in json.loads((KIT / "paseo" / "profiles.json").read_text())["profiles"]
+                         if x["id"] == "mw-scout")
+        self.assertEqual((scout["model"], scout["thinkingOptionId"], scout["notes"]),
+                         (kit_scout["model"], kit_scout["thinkingOptionId"], kit_scout["notes"]))
+        self.assertIn("profile mw-scout: reset 'my/own-model'", out)
         self.assertEqual({x["id"] for x in profiles if x["id"].startswith("mw-")},
                          {"mw-supervisor", "mw-lead", "mw-peer", "mw-peer-strong", "mw-reviewer", "mw-scout"})
         room = self.mw / "pi-room"

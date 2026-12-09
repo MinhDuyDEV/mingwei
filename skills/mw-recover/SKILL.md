@@ -28,8 +28,9 @@ Before any side effect:
 
 ## Replacing a writer
 
-- Round 3 with different findings, or an agent that cannot go on: once the old one stopped, a new agent from
-  another model family with a new round. Not `update_agent`: it keeps the failed rounds' context.
+- Round 3 with different findings, or an agent that cannot go on: once the old one stopped, a new agent with a new
+  round, from another model family when its provider's list has one (a Lead's has one model). Not `update_agent`:
+  it keeps the failed rounds' context.
 - The same model or quota error twice: `update_agent` to the fallback named in the profile's notes; note it in the
   journal. A third time: stop and report with the evidence.
 

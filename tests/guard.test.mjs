@@ -7,11 +7,13 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import guard, { commandsOf, decide, loadRules, remember, ruleMatches, rulesPath } from "../extensions/mw-guard.ts";
+import guard, { commandsOf, decide, loadModels, loadRules, modelsPath, remember, ruleMatches, rulesPath } from "../extensions/mw-guard.ts";
 
 const KIT = dirname(dirname(fileURLToPath(import.meta.url)));
 const RULES_FILE = join(KIT, "extensions", "mw-guard.rules.json");
 const rules = loadRules(RULES_FILE);
+const MODELS_FILE = join(KIT, "paseo", "providers.json");
+const models = loadModels(MODELS_FILE);
 const ROLES = ["supervisor", "director", "lead", "peer", "reviewer", "scout"];
 const FIXTURES = join(KIT, "tests", "fixtures", "paseo-0.20.2");
 
@@ -26,7 +28,8 @@ function sandbox() {
 }
 
 function ctx(role, s, extra = {}) {
-  return { role, cwd: s?.root ?? "/tmp", home: s?.home ?? "/nonexistent/.mingwei", self: "", rules, rulesFile: RULES_FILE, ...extra };
+  return { role, cwd: s?.root ?? "/tmp", home: s?.home ?? "/nonexistent/.mingwei", self: "", rules, rulesFile: RULES_FILE,
+    models, modelsFile: MODELS_FILE, ...extra };
 }
 
 const bash = (command, role, s) => decide("bash", { command }, ctx(role, s));
@@ -190,4 +193,73 @@ test("archive_workspace: never with force; otherwise only a known workspace with
   } finally {
     s.done();
   }
+});
+
+// ------------------------------------------------------------------ the Owner's fixed models (ADR-38)
+
+test("the model lists load from paseo/providers.json next to the extension", () => {
+  assert.equal(modelsPath(), MODELS_FILE);
+  assert.equal(models["mw-supervisor"]["cliproxyapi/claude-opus-5-5"], "high");
+  assert.equal(models["mw-director"], undefined);
+  assert.equal(loadModels("/gone/providers.json"), null);
+});
+
+test("create_agent runs a listed model at that model's thinking level only", () => {
+  const created = fixture("result-create_agent");
+  const call = (input, role = "supervisor") => decide(created.toolName, { ...created.input, ...input }, ctx(role));
+  const at = (thinkingOptionId) => ({ settings: { thinkingOptionId } });
+  assert.equal(call({ provider: "mw-lead/cliproxyapi/claude-opus-5-5", ...at("high") }), null);
+  assert.equal(call({ provider: "mw-peer/cliproxyapi/claude-sonnet-5-5", ...at("high") }, "lead"), null);
+  assert.equal(call({ provider: "mw-scout/cliproxyapi/vibe-deepseek-v4.1-flash", ...at("low") }, "lead"), null);
+  assert.match(decide(created.toolName, created.input, ctx("lead")), /mw-peer runs only/); // the call captured on 0.20.2
+  assert.match(call({ provider: "mw-lead/cliproxyapi/claude-sonnet-5-5", ...at("high") }), /mw-lead runs only cliproxyapi\/claude-opus-5-5:/);
+  assert.match(call({ provider: "mw-scout/cliproxyapi/vibe-deepseek-v4.1-flash", ...at("high") }), /thinking low only/);
+  assert.match(call({ provider: "mw-lead/cliproxyapi/claude-opus-5-5" }), /thinkingOptionId "high"/);
+  for (const provider of ["pi/cliproxyapi/claude-opus-5-5", "claude/opus", "mw-director/cliproxyapi/claude-opus-5-5"]) {
+    assert.match(call({ provider, ...at("high") }), new RegExp(`not on ${provider.split("/")[0]}\\.`), provider);
+  }
+  assert.match(decide(created.toolName, { provider: "mw-lead/cliproxyapi/claude-opus-5-5" }, { ...ctx("supervisor"), models: null }),
+    /cannot read the model lists/);
+});
+
+test("update_agent keeps an agent mingwei created on its provider's list at its model's thinking level", () => {
+  const s = sandbox();
+  try {
+    const created = structuredClone(fixture("result-create_agent"));
+    created.input = { ...created.input, provider: "mw-scout/cliproxyapi/claude-haiku-5-5", settings: { thinkingOptionId: "high" } };
+    const id = created.structuredContent.structuredContent.agentId;
+    const sup = ctx("supervisor", s, { self: "sup-1" });
+    remember(created, sup);
+    const tool = created.toolName.replace("create_agent", "update_agent");
+    const update = (settings, agentId = id.slice(0, 8)) => decide(tool, { agentId, settings }, sup);
+    assert.equal(decide(tool, { agentId: id, name: "renamed" }, sup), null);
+    assert.equal(update({ model: "cliproxyapi/vibe-deepseek-v4.1-flash", thinkingOptionId: "low" }), null);
+    assert.match(update({ model: "cliproxyapi/vibe-deepseek-v4.1-flash" }), /thinking low only/); // it would keep high
+    assert.match(update({ thinkingOptionId: "max" }), /thinking high only/);
+    assert.match(update({ model: "cliproxyapi/claude-opus-5-5", thinkingOptionId: "high" }), /mw-scout runs only/);
+    assert.match(update({ model: null }), /mw-scout runs only/);
+    assert.match(update({ thinkingOptionId: "high" }, "lead-from-the-app"), /does not know which provider/);
+    remember({ toolName: tool, isError: false,
+      input: { agentId: id, settings: { model: "cliproxyapi/vibe-deepseek-v4.1-flash", thinkingOptionId: "low" } } }, sup);
+    assert.equal(update({ thinkingOptionId: "low" }), null);
+    assert.match(update({ thinkingOptionId: "high" }), /thinking low only/);
+  } finally {
+    s.done();
+  }
+});
+
+test("a schedule runs on a listed provider and model; it takes no thinking level", () => {
+  const created = fixture("result-create_agent");
+  for (const name of ["create_schedule", "update_schedule"]) {
+    const call = (input) => decide(created.toolName.replace("create_agent", name), input, ctx("supervisor"));
+    assert.equal(call({ prompt: "x" }), null, name);
+    assert.equal(call({ provider: "mw-peer" }), null, name);
+    assert.equal(call({ provider: "mw-peer/hive/hive-deepseek-v4.1-flash" }), null, name);
+    assert.match(call({ provider: "mw-peer/cliproxyapi/claude-opus-5-5" }), /mw-peer runs only/, name);
+    assert.match(call({ provider: "codex/gpt-5.4" }), /not on codex\./, name);
+  }
+  const update = (input) => decide(created.toolName.replace("create_agent", "update_schedule"), input, ctx("supervisor"));
+  assert.equal(update({ id: "s1", provider: "mw-peer", model: "cliproxyapi/claude-sonnet-5-5" }), null);
+  assert.match(update({ id: "s1", provider: "mw-peer", model: "cliproxyapi/claude-opus-5-5" }), /mw-peer runs only/);
+  assert.match(update({ id: "s1", model: "cliproxyapi/claude-opus-5-5" }), /Pass `provider` with `model`/);
 });

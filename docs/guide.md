@@ -264,9 +264,18 @@ Ngoài số đo, đếm thêm **số tin bạn phải gửi cho mỗi goal xong*
 - **Repo đã adopt có dùng agent thường được không?** Được. Luật mingwei chỉ áp lên agent mở bằng profile `mw-*`.
 - **Có phải viết goal hay brief không?** Không. Bạn nói bằng lời thường; Supervisor viết file.
 - **Agent có tự push hay deploy không?** Không, trừ khi bạn mở P5 cho đúng goal đó.
-- **Chọn model ở đâu?** Mỗi profile có model mặc định (`paseo/profiles.json`): Supervisor và Lead dùng Claude Sonnet,
-  Peer và Scout dùng DeepSeek flash, Reviewer dùng GLM. Đổi trong phần cài đặt profile của app; installer không ghi đè
-  lựa chọn của bạn.
+- **Model nào, đổi ở đâu?** Cố định theo vai (bạn chốt 2026-12-09):
+
+  | Vai | Model · thinking (model đầu là mặc định) |
+  |---|---|
+  | Supervisor, Lead | Claude Opus 5.5 · high |
+  | Peer | DeepSeek V4.1 Flash · high; Hive DeepSeek V4.1 Flash · high (dự phòng); Claude Sonnet 5.5 · high (`mw-peer-strong`) |
+  | Reviewer | GLM 5.4 · max; GLM 5.3 · max (dự phòng) |
+  | Scout | Claude Haiku 5.5 · high; DeepSeek V4.1 Flash · low (dự phòng) |
+
+  App chỉ hiện các model này cho provider `mw-*`, và `mw-guard` chặn agent tạo hay đổi sang model hoặc mức
+  thinking khác. Muốn đổi: sửa `paseo/providers.json` và `paseo/profiles.json` trong kit rồi chạy
+  `./install apply`; đổi trong app không đủ.
 - **Gỡ mingwei khỏi một repo?** Xoá ba file ở §2 bằng một commit (P7, bạn làm). Dữ liệu ở `~/.mingwei/repos/<repo_id>/`
   xoá tay nếu không cần.
 - **Gỡ khỏi máy?** `cd ~/workspace/mingwei && ./install rollback`.

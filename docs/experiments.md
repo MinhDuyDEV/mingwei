@@ -769,6 +769,21 @@ Ghi chú khác:
 - Không còn session lab trong `~/.pi/agent/sessions` (sửa ở `ea52a81` có tác dụng).
 - Kết luận: Supervisor và Lead song song hoá phần lớn ở 1/2 lượt. Theo dõi trên lane thật của pilot trước khi đổi luật.
 
+### X49 · Model cố định theo vai: Paseo nhận danh sách nhưng không chặn (ADR-38)
+- Ngày: 2026-12-09 16:44 giờ máy. Paseo 0.20.2, lab `/tmp/mw-lab-x49` (cổng 6868, không đụng daemon chính), script
+  `install apply --lab` rồi `install verify --lab` (qua). Mã đọc ở tag `v0.20.2` (`6d9c2f7`).
+- `paseo provider models mw-<vai> --json`: mỗi provider chỉ còn đúng danh sách trong `paseo/providers.json`, mỗi model một
+  mức thinking, model đầu là mặc định. Ví dụ `mw-scout`: `cliproxyapi/claude-haiku-5-5 ['high']`,
+  `cliproxyapi/vibe-deepseek-v4.1-flash ['low']`. Khớp mã: `models` của provider thay hẳn danh sách
+  (`provider-registry.ts:407`).
+- `paseo/lab/mcp.py - create_agent` với `mw-scout/cliproxyapi/vibe-glm-5.3-flash` (ngoài danh sách), thinking `low`:
+  `isError: false`, agent chạy; session pi của nó ghi `modelId: vibe-glm-5.3-flash`, `thinkingLevel: low`. Khớp mã:
+  hàm kiểm model chỉ chạy cho hub (`hub/execution-controller.ts:88`). Agent đã xoá ngay; một prompt ngắn trên model flash.
+- Kết luận: danh sách của Paseo giới hạn app và model mặc định, không giới hạn agent. `mw-guard` chặn phần đó (§6.6).
+  Chưa chạy: một agent `mw-*` thật gọi `create_agent` ngoài danh sách để thấy guard chặn từ đầu tới cuối. Quyết định của
+  guard có test trên fixture `create_agent` chụp từ 0.20.2; đường `tool_call` → chặn đã kiểm ở X40. `update_agent` chưa có
+  fixture chụp thật: guard đọc `settings.model` theo schema ở `paseo-tools.ts:2548-2560`.
+
 ### Ghi chú khác (2026-12-08, daemon chính 0.20.2)
 - `list_profiles` (mô tả công cụ): "When host usage reporting is enabled, usage is keyed by report ID and matching
   profiles reference it in usageReportIds." Gọi thật trả `{"profiles": []}`: máy chưa có profile nào, nên chưa thấy dữ

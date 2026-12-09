@@ -441,7 +441,7 @@ Mỗi vai dùng một provider tuỳ biến `extends: "pi"`.
 
 ### 6.6 Extension `mw-guard` (Must)
 
-Từ v4.3 là Must: nó giữ SUP4 và LEAD2 (`contract/enforcement.md`), chặn `archive_workspace` có `force`, và là chỗ dựa
+Từ v4.3 là Must: nó giữ SUP4, SUP7 và LEAD2 (`contract/enforcement.md`), chặn `archive_workspace` có `force`, và là chỗ dựa
 của phương án dự phòng ở §6.5.
 
 Là một file TypeScript trong `~/.pi/agent/extensions/`, chạy ngay trong tiến trình pi, không cần tiến trình
@@ -458,6 +458,7 @@ này).
 | supervisor, director | `edit`/`write` ngoài `~/.mingwei/` (so bằng realpath) và mọi file dưới `~/.mingwei/kit` (symlink tới kit, là P7); lệnh P5/P6 như trên trừ `mw push`; lệnh mất dữ liệu như trên | "Giao việc này cho một Lead" / "Dùng `mw push --goal <id>`" |
 | mọi vai | `archive_workspace` có `force: true` (X42: xoá cả file sửa và untracked). `archive_workspace` khi kết quả `mw wt-check` mới nhất của worktree đó không PASS ở HEAD hiện tại, hoặc workspace không có trong `workspaces.jsonl` (dưới) | "Chạy `mw wt-check <worktree> --target <nhánh>`, rồi archive không `force`" / "Workspace này không do mingwei tạo: nêu trong handback hoặc báo bạn" |
 | lead (thêm) | `send_agent_prompt` tới agent không có trong `children/<ID của mình>` (dưới), so theo tiền tố vì Paseo nhận ID rút gọn | "Chỉ nhắn agent bạn đã tạo; bên giao đọc dòng trạng thái của bạn" |
+| mọi vai (model cố định, ADR-38) | `create_agent` với provider không có danh sách model trong `paseo/providers.json` (kể cả provider ngoài `mw-*`), model ngoài danh sách, hoặc `settings.thinkingOptionId` khác mức của model đó (Paseo không tự điền thinking, `agent-manager.ts:1164`). `update_agent` đổi model hay thinking của agent không có trong `agents.jsonl`, hoặc ra cặp model/thinking ngoài danh sách. `create_schedule`/`update_schedule` với provider hay model ngoài danh sách (schedule không có tham số thinking) | "`mw-peer` chỉ chạy …: chép provider/model từ `list_profiles`" / "Truyền `settings.thinkingOptionId` …" / "Hỏi bạn đổi model của agent này" |
 | scout (thêm) | Mọi lệnh `git` ngoài danh sách chỉ đọc: `grep`, `show`, `log`, `archive`, `ls-tree`, `ls-files`, `cat-file`, `rev-parse`, `rev-list`, `diff`, `blame`, `merge-base`, `describe`, `for-each-ref`. Lý do: Scout ngồi trong workspace của người hỏi, nên `git checkout <sha>` hay `git stash` sẽ đổi worktree mà Lead đang viết | "Đọc commit bằng `git show <sha>:<path>`, hoặc `git archive <sha>` vào thư mục tạm" |
 
 - Danh sách lệnh nằm trong một file dữ liệu (`extensions/mw-guard.rules.json`) có test riêng (§17.1), không viết cứng
@@ -471,8 +472,9 @@ này).
     đọc lệnh con;
   - không cố bắt `eval`, biến chứa lệnh hay script tự viết: đó là lách cố ý, ngoài phạm vi (dòng dưới).
 - Ghi nhớ từ `tool_result` ✅ (X40), các file trong `~/.mingwei/guard/`, chỉ nối thêm vì nhiều agent cùng ghi:
-  - `create_agent` thành công → nối ID con vào `children/<PASEO_AGENT_ID>`; `create_workspace` → nối
-    `{workspaceId, cwd}` vào `workspaces.jsonl`. ID của agent không đổi qua restart, nên danh sách còn dùng được sau đó.
+  - `create_agent` thành công → nối ID con vào `children/<PASEO_AGENT_ID>` và `{agentId, provider, model, thinking}`
+    vào `agents.jsonl` (`update_agent` thành công nối bản mới); `create_workspace` → nối `{workspaceId, cwd}` vào
+    `workspaces.jsonl`. ID của agent không đổi qua restart, nên danh sách còn dùng được sau đó.
   - ID nằm ở `structuredContent.structuredContent` của sự kiện (pi bọc cả kết quả MCP). Lần chạy đầu của X40 đọc sai
     lớp này và chặn nhầm cả Peer của chính Lead, nên test dùng fixture bắt từ bản thật (§17.1). Đọc không ra ID thì
     ghi log và vẫn chặn về sau: lỗi hiện ra ngay ở Lead, không im lặng.
@@ -642,7 +644,8 @@ Bạn        Supervisor                    Lead                          Peer
 4. `create_agent`:
    - `provider` = `<profile.provider>/<profile.model>`, ví dụ `mw-peer/cliproxyapi/vibe-deepseek-v4.1-flash`. Luật
      vai đi theo provider (§6.5);
-   - `settings.thinkingOptionId` chép từ profile;
+   - `settings.thinkingOptionId` chép từ profile. `mw-guard` chặn model nằm ngoài danh sách của provider và mức
+     thinking khác mức của model đó (§6.6, ADR-38);
    - `workspaceId` của lane (agent gọi `create_agent` không truyền được `cwd`; bỏ trống thì con ở workspace của
      cha ✅ X19), `labels`;
    - `initialPrompt` = "Brief: `<đường dẫn tuyệt đối>`".
@@ -696,7 +699,8 @@ Bạn        Supervisor                    Lead                          Peer
   - Một tin cho mỗi vòng, chỉ sau một handback hợp lệ. Tin chỉ trỏ tới brief của vòng mới
     (`brief-r<n>.md`, có mục Previous rounds). Tối đa 2 vòng.
   - Lần hỏng thứ 3: cùng một finding → viết lại brief; finding khác nhau mỗi vòng → một vòng cuối với **agent mới**
-    thuộc họ model khác, brief `r3`, sau khi xác nhận agent cũ đã dừng (cessation gate [E]). Không dùng
+    (thuộc họ model khác khi danh sách model của provider có họ khác: Peer có, Lead chỉ có Opus, ADR-38), brief
+    `r3`, sau khi xác nhận agent cũ đã dừng (cessation gate [E]). Không dùng
     `update_agent`, vì nó giữ nguyên ngữ cảnh của hai vòng hỏng. Vẫn hỏng → `BLOCKED` kèm mọi candidate.
   - Sau vòng 1 chỉ rework lỗi đã tái hiện được. Hai lần cùng một lớp lỗi → sửa cơ chế gốc.
 - **Đếm sự kiện:** cùng một lỗi 2 lần → kiểm điều kiện tiên quyết (auth, quota, cổng, phiên bản); 3 lần →
@@ -1565,18 +1569,24 @@ system prompt. Không chép câu chữ của [E][A] (đã dò chuỗi từ 8 ch�
 
 ## 19. Cấu hình, installer, lộ trình, quyết định
 
-### 19.1 Profile (ID và mức thinking đã kiểm bằng `list_models` ngày 2026-12-08)
+### 19.1 Profile và danh sách model cố định (bạn chốt ngày 2026-12-09, ADR-38; ID và mức thinking kiểm bằng `paseo provider models` cùng ngày)
 
-| Profile | provider / model | thinking | `notes` (khi nào dùng; dự phòng) |
-|---|---|---|---|
-| `mw-supervisor` | `mw-supervisor` / `cliproxyapi/claude-sonnet-5-5` | high | Một repo: goal, lane, nghiệm thu, tích hợp; cũng là profile của Supervisor con. Dự phòng: `cliproxyapi/claude-opus-5-5` |
-| `mw-lead` | `mw-lead` / `cliproxyapi/claude-sonnet-5-5` | high | Lane cần kế hoạch hoặc nhiều người viết |
-| `mw-peer` | `mw-peer` / `cliproxyapi/vibe-deepseek-v4.1-flash` | high | Scope rõ. Dự phòng: `hive/hive-deepseek-v4.1-flash` → `mw-peer-strong` |
-| `mw-peer-strong` | `mw-peer` / `cliproxyapi/claude-sonnet-5-5` | medium | UI, scope khó, hoặc model rẻ đã lỗi 2 lần |
-| `mw-reviewer` | `mw-reviewer` / `cliproxyapi/mistral-glm-5-4` | high | Một sha, một câu hỏi. Người viết là GLM thì dùng Claude |
-| `mw-director` | `mw-director` / `cliproxyapi/claude-opus-5-5` | high | Cửa thứ hai: goal nhiều repo, hoặc khi bạn muốn một chỗ để giao và hỏi. Dự phòng: `cliproxyapi/claude-sonnet-5-5`. Cài ở lát 2 (§19.3) |
-| `mw-scout` | `mw-scout` / `cliproxyapi/vibe-deepseek-v4.1-flash` | high | Một câu hỏi đọc code ở sha. Dự phòng: `cliproxyapi/vibe-glm-5.3`; fact sai lặp lại (`GAP source=scout`) thì `cliproxyapi/claude-sonnet-5-5` |
+| Provider | Model được phép (model đầu là mặc định) · thinking | Profile |
+|---|---|---|
+| `mw-supervisor` | `cliproxyapi/claude-opus-5-5` · high | `mw-supervisor`. Không có model dự phòng: lỗi model hay quota hai lần thì báo bạn |
+| `mw-lead` | `cliproxyapi/claude-opus-5-5` · high | `mw-lead`. Không có model dự phòng |
+| `mw-peer` | `cliproxyapi/vibe-deepseek-v4.1-flash` · high; `hive/hive-deepseek-v4.1-flash` · high (dự phòng); `cliproxyapi/claude-sonnet-5-5` · high | `mw-peer` (DeepSeek, scope rõ) và `mw-peer-strong` (Sonnet: UI, scope khó, hoặc model rẻ đã lỗi 2 lần) |
+| `mw-reviewer` | `cliproxyapi/mistral-glm-5-4` · max; `cliproxyapi/vibe-glm-5.3` · max (dự phòng) | `mw-reviewer`. GLM khác họ với mọi người viết (Opus, DeepSeek, Sonnet) |
+| `mw-scout` | `cliproxyapi/claude-haiku-5-5` · high; `cliproxyapi/vibe-deepseek-v4.1-flash` · low (dự phòng) | `mw-scout` |
+| `mw-director` | chưa có danh sách (lát 2) | `mw-director`: `cliproxyapi/claude-opus-5-5` · high, dự phòng `cliproxyapi/claude-sonnet-5-5`. Cài ở lát 2 (§19.3) |
 
+- Danh sách nằm ở `paseo/providers.json` (`models`, P7). Installer ghi nó thành danh sách model của provider trong
+  config Paseo (app chỉ hiện các model này và đúng một mức thinking cho mỗi model), và đặt lại model, thinking và
+  `notes` của profile nào có model hay thinking nằm ngoài danh sách (`notes` nói về model cũ).
+- Danh sách đó không chặn được agent (X49): `create_agent` qua MCP không kiểm model (hàm kiểm chỉ chạy cho hub,
+  `hub/execution-controller.ts:88` ở `v0.20.2`), và Paseo nối `--model` của phiên sau lệnh của provider
+  (`providers/pi/runtime.ts:133-134`). Vì vậy `mw-guard` chặn phần còn lại (§6.6).
+- Đổi model: sửa `paseo/providers.json` và `paseo/profiles.json` rồi `./install apply`. Đổi trong app không đủ.
 - Các ID `mistral/*` (X14) không còn trong danh sách. Model DeepSeek và GLM chỉ nhận thinking `low` / `high` / `max`;
   `medium` không hợp lệ (theo [L], pi chạy `high` thay).
 
@@ -1815,6 +1825,8 @@ Paseo tự cập nhật và tự khởi động lại daemon (máy gốc lên 0.
   (repo tự quyết; D# là hành trình nên đã nghiêng về integration và e2e).
 
 ## Phụ lục: lịch sử thay đổi
+
+**2026-12-09**, model cố định theo vai (bạn chốt, ADR-38): danh sách model và thinking ở `paseo/providers.json`, installer ghi vào provider, `mw-guard` chặn phần còn lại (§6.6, §19.1, X49); Supervisor và Lead chạy Opus, Scout chạy Haiku, Reviewer chạy GLM ở thinking max.
 
 **v4.3 (2026-12-08)**, sau review và thí nghiệm X40–X42 trên Paseo 0.20.2 (bạn duyệt):
 - phiên bản chỉ ghi ở `paseo/tested-versions.json` (0.20.2; 0.20.0 và 0.20.1 không dùng được); §3, §19.6, §20, §21 theo

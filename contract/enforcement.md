@@ -44,6 +44,7 @@ A new prompt rule gets a row in the same change. A `GAP` that recurs in practice
 | SUP4 | `mw wt-check` before `archive_workspace` | supervisor | `mw-guard`: `archive_workspace` needs a passing `mw wt-check` of that worktree at its current head and never `force` (X40, X42) | - |
 | SUP5 | Every acceptance is recorded with `mw accept` | supervisor | `mw stats` lists merged lanes with no row | E15 |
 | SUP6 | Every request becomes a goal file first, even one a brake stops at once | supervisor | - (eval/run checks the goal file in every scenario that hands work down) | E3, E5, E6, E15 |
+| SUP7 | `create_agent` copies provider/model and thinking from `list_profiles` | supervisor | `mw-guard`: the provider's model list in `paseo/providers.json`, the model's one thinking level; `update_agent` likewise (ADR-38) | - |
 | DIR1 | The Director writes no code and messages no Lead or Peer | director | `mw-guard` (no write to the kit) | E10 |
 | DIR2 | A shared contract is copied into every part that uses it; its provider goes first | director | `mw check-brief` (the goal's contract lines in MUST HOLD; the artifact exists at its sha) | E10 |
 | LEAD1 | Small or step-by-step work: the Lead does it itself | lead | - | E9 |
