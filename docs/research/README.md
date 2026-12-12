@@ -1,6 +1,6 @@
 # Ghi chú đọc sâu: cách tái lập và kiểm lại
 
-Bốn file trong thư mục này ghi 116 mục rút từ 10 repo tham khảo, mỗi mục kèm `path:line` ở đúng commit ghim.
+Năm file trong thư mục này ghi 133 mục rút từ 11 repo tham khảo, mỗi mục kèm `path:line` ở đúng commit ghim.
 `system-design.md` dẫn chúng bằng ký hiệu [T], [P], [E], [A], [S], [L], [K]… (bảng ký hiệu ở đầu file đó).
 
 | File | Nguồn | Số mục |
@@ -8,6 +8,7 @@ Bốn file trong thư mục này ghi 116 mục rút từ 10 repo tham khảo, m�
 | `tropero-pteam.md` | tropero [T], paseo-team-orchestration [P] | #1–#32 |
 | `epistex-alliance.md` | epistex [E], alliance-work [A] | #1–#35 |
 | `poteto.md` | poteto-kit [K] | #1–#20 |
+| `pstack.md` | pstack (cursor/plugins, bản gốc của [K]) | #1–#17 |
 | `slp-piggery-litter-paseo.md` | paseo-slp-plugin, piggery, litter, paseo-supervision, codex-room-setup | T1–T29 |
 
 ## Commit ghim
@@ -26,6 +27,7 @@ Cùng bảng với `analysis.md` phụ lục A. Đã đối chiếu với HEAD c
 | hoangnb24/paseo-supervision | `0ea5d7f` |
 | hoangnb24/codex-room-setup | `8025d15` |
 | epistex-dev/poteto-kit | `7d0e290` |
+| cursor/plugins (`pstack/`) | `e8c120c` (2026-12-09, pstack v0.15.51) |
 | getpaseo/paseo | tag `v0.19.3` (commit `18371323b`); trước đó `v0.19.2` (`47f784a`) |
 
 ## Tái lập
@@ -46,6 +48,7 @@ Minnyat/paseo-team-orchestration 862f01f
 hoangnb24/paseo-supervision 0ea5d7f
 hoangnb24/codex-room-setup 8025d15
 epistex-dev/poteto-kit 7d0e290
+cursor/plugins e8c120c
 EOF
 git clone -q https://github.com/getpaseo/paseo.git paseo   # trích dẫn mã đọc bằng: git show v0.19.3:<path>
 ```
