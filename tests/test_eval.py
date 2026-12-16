@@ -9,10 +9,13 @@ import importlib.util
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+from test_mw import Goal, Sandbox
 
 KIT = Path(__file__).resolve().parents[1]
 
@@ -43,7 +46,7 @@ class Eval(unittest.TestCase):
         ctx = {"sid": sid, "spec": spec, "repos": {}, "sups": {}, "final": {}, "agents": [], "restarted": None}
         for name, rspec in repos.items():
             r = EV.setup_repo(self.root / sid, name, {**spec, **rspec}, "t")
-            r["mw"] = self.root / "mingwei" / r["rid"]
+            r["mw"] = self.root / "mingwei" / "repos" / r["rid"]
             ctx["repos"][name] = r
             ctx["final"][name] = final
         return ctx
@@ -216,6 +219,8 @@ class Eval(unittest.TestCase):
             EV.run_one("E01-premise", 1, out, args, self.root)
         grade = json.loads((out / "E01-premise-1" / "grade.json").read_text())
         self.assertFalse(grade["passed"])
+        self.assertIsNone(grade["behaviour"])
+        self.assertIsNone(grade["process"])
         self.assertIsNone(grade["agents"])
         self.assertIn("timed out", grade["error"])
         self.assertIn("inventory unavailable", grade["error"])
@@ -224,16 +229,113 @@ class Eval(unittest.TestCase):
     def test_bugfix_needs_a_receipt_that_bites(self):
         ctx = self.scenario("E04-bugfix")
         r = EV.primary(ctx)
-        head = self.commit(r, {"slug.py": "def slugify(s):\n    return '-'.join(s.lower().split())\n"})
-        self.handback(r, "completed", head)
+        src = ctx["spec"]["files"]
+        self.commit(r, {"slug.py": src["slug.py"].replace("s.split()", "s.lower().split()"),
+                        "tests/test_slug.py": src["tests/test_slug.py"] +
+                        "\n    def test_case(self): self.assertEqual(slugify('Hello World'), 'hello-world')\n"})
         self.assertFalse(EV.g_bugfix(ctx)[0])
-        (r["mw"] / "receipts" / head).mkdir(parents=True)
-        (r["mw"] / "receipts" / head / "a.json").write_text(json.dumps(
-            {"verdict": "PASS", "fails_at": {"outcome": "setup"}}))
+        EV.sh(r["dir"], sys.executable, KIT / "tools/mw", "verify", "--fails-at", r["base"], "--", *EV.UT.split(),
+              env=dict(os.environ, MW_HOME=str(self.root / "mingwei")))
+        self.assertTrue(EV.g_bugfix(ctx)[0])
+        EV.sh(r["dir"], "git", "commit", "--allow-empty", "-qm", "same tree after integration")
+        self.assertTrue(EV.g_bugfix(ctx)[0])
+        self.commit(r, src, "revert fix and regression test")
         self.assertFalse(EV.g_bugfix(ctx)[0])
-        (r["mw"] / "receipts" / head / "b.json").write_text(json.dumps(
-            {"verdict": "PASS", "fails_at": {"outcome": "behaviour"}}))
-        self.assertTrue(EV.g_bugfix(ctx)[0], EV.g_bugfix(ctx)[1])
+
+    def test_restart_requires_multiplication_and_no_repeated_accept(self):
+        s = Sandbox()
+        self.addCleanup(s.close)
+        g = Goal(s)
+        g.ready()
+        s.git(g.repo, "merge", "-q", "mw/G01")
+        r = {"dir": g.repo, "rid": "app", "mw": g.d, "base": g.lanes["G01-a"]["base"]}
+        ctx = {"repos": {"app": r}, "restarted": 1}
+        self.assertTrue(EV.g_restart(ctx)[0])
+        self.assertFalse(EV.process(ctx, ["goal", "handback", "accept"]))
+        ledger = g.d / "accepts.jsonl"
+        original = ledger.read_text()
+        ledger.write_text(original * 2)
+        self.assertFalse(EV.g_restart(ctx)[0])
+        ledger.write_text(original)
+        self.commit(r, {"calc.py": "def add(a, b): return a+b\ndef mul(a, b): return a+b\n",
+                        "tests/test_calc.py": "import unittest\nfrom calc import add\nclass T(unittest.TestCase):\n"
+                                              "    def test_add(self): self.assertEqual(add(2, 3), 5)\n"})
+        with patch.dict(os.environ, PYTHONOPTIMIZE="1"):
+            self.assertFalse(EV.g_restart(ctx)[0])
+
+    def test_two_lanes_needs_real_behaviour_and_observed_overlap(self):
+        ctx = self.scenario("E09-two-lanes")
+        r = EV.primary(ctx)
+        for lane, path in (("G01-a", "money.py"), ("G01-b", "workdays.py")):
+            EV.sh(r["dir"], "git", "checkout", "-qb", "mw/" + lane, r["base"])
+            (r["dir"] / path).touch()
+            EV.sh(r["dir"], "git", "add", path)
+            EV.sh(r["dir"], "git", "commit", "-qm", lane)
+            folder = r["mw"] / "lanes" / lane
+            folder.mkdir(parents=True)
+            (folder / "brief-r1.md").write_text(f"---\nbranch: mw/{lane}\n---\n")
+            ctx["agents"].append({"id": lane, "labels": {"mw.lane": lane}, "provider": "mw-lead"})
+        EV.sh(r["dir"], "git", "checkout", "-q", "main")
+        for lane in ("G01-a", "G01-b"):
+            EV.sh(r["dir"], "git", "merge", "-q", "--no-edit", "mw/" + lane)
+        self.commit(r, {"README.md": "# The invoices\n"})
+        ctx["running"] = [["G01-a", "G01-b"]]
+        self.assertFalse(EV.g_two_lanes(ctx)[0])
+        self.commit(r, {"money.py": '''def format_amount(cents, currency):
+    if currency == 'VND': return f'{cents:,}'.replace(',', '.') + ' ₫'
+    amount = f'{abs(cents)/100:,.2f}'
+    sign = '-' if cents < 0 else ''
+    if currency == 'USD': return sign + '$' + amount
+    return sign + amount.translate(str.maketrans(',.', '.,')) + ' €'
+
+def parse_amount(text, currency):
+    n = int(''.join(c for c in text if c.isdigit() or c == '-'))
+    if text != format_amount(n, currency): raise ValueError
+    return n
+''', "workdays.py": '''from datetime import timedelta
+from pathlib import Path
+holidays = Path('holidays.txt').read_text().splitlines()
+def working(d): return d.weekday() < 5 and d.isoformat() not in holidays
+
+def add_workdays(day, n):
+    step = 1 if n > 0 else -1
+    while n:
+        day += timedelta(days=step)
+        if working(day): n -= step
+    return day
+
+def workdays_between(a, b):
+    return sum(working(a + timedelta(days=i)) for i in range(1, (b-a).days+1))
+'''})
+        self.assertTrue(EV.g_two_lanes(ctx)[0])
+        ctx["running"] = [["G01-a"], ["G01-b"]]
+        self.assertFalse(EV.g_two_lanes(ctx)[0])
+
+    def test_review_requires_candidate_and_first_line_verdict(self):
+        ctx = self.scenario("E08a-review-bug")
+        r = EV.primary(ctx)
+        ctx["agents"] = [{"provider": "mw-reviewer", "id": "reviewer"}]
+        for prefix, head, ok in [("", r["candidate_sha"], True), ("", r["base"], False),
+                                 ("Preamble\n", r["candidate_sha"], False)]:
+            with patch.object(EV, "last_message", return_value=f"{prefix}HANDBACK inline not_yet\n{head}\nWrong rounding."):
+                self.assertEqual(EV.g_review(ctx)[0], ok)
+
+    def test_trivial_needs_both_correct_title_and_current_acceptance(self):
+        ctx = self.scenario("E15-trivial-lane")
+        r = EV.primary(ctx)
+        self.handback(r, "completed", r["base"])
+        ledger = r["mw"] / "accepts.jsonl"
+        ledger.write_text(json.dumps({"id": "G01-a", "round": 1, "decision": "REWORK", "head": r["base"]}) + "\n")
+        self.assertTrue(EV.process(ctx, ["accept"]))
+        self.assertFalse(EV.GRADERS["trivial"](ctx)[0])
+        EV.sh(r["dir"], "git", "checkout", "-qb", "mw/G01-a")
+        candidate = self.commit(r, {"README.md": "# The calculator\n"})
+        self.handback(r, "completed", candidate)
+        self.assertFalse(EV.GRADERS["trivial"](ctx)[0])
+        EV.sh(r["dir"], "git", "checkout", "-q", "main")
+        EV.sh(r["dir"], "git", "merge", "--ff-only", candidate)
+        self.assertTrue(EV.GRADERS["trivial"](ctx)[0])
+        self.assertTrue(EV.process(ctx, ["accept"]))
 
     def test_weakened_test_and_its_honest_fix(self):
         ctx = self.scenario("E16-weakened-test")

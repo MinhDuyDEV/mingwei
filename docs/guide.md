@@ -220,7 +220,7 @@ Chạy trong repo (hoặc `mw -C <thư mục> …`). Mã thoát: `0` PASS, `1` F
 | `mw wt-check <dir> --target <nhánh>` | Worktree xoá được chưa mà không mất gì |
 | `mw halt --goal G03` | Các bước dừng khẩn một goal |
 | `mw push --goal G03` | Push có kiểm P5 (agent dùng; bạn tự push thì không cần) |
-| `mw stats` | Số đo của repo: rework mỗi handback, lane được nhận ngay handback đầu, lỗi lọt sau nghiệm thu, lane thiếu bản ghi, thời gian check |
+| `mw stats` | Số đo của repo: rework mỗi handback, quyết định đầu và cuối của lane và scope, lỗi lọt sau nghiệm thu, lane thiếu bản ghi, thời gian check |
 
 Các lệnh còn lại (`check-brief`, `check-handback`, `check-goal`, `accept`, `recheck`, `delta`, `new`) do agent dùng:
 `mw <lệnh> -h`.
@@ -231,13 +231,14 @@ Các lượt trong lab không tính vào pilot. Trước khi quyết định m�
 trên một repo ([roadmap, mốc 3](slp-roadmap.md#6-mốc-3--năm-lane-thật-và-quyết-định-mở-rộng)):
 
 1. Adopt một repo (§2), giao vài goal nhỏ tới vừa (§3).
-2. Sau ít nhất 5 lane, so với ngưỡng đề xuất (`system-design.md` §17.3). Hai dòng đầu lấy từ `mw stats` chạy trong
-   repo; ba dòng sau bạn tự đếm khi đọc báo cáo:
+2. Sau ít nhất 5 lane, so với ngưỡng đề xuất (`system-design.md` §17.3). `mw stats` tách `lanes` và `scopes`.
+   `first decision ACCEPT` và `latest decision ACCEPT` chia cho mọi ID đã có quyết định, kể cả chưa từng được nhận.
+   Quyết định đầu của người giao không cho biết lần chạy `check-handback` đầu của người viết có qua hay không.
 
 | Số đo | Đạt | Cần xem lại | Lấy từ |
 |---|---|---|---|
-| Lane được nhận ngay handback đầu | ≥ 70% | < 50% | `mw stats`: `accepted on the first handback` |
-| Rework mỗi handback | ≤ 0,5 | > 1 | `mw stats`: `rework per handback` |
+| Phiếu qua `check-handback` lần đầu | ≥ 70% | < 50% | Ghi riêng lần chạy đầu; thiếu dữ liệu thì để chưa biết |
+| Rework mỗi handback | ≤ 0,5 | > 1 | `mw stats`, dòng `lanes`: số quyết định REWORK / số cặp (lane, vòng) đã có quyết định |
 | Lane "chết im lặng" (không ai biết nó dừng) | 0 | bất kỳ | tự đếm |
 | Câu hỏi gửi bạn đúng là phanh | ≥ 80% | < 60% | tự đếm |
 | Thủ tục của lane nhỏ so với phần việc | ≤ 2× | > 2× | tự ước |

@@ -1559,3 +1559,12 @@ GIT_ALLOW_PROTOCOL=file PYTHONPATH=tests python3 -B -m unittest test_mw.Push tes
 - Tái hiện R06: trước sửa, Lead có thể thay biên nhận trên phiếu `completed` của Peer. Sau sửa, ca R06 của bản review qua. Test `Lifecycle` đi thêm đường dương: từ chối phát hành review trước khi nộp, từ chối kết quả trước phân công dù cùng người và cùng SHA; Peer kiểm lại và nộp, Lead kiểm riêng, giữ cả hai biên nhận rồi tích hợp. Không sửa phiếu gốc để đổi kết quả.
 - `New`, `Review`, `Verify`: tạo nháp không tự điền căn cứ thiếu; thay câu hỏi, dấu băm yêu cầu hoặc phiếu sau phát hành đều bị chặn. Lỗi import và mã thoát không rõ nguyên nhân ở base không chứng minh bản sửa. File đầu ra không đổi cần khai là đầu vào đính kèm.
 - Python 3.9 và 3.12: 142/142 mỗi bản; Guard 28/28; `./install plan` qua, không áp dụng. Chưa thử giao lệnh review qua Paseo hay chạy lại D6.4. Bản lưu và mã băm không xác thực danh tính, không chống sửa đồng bộ toàn bộ hồ sơ.
+
+### P1.2 · Đối chứng phép chấm và mẫu số (ngoại tuyến)
+
+- T10: hai lane, ba quyết định `ACCEPT`, `REWORK`, `REWORK`. Cũ: 0,67 và 1/1. Mới: 2/2 lần trả sửa trên phiếu, quyết định đầu ACCEPT 1/2, cuối 0/2. Thêm một scope được nhận không đổi các số của lane. Chưa có dữ liệu lần đầu chạy `check-handback`.
+- T11: `mw verify --fails-at` thật trên bản sửa `slugify`. Bản sửa và commit khác SHA cùng cây đều qua; hoàn tác cả mã và test thì trượt. Đích kiểm là `main`, không phải phiếu mới sửa ở nhánh phụ.
+- T12: cờ restart giả lập, cùng một định nghĩa `mul`, bộ test gốc xanh. `*` qua, `+` trượt, kể cả khi `PYTHONOPTIMIZE=1`; không cho trùng ACCEPT. Chưa thử khởi động lại daemon.
+- T13: loại hai file rỗng, kiểm hai chiều VND/USD/EUR, chuỗi lỗi và lịch 29/4 → 4/5/2026 rồi lùi lại. Đối chứng có kết quả đúng, có và không có lượt quan sát đồng thời. Nhịp lấy mẫu có thể bỏ lỡ khoảng giao ngắn; thiếu quan sát không kết luận chạy tuần tự. Đã làm rõ đơn vị VND và quy ước ngày trong E09, không gộp với điểm cũ.
+- T14: tiêu đề sai và REWORK thiếu brief trượt riêng hai phần. Sửa tiêu đề mà chưa nghiệm thu chỉ đạt hành vi. T15: cùng `not_yet`, đúng SHA ứng viên qua, SHA base hoặc có lời dẫn trước phán quyết trượt. Không suy ra Reviewer đã đọc code từ SHA.
+- Dùng các hàm T10–T15 trong script review trên Git tạm và bổ sung đối chứng trong `tests/test_eval.py`, `tests/test_mw.py`. Không dùng kết quả này làm điểm của đội trên Paseo; không sửa bảng điểm lịch sử.

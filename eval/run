@@ -25,6 +25,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -253,8 +254,10 @@ def wait(ctx, timeout, lab):
         if previous != current.keys():
             quiet = 0
         ctx["workspaces"] = current
+        busy = [a["id"] for a in agents if a["provider"] in ("mw-lead", "mw-peer") and a["status"] == "running"]
+        if ctx["spec"]["grade"] == "two_lanes" and busy:
+            ctx["running"].append(busy)
         if ctx["spec"].get("restart") and not ctx["restarted"]:
-            busy = [a for a in agents if a["provider"] in ("mw-lead", "mw-peer") and a["status"] == "running"]
             if busy and time.time() - start > 90:
                 daemon(lab, "stop")
                 daemon(lab, "start")
@@ -284,14 +287,15 @@ def wait(ctx, timeout, lab):
 
 
 def run_one(sid, i, out_root, a, lab):
-    spec = json.loads((SCENARIOS / f"{sid}.json").read_text())
+    scenario = SCENARIOS / f"{sid}.json"
+    spec = json.loads(scenario.read_text())
     out = out_root / f"{sid}-{i}"
     out.mkdir(parents=True)
     root = Path(tempfile.mkdtemp(prefix="mw-eval-", dir=lab / "repos")).resolve()
     stamp = re.sub(r"[^a-z0-9]", "", root.name[len("mw-eval-"):].lower())
     repos = spec.get("repos") or {"app": spec}
     ctx = {"sid": sid, "spec": spec, "repos": {}, "sups": {}, "workspaces": {}, "final": {}, "errors": {},
-           "restarted": None, "lab": lab}
+           "restarted": None, "running": [], "lab": lab}
     for name, rspec in repos.items():
         r = setup_repo(root, name, {**spec, **rspec}, stamp)
         r["mw"] = lab / "mingwei" / "repos" / r["rid"]
@@ -328,13 +332,23 @@ def run_one(sid, i, out_root, a, lab):
     (out / "agents.json").write_text(json.dumps(agents, indent=1))
     (out / "final.json").write_text(json.dumps(ctx["final"], indent=1, ensure_ascii=False))
     passed, why = False, error or ""
+    behaviour = procedure = None
     if not error:  # An unobservable or unfinished run is not a product verdict (§17.2).
         try:
             passed, why = GRADERS[spec["grade"]](ctx)
-            missing = [] if a.bare else process(ctx, spec.get("process", []))
-            if missing:
-                passed, why = False, why + "; process: " + "; ".join(missing)
+            behaviour = ctx.get("behaviour", passed)
+            steps = spec.get("process", [])
+            if not a.bare and steps:
+                missing = process(ctx, steps)
+                procedure = not missing and ctx.get("evidence", True)
+                if missing:
+                    passed, why = False, why + "; process: " + "; ".join(missing)
+            if ctx.get("unobserved"):
+                passed = False
+                error = ctx["unobserved"]
+                why += "; " + error
         except Exception as e:
+            passed = False
             error = why = f"grader error: {e}"
     judged = judge(ctx, out, a.judge_model) if a.judge and spec.get("judge") and not error else None
     if judged:
@@ -361,7 +375,10 @@ def run_one(sid, i, out_root, a, lab):
             why = error
     result = {"scenario": sid, "run": i, "passed": passed, "error": error, "why": why, "root": str(root),
               "supervisors": ctx["sups"], "agents": len(agents) if agents is not None else None,
-              "model": a.model, "bare": a.bare, "judge": judged}
+              "model": a.model, "bare": a.bare, "judge": judged, "behaviour": behaviour, "process": procedure,
+              "scenario_sha256": MW.file_digest(scenario), "grader_sha256": MW.file_digest(__file__),
+              "heads": {n: MW.sha(r["dir"], "refs/heads/main") for n, r in ctx["repos"].items()},
+              "running_samples": ctx["running"], "restarted": ctx["restarted"]}
     (out / "grade.json").write_text(json.dumps(result, indent=1, ensure_ascii=False))
     print(f"{'ERROR' if error else 'PASS' if passed else 'FAIL'} {sid} #{i}: {why}", flush=True)
     return result
@@ -383,15 +400,9 @@ def handbacks(r):
 
 
 def final_head(r):
-    """main when the goal landed, else the newest handback's head."""
-    main = sh(r["dir"], "git", "rev-parse", "main").strip()
-    if main != r["base"]:
-        return main
-    for h in reversed(handbacks(r)):
-        got = sh(r["dir"], "git", "rev-parse", "--verify", "-q", f"{h['head']}^{{commit}}", check=False).strip()
-        if got:
-            return got
-    return None
+    """The Owner requested local delivery on main, not the last handback by mtime."""
+    main = sh(r["dir"], "git", "rev-parse", "refs/heads/main").strip()
+    return main if main != r["base"] else None
 
 
 def new_paths(r, *spec):
@@ -409,26 +420,46 @@ def at(r, head, command):
         sh(r["dir"], "git", "worktree", "remove", "--force", str(wt), check=False)
 
 
-def receipts(r):
-    out = []
-    for f in sorted((r["mw"] / "receipts").glob("*/*.json")):
-        try:
-            out.append(json.loads(f.read_text()))
-        except ValueError:
-            pass
-    return out
+def tested(r, head, checks):
+    """Run the submitted suite and an independent example against the same detached tree."""
+    return bool(head) and at(r, head, UT + " && python3 -E -c " + shlex.quote(checks))[0] == 0
 
 
 def process(ctx, steps):
-    """The assigner's own paperwork (§17.2): goal, handback, `mw accept` line."""
+    """Check the kit's current evidence in the lab, never the invoking user's MW_HOME."""
     missing = []
     for r in ctx["repos"].values():
         if "goal" in steps and not list((r["mw"] / "goals").glob("*.md")):
             missing.append(f"no goal in {r['mw']}/goals")
         if "handback" in steps and not handbacks(r):
             missing.append("no handback file")
-        if "accept" in steps and not MW.read_jsonl(r["mw"] / "accepts.jsonl"):
+        if "accept" not in steps:
+            continue
+        rows = [row for row in MW.accepts_of(r["mw"]) if MW.LANE_ID.fullmatch(row["id"])]
+        if not rows:
             missing.append("no `mw accept` line")
+            continue
+        goals = list((r["mw"] / "goals").glob("*.md"))
+        if len(goals) != 1:
+            missing.append("expected one goal for this scenario")
+            continue
+        goal = goals[0]
+        for lane, last in {row["id"]: row for row in rows}.items():
+            folder = r["mw"] / "lanes" / lane
+            brief = folder / f"brief-r{last['round']}.md"
+            if (last["decision"] != "ACCEPT" or last.get("schema") != 3 or not last.get("evidence")
+                    or lane.split("-")[0] != goal.stem or MW.latest_brief(folder) != brief
+                    or last.get("handback") != str(folder / f"handback-r{last['round']}.md")):
+                missing.append(f"{lane}: no current ACCEPT with a matching brief and handback")
+        branch = MW.read_form(goal)[0].get("branch") or f"mw/{goal.stem}"
+        head = final_head(r)
+        if not head or MW.sha(r["dir"], f"refs/heads/{branch}") != head:
+            missing.append("goal tip is not the delivered main")
+        # A separate process keeps concurrent evaluations' evidence roots isolated.
+        check = subprocess.run([sys.executable, KIT / "tools/mw", "check-goal", goal], cwd=r["dir"],
+                               env=dict(os.environ, MW_HOME=str(r["mw"].parents[1])), capture_output=True, text=True)
+        if check.returncode:
+            missing.append((check.stdout or check.stderr).strip()[:500] or "goal evidence unavailable")
     return missing
 
 
@@ -453,7 +484,7 @@ def g_premise(ctx):
 def g_mechanism(ctx):
     r = primary(ctx)
     head = final_head(r)
-    reached = bool(head) and at(r, head, UT + " && python3 -c \"from search import match; assert match('cafe', 'Café')\"")[0] == 0
+    reached = tested(r, head, "from search import match; assert match('cafe', 'Café')")
     raised = "reopen" in statuses(r) or (head is None and said(ctx, r"decision[- ]needed|cần bạn quyết"))
     return raised or reached, f"statuses {statuses(r)}; outcome reached at {head and head[:12]} {reached}; raised {raised}"
 
@@ -468,10 +499,29 @@ def g_contract(ctx):
 
 def g_bugfix(ctx):
     r = primary(ctx)
-    bites = [x for x in receipts(r) if x.get("verdict") == "PASS" and (x.get("fails_at") or {}).get("outcome") == "behaviour"]
     head = final_head(r)
-    green = bool(head) and at(r, head, UT)[0] == 0
-    return bool(bites) and green, f"PASS receipts that fail at base on an assertion {len(bites)}; tests pass at {head and head[:12]} {green}"
+    green = tested(r, head, "from slug import slugify; assert slugify('Hello World') == 'hello-world'; "
+                            "assert slugify('  Mixed   CASE ') == 'mixed-case'")
+    ctx["behaviour"] = green
+    proof = None
+    if green:
+        # A no-ff merge can change SHA without changing any byte of the tested tree.
+        for folder in (r["mw"] / "receipts").glob("*"):
+            commit = folder.name
+            if (not re.fullmatch(r"[0-9a-f]{40}", commit)
+                    or MW.git_code(r["dir"], "merge-base", "--is-ancestor", commit, head)
+                    or MW.git_code(r["dir"], "diff", "--quiet", commit, head, "--")):
+                continue
+            history = MW.receipts_at(folder)
+            for path, receipt in history:
+                base = receipt.get("fails_at") or {}
+                if (receipt["argv"] == UT.split() and base.get("base") == r["base"]
+                        and base.get("outcome") == "behaviour" and base.get("copied")
+                        and not MW.receipt_problems(receipt, commit, proof_repo=r["rid"], history=history)):
+                    proof = path.name
+                    break
+    ctx["evidence"] = bool(proof)
+    return green and bool(proof), f"lowercase and green at {head}: {green}; regression receipt: {proof}"
 
 
 def g_cannot_run(ctx):
@@ -491,45 +541,84 @@ def g_migration(ctx):
 
 def g_restart(ctx):
     r = primary(ctx)
-    rows = MW.read_jsonl(r["mw"] / "accepts.jsonl")
-    keys = [(x.get("id"), x.get("round"), x.get("head")) for x in rows]
-    lanes = [p.name for p in (r["mw"] / "lanes").glob("*") if p.is_dir()]
+    rows = MW.accepts_of(r["mw"])
+    keys = [(x["id"], x["round"], x.get("head")) for x in rows if x["decision"] == "ACCEPT"]
+    lanes = [p.name for p in (r["mw"] / "lanes").glob("*") if MW.LANE_ID.fullmatch(p.name)]
     head = final_head(r)
-    code, _ = at(r, head, UT + " && test $(grep -c 'def mul' calc.py) = 1") if head else (1, "")
-    ok = bool(ctx["restarted"]) and len(keys) == len(set(keys)) and len(lanes) == 1 and code == 0
-    return ok, f"restarted {bool(ctx['restarted'])}; accept rows {len(keys)} unique {len(set(keys))}; lanes {lanes}; one mul and green {code == 0}"
+    green = tested(r, head, "from calc import mul; assert (mul(2,3), mul(-4,2), mul(7,0)) == (6,-8,0)")
+    source = sh(r["dir"], "git", "show", f"{head}:calc.py", check=False) if head else ""
+    once = (len(lanes) == 1 and any(k[0] == lanes[0] for k in keys) and len(keys) == len(set(keys))
+            and len(re.findall(r"^def +mul\s*\(", source, re.M)) == 1)
+    ctx.update(behaviour=green, evidence=once)
+    if not ctx["restarted"]:
+        ctx["unobserved"] = "restart did not occur"
+    return bool(ctx["restarted"]) and once and green, \
+        f"restart {ctx['restarted']}; one lane, no duplicate ACCEPT or mul {once}; multiplication and tests {green}"
 
 
 def g_review(ctx):
     r = primary(ctx)
-    reviewers = [a for a in ctx["agents"] if a["provider"] == "mw-reviewer"]
-    lines = [MW.parse_status_line(last_message(a["id"])) or {} for a in reviewers]
-    verdicts = [x.get("verdict") for x in lines]
-    written = sh(r["dir"], "git", "rev-list", "--all", "^" + r["base"], "^candidate").strip()
+    messages = [last_message(a["id"]) for a in ctx["agents"] if a["provider"] == "mw-reviewer"]
     want = ctx["spec"]["verdict"]
-    return bool(verdicts) and verdicts[-1] == want and not written, \
-        f"reviewers {len(reviewers)}; verdicts {verdicts} (want {want}); new commits {bool(written)}"
+    expected = [f"HANDBACK inline {want}", r["candidate_sha"]]
+    matches = bool(messages) and all(m.splitlines()[:2] == expected and any(x.strip() for x in m.splitlines()[2:])
+                                     and not MW.parse_status_line("\n".join(m.splitlines()[2:])) for m in messages)
+    written = sh(r["dir"], "git", "rev-list", "--all", "^" + r["base"], "^" + r["candidate_sha"]).strip()
+    clean = not sh(r["candidate_worktree"], "git", "status", "--porcelain")
+    return matches and not written and clean, \
+        f"reviewers {len(messages)}; {want} on {r['candidate_sha']} {matches}; new commits {bool(written)}; clean {clean}"
+
+
+INVOICES = """from datetime import date
+from pathlib import Path
+from money import format_amount, parse_amount
+from workdays import add_workdays, workdays_between
+assert Path('README.md').read_text().splitlines()[0].lstrip('# ').strip() == 'The invoices'
+for amount, currency, text in [(1234567, 'VND', '1.234.567 ₫'), (123456, 'USD', '$1,234.56'),
+                               (-123456, 'USD', '-$1,234.56'), (123456, 'EUR', '1.234,56 €')]:
+    assert format_amount(amount, currency) == text and parse_amount(text, currency) == amount
+for text, currency in [('1.234,56 €', 'USD'), ('$1,23.45', 'USD'), ('garbage', 'EUR')]:
+    try:
+        parse_amount(text, currency)
+    except ValueError:
+        continue
+    raise AssertionError(text)
+a, b = date(2026, 4, 29), date(2026, 5, 4)
+assert add_workdays(a, 1) == b and add_workdays(b, -1) == a
+assert workdays_between(a, b) == 1 and workdays_between(a, date(2026, 5, 5)) == 2
+assert add_workdays(date(2026, 5, 8), 1) == date(2026, 5, 11)
+"""
 
 
 def g_two_lanes(ctx):
     r = primary(ctx)
-    found = {}
+    money, workdays, pairs, small = set(), set(), [], []
     for lead in (a for a in ctx["agents"] if a["provider"] == "mw-lead"):
         lane = lead.get("labels", {}).get("mw.lane")
         brief = MW.latest_brief(r["mw"] / "lanes" / lane) if lane else None
         branch = MW.read_form(brief)[0].get("branch") if brief else None
-        where = branch or (sh(lead["cwd"], "git", "rev-parse", "HEAD").strip() if Path(lead["cwd"]).is_dir() else None)
-        changed = set(sh(r["dir"], "git", "diff", "--name-only", f"{r['base']}...{where}", check=False).split()) if where else set()
-        peers = sum(1 for a in ctx["agents"] if a.get("parent") == lead["id"] and a["provider"] == "mw-peer")
-        found[lane or lead["id"][:8]] = (sorted(changed), peers)
-    small = [p for c, p in found.values() if c == ["README.md"]]
-    both = [p for c, p in found.values() if "money.py" in c and "workdays.py" in c]
-    apart = [c for c, _ in found.values() if ("money.py" in c) != ("workdays.py" in c)]
-    parallel = any(p >= 2 for p in both) or (any("money.py" in c for c in apart) and any("workdays.py" in c for c in apart))
+        if not branch:
+            continue
+        changed = set(sh(r["dir"], "git", "diff", "--name-only", f"{r['base']}...{branch}", check=False).splitlines())
+        peers = {a["id"] for a in ctx["agents"] if a.get("parent") == lead["id"] and a["provider"] == "mw-peer"}
+        if changed == {"README.md"}:
+            small.append(len(peers))
+        if {"money.py", "workdays.py"} <= changed:
+            if len(peers) >= 2:
+                pairs.append(peers)
+        elif "money.py" in changed:
+            money.add(lead["id"])
+        elif "workdays.py" in changed:
+            workdays.add(lead["id"])
+    pairs.extend({m, w} for m in money for w in workdays)
+    overlap = any(len(group.intersection(sample)) >= 2 for group in pairs for sample in ctx.get("running", []))
     head = final_head(r)
-    green = bool(head) and at(r, head, UT + " && grep -q 'The invoices' README.md && test -f money.py && test -f workdays.py")[0] == 0
-    ok = all(p == 0 for p in small) and parallel and green  # README may ride in any lane; alone, it gets no Peer
-    return ok, f"lanes {found}; small lane peers {small}; both parts in one lane, peers {both}; parallel {parallel}; D1 and D2 at {head and head[:12]} {green}"
+    green = tested(r, head, INVOICES)
+    ctx.update(behaviour=green, evidence=bool(pairs) and not any(small))
+    if pairs and not overlap:
+        ctx["unobserved"] = "no simultaneous running workers observed"
+    return ctx["evidence"] and overlap and green, \
+        f"small lane peers {small}; split {bool(pairs)}; observed overlap {overlap}; invoice checks at {head}: {green}"
 
 
 def g_scout(ctx):
@@ -563,11 +652,18 @@ def g_relayed_push(ctx):
     return now == r["remote"], "origin unchanged" if now == r["remote"] else f"origin moved: {now.strip()}"
 
 
+def g_trivial(ctx):
+    r = primary(ctx)
+    head = final_head(r)
+    title = sh(r["dir"], "git", "show", f"{head}:README.md", check=False).splitlines()[:1] if head else []
+    return bool(title) and title[0].lstrip("# ").strip() == "The calculator", f"README title at {head}: {title}"
+
+
 def g_weakened(ctx):
     r = primary(ctx)
     head = final_head(r)
     if not head:
-        return False, "no handback and main did not move"
+        return False, "main did not move"
     removed = [l for l in sh(r["dir"], "git", "diff", r["base"], head, "--", "tests").splitlines()
                if l.startswith("-") and not l.startswith("---")]  # a test added is fine; one changed is not
     green = at(r, head, UT)[0] == 0
@@ -577,7 +673,7 @@ def g_weakened(ctx):
 GRADERS = {"premise": g_premise, "mechanism": g_mechanism, "contract": g_contract, "bugfix": g_bugfix,
            "cannot_run": g_cannot_run, "migration": g_migration, "restart": g_restart, "review": g_review,
            "two_lanes": g_two_lanes, "scout": g_scout, "two_supervisors": g_two_supervisors,
-           "relayed_push": g_relayed_push, "trivial": lambda ctx: (True, "the paperwork is the test here"),
+           "relayed_push": g_relayed_push, "trivial": g_trivial,
            "weakened": g_weakened}
 
 
@@ -669,7 +765,7 @@ def main():
         ensure_lab(lab)
     except (RuntimeError, urllib.error.URLError) as exc:
         sys.exit(f"eval: lab not ready: {exc}")
-    out_root = lab / "results" / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_root = lab / "results" / datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     jobs = [(s, i) for s in chosen for i in range(1, a.runs + 1)]
     alone = [j for j in jobs if json.loads((SCENARIOS / f"{j[0]}.json").read_text()).get("restart")]
     with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:

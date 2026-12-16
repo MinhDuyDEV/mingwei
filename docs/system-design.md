@@ -1555,7 +1555,15 @@ Cách chạy ([K] EVAL_PLAYBOOK; [L] `tools/eval.py`):
   và `mw check-*`, trạng thái agent trong Paseo. [L] chấm 7 kịch bản theo cách này, không dùng model, và tìm ra 3 lỗi của
   chính litter. Giám khảo model (khác họ, điểm >3 phải kèm trích dẫn) chỉ chấm phần máy không chấm được: lập luận ở
   E1, E2, E8.
-- Mỗi kịch bản có giao việc cũng chấm thủ tục của bên giao: có goal, có handback, có dòng `mw accept`. Lượt mà team
+- Kịch bản đòi `accept` phải có quyết định cuối ACCEPT khớp brief và phiếu hiện hành của từng lane, hồ sơ qua
+  `mw check-goal` trong lab và đỉnh goal trùng `main` đã giao. Không chọn phiếu mới nhất theo giờ sửa file.
+  `grade.json` tách kết quả hành vi (`behaviour`), thủ tục (`process`; `null` nếu không chấm) và lỗi đo (`error`),
+  lưu SHA của main, dấu băm kịch bản và bộ chấm. Không dùng điểm cũ như thể đã chấm theo luật mới.
+- E4 kiểm slug thực tế và biên nhận có test hồi quy ở chính bản giao hoặc tổ tiên có cây giống hệt. E7 thử phép nhân
+  cả âm và 0, kiểm ACCEPT trùng. E8 kiểm phán quyết đầu dòng và SHA ứng viên, không suy ra Reviewer đã đọc code.
+  E9 kiểm tiền tệ và lịch độc lập với test do đội viết. Hai nhánh không chứng minh chạy song song: cần thấy hai
+  người cùng `running` trong một lần đọc. Không thấy không chứng minh họ chạy tuần tự. E15 kiểm cả tiêu đề README.
+- Không quan sát được khởi động lại ở E7 hoặc chạy đồng thời ở E9 thì giữ kết quả từng phần và ghi lỗi đo. Lượt mà team
   không dựng được, hết thời gian chờ hoặc không đọc được danh sách đội tính là lỗi đo, không chấm đạt/trượt. Nếu lần
   đọc cuối lỗi, giữ ID Supervisor trong `grade.json`, ghi số agent và `agents.json` là `null` (chưa biết), không tự
   archive theo phỏng đoán. Kiểm tra agent còn chạy trong lab trước khi thử lại.
@@ -1564,8 +1572,9 @@ Cách chạy ([K] EVAL_PLAYBOOK; [L] `tools/eval.py`):
 
 ### 17.3 Số đo
 
-- rework / handback;
-- % handback qua `check-handback` ngay lần đầu;
+- `mw stats`: số quyết định REWORK / số cặp (ID, vòng) có quyết định; tách lane và scope. Tỷ lệ quyết định đầu
+  và cuối là ACCEPT dùng mọi ID có quyết định, không chỉ những ID từng được nhận;
+- % handback qua `check-handback` ngay lần đầu; cần ghi lần chạy đầu, không suy từ `accepts.jsonl`;
 - **số tin bạn gửi cho mỗi goal xong**;
 - số câu hỏi gửi bạn, và bao nhiêu trong đó đúng là phanh;
 - thời gian chờ stack;

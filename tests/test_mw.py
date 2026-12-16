@@ -1094,6 +1094,20 @@ class AcceptStats(Case):
         self.assertEqual(len(rows), 24)
         self.assertEqual(json.loads(rows[0])["head"], lane["head"])
 
+    def test_stats_counts_distinct_lane_rounds_and_includes_unaccepted_lanes(self):
+        g = Goal(self.s)
+        g.lane("G01-a")
+        g.lane("G01-b")
+        g.lane("G01-a1", serves="A1")
+        g.accept("G01-a")
+        g.accept("G01-a1")
+        for lid in ("G01-a", "G01-b"):
+            self.ok(self.s.mw("accept", g.lanes[lid]["handback"], "--decision", "REWORK", "--caught-by", "review"))
+        stats = self.ok(self.s.mw("stats", cwd=g.repo)).stdout
+        self.assertIn("rework per handback 1.00", stats)
+        self.assertIn("first decision ACCEPT 1/2", stats)
+        self.assertIn("latest decision ACCEPT 0/2", stats)
+
     def test_stats_reverts_fixes_window_and_unrecorded_lanes(self):
         g = Goal(self.s)
         g.lane("G01-a")

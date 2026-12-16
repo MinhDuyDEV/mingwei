@@ -13,7 +13,8 @@
 - [x] P0.4 — Bộ cài giữ bản gốc khi cấu hình lỗi, tách các lần sao lưu, bảo toàn phiên và dữ liệu chỉnh sau cài. Kiểm trong HOME tạm với Paseo giả lập (`tests/test_install.py`).
 - [x] P0.5 — Chặn mã tiêu chí trùng và gate không rõ nghĩa, gắn phiên bản yêu cầu với phân công và nghiệm thu, kiểm `MUST HOLD` từ lane xuống scope (`CheckBrief`, `CheckGoal`, `Lifecycle`).
 - [x] P1.1 / D6.5 — CLI tạo nháp, giữ phiếu Peer, tách kiểm độc lập và đối chiếu phiên bản yêu cầu review. Đã thử ngoại tuyến; chưa xác nhận trên daemon thật.
-- [ ] Trước khi mở pilot: đối chứng lại bộ chấm, kiểm phục hồi trên Paseo và chạy lại toàn trình D6.6 với kiểm toán nguồn biên nhận. Không dùng điểm eval cũ làm căn cứ duy nhất.
+- [x] P1.2 — Đối chứng bộ chấm T10–T15 trong repo tạm. Tách kết quả hành vi, thủ tục và lỗi đo; sửa mẫu số thống kê. Chưa chấm lại trên daemon.
+- [ ] Trước khi mở pilot: kiểm dừng và phục hồi trên Paseo, chạy lại toàn trình D6.6 với kiểm toán nguồn biên nhận. Không dùng điểm eval cũ làm căn cứ duy nhất.
 
 **Đích đầu tiên:** Owner giao một lỗi có thể tái hiện. Đội tự tìm nguyên nhân, sửa và chứng minh hành vi trên bản đã gộp. Nếu không kiểm được, đội nêu đúng điều còn thiếu thay vì báo xong. Đo xem cách mới có giảm nghiệm thu nhầm và số lần Owner phải can thiệp so với Mingwei hiện tại hay không.
 

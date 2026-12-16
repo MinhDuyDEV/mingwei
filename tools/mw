@@ -2622,14 +2622,20 @@ def stats_repo(d):
     print(f"{rid}: {len(rows)} acceptance decisions")
     if rows:
         decisions = collections.Counter(r["decision"] for r in rows)
-        by_id = collections.defaultdict(list)
-        for r in rows:
-            by_id[r["id"]].append(r)
-        accepted = [rs for rs in by_id.values() if any(r["decision"] == "ACCEPT" for r in rs)]
-        first = [rs for rs in accepted if rs[0]["decision"] == "ACCEPT"]
         print("  " + " · ".join(f"{k} {v}" for k, v in decisions.most_common()))
-        print(f"  rework per handback {decisions['REWORK'] / len(rows):.2f} · accepted on the first handback "
-              f"{len(first)}/{len(accepted)}")
+        for label, pattern in (("lanes", LANE_ID), ("scopes", SCOPE_ID)):
+            group = [r for r in rows if pattern.fullmatch(r["id"])]
+            if not group:
+                continue
+            by_id = collections.defaultdict(list)
+            for r in group:
+                by_id[r["id"]].append(r["decision"])
+            handbacks = {(r["id"], int(r["round"])) for r in group}
+            rework = sum(r["decision"] == "REWORK" for r in group)
+            first = sum(ds[0] == "ACCEPT" for ds in by_id.values())
+            latest = sum(ds[-1] == "ACCEPT" for ds in by_id.values())
+            print(f"  {label}: rework per handback {rework / len(handbacks):.2f} ({rework}/{len(handbacks)})"
+                  f" · first decision ACCEPT {first}/{len(by_id)} · latest decision ACCEPT {latest}/{len(by_id)}")
         for field in ("caught_by", "preventable_by"):
             c = collections.Counter(r.get(field) for r in rows if r.get(field) and r.get(field) != "none")
             if c:
