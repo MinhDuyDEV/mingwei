@@ -1,0 +1,46 @@
+{
+ "type": "tool_result",
+ "toolName": "mcp__paseo__list_providers",
+ "toolCallId": "chatcmpl-tool-x54/1",
+ "parentToolCallId": "chatcmpl-tool-x54",
+ "input": {},
+ "content": [
+  {
+   "type": "text",
+   "text": "providers_count=2\n\n{\"providers\":[{\"id\":\"pi\",\"label\":\"Pi\",\"description\":\"Minimal terminal-based coding agent with multi-provider LLM support\",\"enabled\":true,\"modes\":[],\"status\":\"available\"},{\"id\":\"mw-supervisor\",\"label\":\"mw Supervisor\",\"description\":\"Minimal terminal-based coding agent with multi-provider LLM support\",\"enabled\":true,\"modes\":[],\"status\":\"available\"}]}"
+  }
+ ],
+ "details": {
+  "server": "paseo",
+  "tool": "list_providers"
+ },
+ "structuredContent": {
+  "content": [
+   {
+    "type": "text",
+    "text": "providers_count=2\n\n{\"providers\":[{\"id\":\"pi\",\"label\":\"Pi\",\"description\":\"Minimal terminal-based coding agent with multi-provider LLM support\",\"enabled\":true,\"modes\":[],\"status\":\"available\"},{\"id\":\"mw-supervisor\",\"label\":\"mw Supervisor\",\"description\":\"Minimal terminal-based coding agent with multi-provider LLM support\",\"enabled\":true,\"modes\":[],\"status\":\"available\"}]}"
+   }
+  ],
+  "structuredContent": {
+   "providers": [
+    {
+     "id": "pi",
+     "label": "Pi",
+     "description": "Minimal terminal-based coding agent with multi-provider LLM support",
+     "enabled": true,
+     "modes": [],
+     "status": "available"
+    },
+    {
+     "id": "mw-supervisor",
+     "label": "mw Supervisor",
+     "description": "Minimal terminal-based coding agent with multi-provider LLM support",
+     "enabled": true,
+     "modes": [],
+     "status": "available"
+    }
+   ]
+  }
+ },
+ "isError": false
+}

@@ -133,7 +133,7 @@ class Install(unittest.TestCase):
         self.assertEqual(os.readlink(self.mw / "kit"), str(KIT))
         self.assertEqual(os.readlink(self.home / ".local" / "bin" / "mw"), str(KIT / "tools" / "mw"))
         self.assertEqual(os.readlink(self.pi / "extensions" / "mw-guard.ts"), str(KIT / "extensions" / "mw-guard.ts"))
-        for skill in ("mw-goal", "mw-recover", "mw-adopt-repo"):
+        for skill in ("mw-goal", "mw-recover", "mw-adopt-repo", "mw-method"):
             self.assertEqual(os.readlink(self.home / ".agents" / "skills" / skill), str(KIT / "skills" / skill))
         backups = list((self.mw / "backups").iterdir())
         self.assertEqual(len(backups), 1)
@@ -142,6 +142,17 @@ class Install(unittest.TestCase):
         self.assertIn("nothing to change", self.run_install("apply"))
         self.assertEqual(len(list((self.mw / "backups").iterdir())), 1)
         self.assertIn("verify: ok", self.run_install("verify"))
+
+    def test_verify_reports_disabled_paseo_groups(self):
+        self.run_install("apply")
+        config = self.cfg()
+        for group in ("orchestration", "schedules"):
+            with self.subTest(group=group):
+                config["daemon"]["tools"] = {"enabled": True, "groups": {group: False}}
+                (self.paseo / "config.json").write_text(json.dumps(config))
+                out = self.run_install("verify", code=1)
+                self.assertIn(f"daemon.tools.groups.{group}", out)
+                self.assertEqual(self.cfg(), config)
 
     def test_rollback_restores_the_config_and_removes_the_links(self):
         self.run_install("apply")
@@ -171,6 +182,7 @@ class Install(unittest.TestCase):
         self.assertEqual(os.readlink(room / "extensions" / "mw-guard.ts"), str(KIT / "extensions" / "mw-guard.ts"))
         self.assertEqual(os.readlink(room / "extensions" / "other.ts"), str(self.pi / "extensions" / "other.ts"))
         self.assertEqual(os.readlink(room / "skills" / "mw-goal"), str(KIT / "skills" / "mw-goal"))
+        self.assertTrue((room / "skills" / "mw-method" / "references" / "bugfix.md").is_file())
         self.assertEqual(os.readlink(lab / "bin" / "mw"), str(KIT / "tools" / "mw"))
         lab_cfg = json.loads((lab / "paseo" / "config.json").read_text())
         env = lab_cfg["agents"]["providers"]["mw-peer"]["env"]

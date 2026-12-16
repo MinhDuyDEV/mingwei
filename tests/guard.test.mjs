@@ -114,7 +114,7 @@ test("without MW_ROLE the extension registers nothing", () => {
   assert.deepEqual(seen, []);
   process.env.MW_ROLE = "peer";
   guard({ on: (name) => seen.push(name) });
-  assert.deepEqual(seen.sort(), ["tool_call", "tool_result"]);
+  assert.deepEqual(seen.sort(), ["input", "tool_call", "tool_result"]);
   if (saved === undefined) delete process.env.MW_ROLE; else process.env.MW_ROLE = saved;
 });
 
@@ -262,4 +262,352 @@ test("a schedule runs on a listed provider and model; it takes no thinking level
   assert.equal(update({ id: "s1", provider: "mw-peer", model: "cliproxyapi/claude-sonnet-5-5" }), null);
   assert.match(update({ id: "s1", provider: "mw-peer", model: "cliproxyapi/claude-opus-5-5" }), /mw-peer runs only/);
   assert.match(update({ id: "s1", model: "cliproxyapi/claude-opus-5-5" }), /Pass `provider` with `model`/);
+});
+
+// ------------------------------------------------------------------ live goal state, captured X55/X56/X59c calls
+
+function controlRoom() {
+  const s = sandbox();
+  const repo = join(s.root, "checkout");
+  mkdirSync(repo);
+  git(repo, "init", "-q", "-b", "main");
+  writeFileSync(join(repo, ".mingwei.json"), JSON.stringify({ repo_id: "app", base: "main" }));
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "base");
+  symlinkSync(join(KIT, "tools"), join(s.kit, "tools"));
+  const mw = (agent, ...args) => execFileSync(join(KIT, "tools", "mw"), args, { cwd: repo, encoding: "utf8",
+    env: { ...process.env, MW_HOME: s.home, MW_ROLE: agent === lead ? "lead" : "supervisor", PASEO_AGENT_ID: agent } }).trim();
+  const event = (name) => JSON.parse(readFileSync(join(KIT, "tests", "fixtures", "paseo-0.21.3", `${name}.json`), "utf8"));
+  const cancel = event("call-cancel_agent");
+  const lead = cancel.input.agentId;
+  const goal = mw("sup-1", "new", "goal");
+  const remove = event("call-delete_heartbeat");
+  writeFileSync(goal, readFileSync(goal, "utf8").replace("heartbeat id: …", `heartbeat id: ${remove.input.id}`)
+    .replace("## Last human dependency", `| G01-a | ${lead} | mw-lead | mw/G01-a | 1 | D1 | working |\n## Last human dependency`));
+  function session(role, self, cwd = repo) {
+    const env = { MW_ROLE: role, PASEO_AGENT_ID: self, MW_HOME: s.home };
+    const saved = { ...process.env };
+    const hooks = {};
+    try {
+      Object.assign(process.env, env);
+      guard({ on: (name, callback) => { hooks[name] = callback; } });
+    } finally {
+      for (const key of Object.keys(env)) {
+        if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
+      }
+    }
+    return (ev) => hooks[ev.type ?? "tool_call"](ev, { cwd });
+  }
+  const call = (name) => {
+    const { toolName, input } = event(name);
+    return { toolName, input };
+  };
+  const leadReceipt = (id = lead, round = "1") => {
+    const created = event("result-create_agent");
+    Object.assign(created.input.labels, { "mw.goal": "G01", "mw.lane": "G01-a", "mw.round": round });
+    created.structuredContent.structuredContent.agentId = id;
+    return created;
+  };
+  return { ...s, repo, mw, goal, lead, cancel, remove, session, call, event, leadReceipt };
+}
+
+test("mw profile uses the caller's list_profiles and keeps the role prefix on a nested model ID", async () => {
+  const s = controlRoom();
+  try {
+    const list = JSON.parse(readFileSync(join(KIT, "tests", "fixtures", "paseo-0.21.3", "result-list_profiles.json")));
+    const lead = s.session("lead", s.lead);
+    await lead(list);
+    const args = JSON.parse(s.mw(s.lead, "profile", "mw-peer"));
+    assert.deepEqual(args, { provider: "mw-peer/cliproxyapi/vibe-deepseek-v4.1-flash", settings: { thinkingOptionId: "high" } });
+    assert.equal(decide("mcp__paseo__create_agent", args, ctx("lead", s)), null);
+    assert.throws(() => s.mw("sup-1", "profile", "mw-peer"), { status: 3 });
+    await lead({ ...list, isError: true });
+    assert.throws(() => s.mw(s.lead, "profile", "mw-peer"), { status: 3 });
+  } finally { s.done(); }
+});
+
+test("direct integration is blocked even with an active assignment", async () => {
+  const s = controlRoom();
+  try {
+    const sup = s.session("supervisor", "sup-1");
+    const bash = command => sup({ toolName: "bash", input: { command } });
+    assert.ok((await bash("git -C . merge --ff-only mw/G01-a"))?.block);
+    assert.ok((await bash("sh -c 'git pull . mw/G01-a'"))?.block);
+    assert.equal(await bash("git merge-base HEAD main && mw integrate G01-a"), undefined);
+  } finally { s.done(); }
+});
+
+test("goal status distinguishes a queue receipt from matching input at the assigned Lead", async () => {
+  const s = controlRoom();
+  try {
+    git(s.repo, "branch", "mw/G01");
+    const send = s.event("result-delivery-queued");
+    const input = s.event("input-delivery-received");
+    const sender = "00000000-0000-4000-8000-000000000065";
+    const recipient = send.input.agentId;
+    const id = send.structuredContent.structuredContent.messageId;
+    writeFileSync(s.goal, readFileSync(s.goal, "utf8").replace("sup-1", sender).replace(s.lead, recipient));
+    const sup = s.session("supervisor", sender);
+    const lead = s.session("lead", recipient);
+    const status = () => s.mw(sender, "status", "--goal", "G01");
+    await sup(send);
+    assert.ok(status().includes(`queued ${id}`));
+    await s.session("lead", s.lead)(input);
+    await lead({ ...input, text: input.text.replace(sender, s.lead) });
+    assert.ok(status().includes(`queued ${id}`));
+    await lead(input);
+    assert.ok(status().includes(`received ${id}`));
+    const next = s.event("result-send_agent_prompt");
+    next.input.agentId = recipient;
+    await sup(next);
+    await lead(input);
+    assert.ok(status().includes(`queued ${next.structuredContent.structuredContent.messageId}`));
+    assert.ok(!readFileSync(join(s.home, "guard", "delivery.jsonl"), "utf8").includes(send.input.prompt));
+  } finally { s.done(); }
+});
+
+test("a Pi follow-up must not request a session mode before delivery", async () => {
+  const s = controlRoom();
+  try {
+    const sup = s.session("supervisor", "sup-1");
+    const send = s.call("call-send_agent_prompt-mode");
+    send.input.agentId = s.lead;
+    assert.ok((await sup(send))?.block);
+    delete send.input.sessionMode;
+    assert.equal(await sup(send), undefined);
+  } finally { s.done(); }
+});
+
+test("STOP is visible on the next call, including in a linked worktree; only the right stop targets survive", async () => {
+  const s = controlRoom();
+  try {
+    const wt = join(s.root, "lane");
+    git(s.repo, "worktree", "add", "-q", "-b", "mw/G01-a", wt);
+    const sup = s.session("supervisor", "sup-1");
+    const lead = s.session("lead", s.lead, wt);
+    const edit = { toolName: "edit", input: { path: "calc.py" } };
+    const send = s.call("result-send_agent_prompt");
+    send.input.agentId = s.lead;
+    assert.equal(await lead(edit), undefined);
+    assert.equal(await sup(send), undefined);
+    s.mw("sup-1", "halt", "--goal", "G01");
+    assert.ok((await lead(edit))?.block);
+    assert.ok((await lead({ toolName: "bash", input: { command: "git commit -m late" } }))?.block);
+    assert.ok((await sup(send))?.block);
+    assert.ok((await sup(s.call("call-create_heartbeat")))?.block);
+    assert.ok((await sup({ toolName: "write", input: { path: s.goal } }))?.block);
+    for (const ev of [s.remove, s.cancel, s.call("call-get_agent_status"), { toolName: "read", input: { path: s.goal } },
+      { toolName: "bash", input: { command: "mw status --goal G01" } }]) assert.equal(await sup(ev), undefined);
+    assert.ok((await sup({ ...s.cancel, input: { agentId: s.lead.slice(0, 8) } }))?.block);
+    assert.ok((await sup({ ...s.remove, input: { id: "another" } }))?.block);
+    assert.ok((await lead(s.cancel))?.block);
+  } finally { s.done(); }
+});
+
+test("takeover revokes the old Supervisor, not its successor or the assigned Lead", async () => {
+  const s = controlRoom();
+  try {
+    const old = s.session("supervisor", "sup-1");
+    const next = s.session("supervisor", "sup-2");
+    const send = s.call("result-send_agent_prompt");
+    send.input.agentId = s.lead;
+    const write = { toolName: "edit", input: { path: s.goal } };
+    assert.equal(await old(write), undefined);
+    s.mw("sup-2", "takeover", "--goal", "G01", "--from", "sup-1");
+    for (const ev of [send, write, s.cancel]) {
+      assert.ok((await old(ev))?.block);
+      assert.equal(await next(ev), undefined);
+    }
+    assert.equal(await s.session("lead", s.lead)({ toolName: "write", input: { path: "calc.py" } }), undefined);
+  } finally { s.done(); }
+});
+
+test("one open goal never reopens another: target and agent lineage matter", async () => {
+  const s = controlRoom();
+  try {
+    const sup = s.session("supervisor", "sup-1");
+    const other = s.mw("sup-1", "new", "goal");
+    const make = s.call("result-create_agent");
+    make.input.provider = "mw-lead/cliproxyapi/claude-opus-5-5";
+    make.input.settings.thinkingOptionId = "high";
+    make.input.labels["mw.goal"] = "G02";
+    const lead = s.session("lead", s.lead);
+    const created = fixture("result-create_agent");
+    await lead(created);
+    const peer = s.session("peer", created.structuredContent.structuredContent.agentId);
+    const write = { toolName: "write", input: { path: "calc.py" } };
+    assert.ok((await peer(write))?.block); // creation without scope labels grants no work
+    s.mw("sup-1", "halt", "--goal", "G01");
+    assert.ok((await peer(write))?.block);
+    const peerStop = { ...s.cancel, input: { agentId: created.structuredContent.structuredContent.agentId } };
+    assert.equal(await sup(peerStop), undefined);
+    assert.equal(await lead(peerStop), undefined);
+    assert.equal(await sup(make), undefined);
+    make.input.labels["mw.goal"] = "G01";
+    assert.ok((await sup(make))?.block);
+    assert.ok((await sup({ toolName: "edit", input: { path: s.goal } }))?.block);
+    assert.equal(await sup({ toolName: "edit", input: { path: other } }), undefined);
+    assert.ok((await sup({ toolName: "bash", input: { command: "git merge mw/G01-a" } }))?.block);
+  } finally { s.done(); }
+});
+
+test("a new Lead waits for its full ID in Lanes, never just the creation receipt", async () => {
+  const s = controlRoom();
+  try {
+    const sup = s.session("supervisor", "sup-1");
+    const lead = s.session("lead", s.lead);
+    const brief = s.mw("sup-1", "new", "brief", "G01-a", "--base", "HEAD", "--worktree", s.repo);
+    await sup(s.leadReceipt());
+    const bound = readFileSync(s.goal, "utf8");
+    writeFileSync(s.goal, bound.replace(s.lead, "pending"));
+    const edit = { toolName: "edit", input: { path: "calc.py" } };
+    const pending = lead(edit);
+    await new Promise(resolve => setTimeout(resolve, 450));
+    s.mw("sup-1", "bind", "G01-a", "--agent", s.lead, "--round", "1");
+    assert.equal(await pending, undefined);
+    const hb = s.mw("sup-1", "new", "handback", brief);
+    s.mw("sup-1", "accept", hb, "--decision", "REWORK", "--caught-by", "review");
+    const second = s.mw("sup-1", "new", "brief", "G01-a", "--base", "HEAD", "--worktree", s.repo);
+    const send = s.call("result-send_agent_prompt");
+    send.input.agentId = s.lead;
+    assert.ok((await sup(send))?.block);
+    assert.ok((await lead(edit))?.block);
+    s.mw("sup-1", "bind", "G01-a", "--agent", s.lead, "--round", "2");
+    assert.equal(await sup(send), undefined);
+    assert.equal(await lead(edit), undefined);
+    const next = s.mw("sup-1", "new", "handback", second);
+    s.mw("sup-1", "accept", next, "--decision", "REWORK", "--caught-by", "review");
+    s.mw("sup-1", "new", "brief", "G01-a", "--base", "HEAD", "--worktree", s.repo);
+    await sup(s.leadReceipt("replacement", "3"));
+    s.mw("sup-1", "bind", "G01-a", "--agent", "replacement", "--round", "3");
+    assert.equal(await s.session("lead", "replacement")(edit), undefined);
+    assert.ok((await lead(edit))?.block);
+    assert.ok((await sup(send))?.block);
+  } finally { s.done(); }
+});
+
+test("a Peer waits for its own binding, can rework, and expires at its Lead's next round", async () => {
+  const s = controlRoom();
+  try {
+    const lead = s.session("lead", s.lead);
+    const brief = (agent, task) => s.mw(agent, "new", "brief", task, "--base", "HEAD", "--worktree", s.repo);
+    const lane = brief("sup-1", "G01-a");
+    await s.session("supervisor", "sup-1")(s.leadReceipt());
+    s.mw("sup-1", "bind", "G01-a", "--agent", s.lead, "--round", "1");
+    const scope = () => {
+      const path = brief(s.lead, "G01-a1");
+      writeFileSync(path, readFileSync(path, "utf8").replaceAll("serves D", "serves A"));
+      return path;
+    };
+    const first = scope();
+    const created = fixture("result-create_agent");
+    created.input.labels = { "mw.goal": "G01", "mw.lane": "G01-a1", "mw.round": "1" };
+    await lead(created);
+    const id = created.structuredContent.structuredContent.agentId;
+    const peer = s.session("peer", id);
+    const send = s.call("result-send_agent_prompt");
+    send.input.agentId = id;
+    const edit = { toolName: "edit", input: { path: "calc.py" } };
+    assert.ok((await lead(send))?.block);
+    const pending = peer(edit);
+    await new Promise(resolve => setTimeout(resolve, 400));
+    s.mw(s.lead, "bind", "G01-a1", "--agent", id, "--round", "1");
+    assert.equal(await pending, undefined);
+    const rework = (agent, path) => s.mw(agent, "accept", s.mw(agent, "new", "handback", path),
+      "--decision", "REWORK", "--caught-by", "review");
+    rework(s.lead, first);
+    scope();
+    assert.ok((await peer(edit))?.block);
+    s.mw(s.lead, "bind", "G01-a1", "--agent", id, "--round", "2");
+    assert.equal(await lead(send), undefined);
+    assert.equal(await peer(edit), undefined);
+    rework("sup-1", lane);
+    brief("sup-1", "G01-a");
+    s.mw("sup-1", "bind", "G01-a", "--agent", s.lead, "--round", "2");
+    assert.ok((await peer(edit))?.block);
+    assert.ok((await lead(send))?.block);
+  } finally { s.done(); }
+});
+
+test("takeover interrupts a pending assignment", async () => {
+  const s = controlRoom();
+  try {
+    const sup = s.session("supervisor", "sup-1");
+    const lead = s.session("lead", s.lead);
+    s.mw("sup-1", "new", "brief", "G01-a", "--base", "HEAD");
+    await sup(s.leadReceipt());
+    const interrupted = lead({ toolName: "edit", input: { path: "calc.py" } });
+    await new Promise(resolve => setTimeout(resolve, 250));
+    s.mw("sup-2", "takeover", "--goal", "G01", "--from", "sup-1");
+    assert.ok((await interrupted)?.block);
+  } finally { s.done(); }
+});
+
+test("a Scout follows its creator's specific goal; a Lead from a previous round cannot resume", async () => {
+  const s = controlRoom();
+  try {
+    const sup = s.session("supervisor", "sup-1");
+    const lead = s.session("lead", s.lead);
+    const scout = s.session("scout", "scout-1");
+    await sup(s.leadReceipt());
+    const created = s.leadReceipt("scout-1");
+    created.input.provider = "mw-scout/cliproxyapi/claude-haiku-5-5";
+    created.input.labels = { "mw.role": "scout", "mw.goal": "G01" };
+    await sup(created);
+    const inspect = { toolName: "bash", input: { command: "git show HEAD:calc.py" } };
+    const edit = { toolName: "edit", input: { path: "calc.py" } };
+    assert.equal(await scout(inspect), undefined);
+    s.mw("sup-1", "new", "brief", "G01-a", "--base", "HEAD", "--worktree", s.repo);
+    s.mw("sup-1", "bind", "G01-a", "--agent", s.lead, "--round", "1");
+    assert.equal(await lead(edit), undefined);
+    s.mw("sup-1", "new", "brief", "G01-a", "--base", "HEAD");
+    assert.ok((await lead(edit))?.block); // the Lanes table still says round 1
+    writeFileSync(s.goal, readFileSync(s.goal, "utf8").replace("| 1 | D1 |", "| 2 | D1 |"));
+    assert.ok((await lead(edit))?.block);
+    s.mw("sup-1", "halt", "--goal", "G01");
+    assert.ok((await scout(inspect))?.block);
+  } finally { s.done(); }
+});
+
+test("a damaged checkout cannot switch off the guard, and diagnostic shell exceptions cannot append work", async () => {
+  const s = controlRoom();
+  try {
+    const sup = s.session("supervisor", "sup-1");
+    const lead = s.session("lead", s.lead);
+    s.mw("sup-1", "halt", "--goal", "G01");
+    for (const command of ["git status > output", "mw status --goal G01 && git merge mw/G01", "git status; echo more"]) {
+      assert.ok((await sup({ toolName: "bash", input: { command } }))?.block);
+    }
+    rmSync(join(s.repo, ".git"), { recursive: true });
+    assert.ok((await lead({ toolName: "write", input: { path: "late" } }))?.block);
+    assert.equal(await sup({ toolName: "read", input: { path: s.goal } }), undefined);
+    assert.equal(await sup(s.cancel), undefined);
+    assert.equal(await sup(s.remove), undefined);
+    assert.ok((await s.session("supervisor", "sup-2")(s.cancel))?.block);
+    assert.ok((await sup({ ...s.cancel, input: { agentId: "unrelated" } }))?.block);
+  } finally { s.done(); }
+});
+
+test("a passing wt-check on a stopped goal cannot authorize another goal's Supervisor to archive it", async () => {
+  const s = controlRoom();
+  try {
+    const sup = s.session("supervisor", "sup-1");
+    const other = s.session("supervisor", "sup-2");
+    const event = fixture("result-create_workspace");
+    const wt = join(s.root, "wt");
+    git(s.repo, "worktree", "add", "-q", "-b", event.input.branchName, wt);
+    event.structuredContent.structuredContent.cwd = wt;
+    await sup(event);
+    s.mw("sup-1", "wt-check", wt, "--target", "main");
+    const archive = fixture("call-archive_workspace");
+    assert.equal(await sup(archive), undefined);
+    writeFileSync(join(wt, "late.txt"), "not committed");
+    assert.ok((await sup(archive))?.block); // same HEAD, stale PASS
+    rmSync(join(wt, "late.txt"));
+    s.mw("sup-1", "wt-check", wt, "--target", "main");
+    s.mw("sup-1", "halt", "--goal", "G01");
+    s.mw("sup-2", "new", "goal");
+    assert.ok((await other(archive))?.block);
+    assert.ok((await sup(archive))?.block);
+  } finally { s.done(); }
 });

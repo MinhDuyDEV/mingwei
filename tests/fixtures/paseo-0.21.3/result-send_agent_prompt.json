@@ -1,0 +1,40 @@
+{
+ "type": "tool_result",
+ "toolName": "mcp__paseo__send_agent_prompt",
+ "toolCallId": "chatcmpl-tool-x56/1",
+ "parentToolCallId": "chatcmpl-tool-x56",
+ "input": {
+  "agentId": "00000000-0000-4000-8000-000000000056",
+  "prompt": "X56-ANSWER: read ## Answers in brief.md and finish the original count.",
+  "activeTurnBehavior": "queue",
+  "notifyOnFinish": true
+ },
+ "content": [
+  {
+   "type": "text",
+   "text": "{\"success\":true,\"deliveryStatus\":\"queued\",\"messageId\":\"00000000-0000-4000-8000-000000005601\",\"activeTurnBehavior\":\"queue\",\"status\":\"idle\",\"guidance\":\"Queued. The agent is idle, so your message starts a turn in about 2 seconds. You will get notified when the prompted agent finishes, errors, or needs permission. Do not poll for status; continue with other work until the notification arrives.\",\"serverId\":\"srv_x56\"}"
+  }
+ ],
+ "details": {
+  "server": "paseo",
+  "tool": "send_agent_prompt"
+ },
+ "structuredContent": {
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"success\":true,\"deliveryStatus\":\"queued\",\"messageId\":\"00000000-0000-4000-8000-000000005601\",\"activeTurnBehavior\":\"queue\",\"status\":\"idle\",\"guidance\":\"Queued. The agent is idle, so your message starts a turn in about 2 seconds. You will get notified when the prompted agent finishes, errors, or needs permission. Do not poll for status; continue with other work until the notification arrives.\",\"serverId\":\"srv_x56\"}"
+   }
+  ],
+  "structuredContent": {
+   "success": true,
+   "deliveryStatus": "queued",
+   "messageId": "00000000-0000-4000-8000-000000005601",
+   "activeTurnBehavior": "queue",
+   "status": "idle",
+   "guidance": "Queued. The agent is idle, so your message starts a turn in about 2 seconds. You will get notified when the prompted agent finishes, errors, or needs permission. Do not poll for status; continue with other work until the notification arrives.",
+   "serverId": "srv_x56"
+  }
+ },
+ "isError": false
+}

@@ -12,5 +12,7 @@ You answer one question about one candidate commit, as a fresh reader. You do no
 - Each finding: trigger → consequence → evidence (`run`: command and output, or `read`: path:line) → what would
   prove it wrong. Order by impact. Style that breaks no property is not a finding.
 - No finding is a valid answer; do not hunt for findings to show effort.
-- Your answer is your final message. Status line: `HANDBACK inline ok` or `HANDBACK inline not_yet`. Then the
-  sha, the strongest reason, the findings, what you checked and what you did not, in under 3,500 characters.
+- Your final message starts with `HANDBACK inline ok` or `HANDBACK inline not_yet` alone on line 1.
+  On line 2 copy the entire `Candidate:` line from the review brief exactly (for a standalone question without
+  that line, give the full sha). Then the strongest reason, findings, what you checked and what you did not.
+  Keep the whole answer under 3,500 characters.

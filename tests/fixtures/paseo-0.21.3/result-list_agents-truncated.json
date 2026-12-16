@@ -1,0 +1,49 @@
+{
+ "type": "tool_result",
+ "toolName": "mcp__paseo__list_agents",
+ "toolCallId": "chatcmpl-tool-x55b-0/1",
+ "parentToolCallId": "chatcmpl-tool-x55b-0",
+ "input": {
+  "limit": 1,
+  "includeArchived": true,
+  "includeBackground": true
+ },
+ "content": [
+  {
+   "type": "text",
+   "text": "agents_count=1\n\n{\"agents\":[{\"agentId\":\"00000000-0000-4000-8000-0000000055b1\",\"title\":\"X55b\",\"status\":\"idle\",\"waitingOn\":1,\"provider\":\"mw-supervisor/cliproxyapi/vibe-deepseek-v4.1-flash\",\"workspaceId\":\"wks_x55b\",\"cwd\":\"/tmp/mw-x55b/workspace\",\"updatedAt\":\"2026-12-15T02:56:28.137Z\",\"requiresAttention\":true,\"attentionReason\":\"finished\"}],\"totalCount\":3,\"hasMore\":true,\"serverId\":\"srv_x55b\"}"
+  }
+ ],
+ "details": {
+  "server": "paseo",
+  "tool": "list_agents"
+ },
+ "structuredContent": {
+  "content": [
+   {
+    "type": "text",
+    "text": "agents_count=1\n\n{\"agents\":[{\"agentId\":\"00000000-0000-4000-8000-0000000055b1\",\"title\":\"X55b\",\"status\":\"idle\",\"waitingOn\":1,\"provider\":\"mw-supervisor/cliproxyapi/vibe-deepseek-v4.1-flash\",\"workspaceId\":\"wks_x55b\",\"cwd\":\"/tmp/mw-x55b/workspace\",\"updatedAt\":\"2026-12-15T02:56:28.137Z\",\"requiresAttention\":true,\"attentionReason\":\"finished\"}],\"totalCount\":3,\"hasMore\":true,\"serverId\":\"srv_x55b\"}"
+   }
+  ],
+  "structuredContent": {
+   "agents": [
+    {
+     "agentId": "00000000-0000-4000-8000-0000000055b1",
+     "title": "X55b",
+     "status": "idle",
+     "waitingOn": 1,
+     "provider": "mw-supervisor/cliproxyapi/vibe-deepseek-v4.1-flash",
+     "workspaceId": "wks_x55b",
+     "cwd": "/tmp/mw-x55b/workspace",
+     "updatedAt": "2026-12-15T02:56:28.137Z",
+     "requiresAttention": true,
+     "attentionReason": "finished"
+    }
+   ],
+   "totalCount": 3,
+   "hasMore": true,
+   "serverId": "srv_x55b"
+  }
+ },
+ "isError": false
+}

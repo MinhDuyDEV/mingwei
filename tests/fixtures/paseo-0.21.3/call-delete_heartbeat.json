@@ -1,0 +1,9 @@
+{
+  "type": "tool_call",
+  "toolName": "mcp__paseo__delete_heartbeat",
+  "toolCallId": "call-x59c-2",
+  "parentToolCallId": "parent-x59c-stop",
+  "input": {
+    "id": "000059cc"
+  }
+}

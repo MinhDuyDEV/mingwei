@@ -13,10 +13,17 @@ Python 3.9+. Exit codes: 0 PASS, 1 FAIL, 2 misuse, 3 BLOCKED.
   mw check-brief FILE
   mw check-handback FILE [--brief FILE]
   mw check-goal GOAL
-  mw accept HANDBACK --decision ACCEPT|REWORK|BLOCKED --caught-by C [--preventable-by P] [--label L]...
+  mw accept HANDBACK --decision ACCEPT|REWORK|BLOCKED --caught-by C [--once] [--preventable-by P] [--label L]...
+                     [--takeover A1=receipt:PATH]...
   mw wt-check WORKTREE --target BRANCH
-  mw status [--goal ID]
+  mw status [--goal ID | --control | --stop-targets]
   mw new goal | mw new brief ID --base REF [--worktree DIR] | mw new handback BRIEF
+  mw new review HANDBACK --question TEXT
+  mw profile PROFILE_ID
+  mw bind TASK --agent FULL_ID --round N
+  mw integrate TASK | mw integrate GOAL [--sync-base]
+  mw check-active --goal ID
+  mw takeover --goal ID --from OLD_SUPERVISOR
   mw halt --goal ID [--mark cancelled|waiting_owner]
   mw push --goal ID [--remote R] [--branch B] [--allow RE]...
   mw stats [--repo ID | --all]
@@ -40,6 +47,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parents[1]
@@ -82,7 +90,8 @@ LABELS = ["LOOP", "STALL", "REWORK", "COLLISION", "GAP", "PROXY", "AUTHORITY_LEA
           "CEREMONY", "FLAKE", "ENV"]
 STATUSES = ["completed", "partial", "not_done", "reopen", "dependency", "blocked"]
 PROOFS = ["receipt", "read", "gate.quick", "gate.full", "goal"]
-GOAL_OPEN = ["open", "running", "waiting_owner"]
+GOAL_ACTIVE = ["open", "running"]
+GOAL_OPEN = GOAL_ACTIVE + ["waiting_owner"]
 GOAL_DONE = ["landed", "cancelled", "abandoned"]
 AFTER_DAYS = 14
 LANE_ID = re.compile(r"^G\d+-[a-z]+$")
@@ -253,13 +262,27 @@ def repo_of_file(path):
 
 # ---------------------------------------------------------------- forms: goal, brief, handback (§14)
 
-def read_form(path):
+def evidence_text(path, hashes):
+    """Hash the same bytes we parse, not a later read of the path."""
+    if hashes is None:
+        return Path(path).read_text()
+    data = Path(path).read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if hashes.setdefault(str(path), digest) != digest:
+        raise ValueError(f"{path} no longer matches its recorded SHA-256")
+    return data.decode().replace("\r\n", "\n").replace("\r", "\n")
+
+
+def read_form(path, hashes=None):
+    try:
+        return parse_form(evidence_text(path, hashes))
+    except (OSError, ValueError) as e:
+        die(f"cannot read {path}: {e}", BLOCKED if hashes is not None else USAGE)
+
+
+def parse_form(text):
     """(front matter, {section: [lines]}) of a goal, brief or handback. Section names are lower case, without
     the parenthetical; lines keep their text but blank lines and HTML comments are dropped."""
-    try:
-        text = Path(path).read_text()
-    except OSError as e:
-        die(f"cannot read {path}: {e}")
     front, body = {}, text
     m = re.match(r"---\n(.*?)\n---\n?(.*)", text, re.S)
     if m:
@@ -367,8 +390,8 @@ def table(lines):
 
 
 def latest_brief(folder):
-    briefs = sorted(Path(folder).glob("brief-r*.md"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
-    return briefs[-1] if briefs else None
+    briefs = (p for p in Path(folder).glob("brief-r*.md") if p.stem.removeprefix("brief-r").isdigit())
+    return max(briefs, key=lambda p: int(p.stem.removeprefix("brief-r")), default=None)
 
 
 def parent_of(brief_path, front):
@@ -618,6 +641,7 @@ def do_verify(p):
                      else f"on {fails_at[:12]} it fails on setup, not on an assertion: {base_run['line']}")
     receipt = {
         "schema": 1, "repo": rid, "name": name, "kind": p["kind"], "gate": p["gate"], "scope": p["scope"],
+        "by": os.environ.get("PASEO_AGENT_ID"),
         "verdict": verdict, "head": before["head"], "clean": before["clean"], "tree_digest": before["digest"],
         "argv": argv, "cwd": cwd, "root": before["root"], "checkout": checkout, "exit": exit_code, "error": error,
         "duration_s": round(time.time() - started, 1),
@@ -674,7 +698,7 @@ def cmd_verify(a):
     return {"PASS": PASS, "BLOCKED": BLOCKED}.get(verdict, FAIL)
 
 
-def receipt_problems(r, want=None, with_heads=()):
+def receipt_problems(r, want=None, with_heads=(), *, accepted=False):
     """Why a receipt proves nothing now. want: the full sha it must have run on, clean; without it the worktree
     must still be as it was."""
     problems = []
@@ -686,6 +710,12 @@ def receipt_problems(r, want=None, with_heads=()):
             problems.append("the check ran with uncommitted changes, so it proves no commit: commit, then verify")
         elif r.get("head") != want:
             problems.append(f"the check ran on {str(r.get('head'))[:12]}, not on {want[:12]}")
+        elif accepted and r.get("root") and not os.path.lexists(r["root"]):
+            # Only a previously checked, hash-bound receipt can outlive its worktree-local inputs.
+            for item in r.get("inputs", []):
+                path = Path(item["path"])
+                if not path.is_relative_to(r["root"]) and file_digest(path) != item["sha256"]:
+                    problems.append(f"an external input changed since acceptance: {path}")
         elif fingerprint(r["head"], b"", [], inputs) != r.get("tree_digest"):
             changed = [i["path"] for i in r.get("inputs", []) if file_digest(i["path"]) != i["sha256"]]
             problems.append("an input changed since the check ran: " + (", ".join(changed) or "?"))
@@ -818,6 +848,8 @@ def protected_touched(root, span, base):
     touched = []
     for code, globs in sorted(config_at(root, base).get("protected", {}).items()):
         specs = [f":(glob){g}" for g in globs]
+        if not specs:  # git diff with no pathspec selects every path
+            continue
         for path in git(root, "diff", "--name-only", "--no-renames", span, "--", *specs).splitlines():
             touched.append((code, path))
     return touched
@@ -932,6 +964,8 @@ def cmd_check_brief(a):
             problems.append(f"{aid}: proof {c['proof']} is not one of {', '.join(PROOFS)}")
         elif c["proof"] == "goal":
             problems.append(f"{aid}: proof: goal belongs to a Director's part brief")
+        elif c["proof"] == "receipt" and len(c["commands"]) > 1:
+            warnings.append(f"{aid}: these commands are alternatives; use separate A# criteria if all are required")
         if not c["serves"]:
             problems.append(f"{aid} names no D# (or lane A#) it serves: `(serves D1; proof: receipt)`")
         elif parent_ds and not set(c["serves"]) & parent_ds:
@@ -968,19 +1002,21 @@ def cmd_check_brief(a):
 
 # ---------------------------------------------------------------- check-handback (§10.2)
 
-def handback_problems(path, brief_path=None):
-    """(problems, warnings, front) of a handback against its brief, git and its receipts."""
-    front, sections = read_form(path)
+def handback_problems(path, brief_path=None, evidence=None, takeover=None):
+    """Return problems, warnings and the candidate checked against the brief, git and receipts."""
+    files = evidence["files"] if evidence is not None else None
+    receipts = evidence["receipts"] if evidence is not None else None
+    front, sections = read_form(path, files)
     problems, warnings = [], []
     for key in ("id", "round", "status", "base", "head", "branch"):
         if not front.get(key) or re.match(r"^<.*>$", front.get(key, "")):
             problems.append(f"the front matter has no {key}")
     if problems:
-        return problems, warnings, front
+        return problems, warnings, None
     brief_path = Path(brief_path) if brief_path else latest_brief(Path(path).parent)
     if not brief_path or not brief_path.exists():
-        return [f"no brief next to {path}"], warnings, front
-    bfront, bsections = read_form(brief_path)
+        return [f"no brief next to {path}"], warnings, None
+    bfront, bsections = read_form(brief_path, files)
     if front["id"] != bfront.get("id"):
         problems.append(f"id {front['id']} is not the brief's {bfront.get('id')}")
     if front["round"] != bfront.get("round"):
@@ -991,10 +1027,10 @@ def handback_problems(path, brief_path=None):
         problems.append(f"status {status} is not one of {', '.join(STATUSES)}")
     wt = bfront.get("worktree", "")
     if not is_git(wt):
-        return problems + [f"the brief's worktree {wt} is not a git worktree"], warnings, front
+        return problems + [f"the brief's worktree {wt} is not a git worktree"], warnings, None
     head, base = sha(wt, front["head"]), sha(wt, front["base"])
     if not head or not base:
-        return problems + [f"head {front['head']} or base {front['base']} is not a commit in {wt}"], warnings, front
+        return problems + [f"head {front['head']} or base {front['base']} is not a commit in {wt}"], warnings, None
     if base != sha(wt, bfront.get("base", "")):
         problems.append(f"base {base[:12]} is not the brief's base {bfront.get('base')}")
     if git(wt, "rev-parse", "HEAD").strip() != head:
@@ -1014,15 +1050,21 @@ def handback_problems(path, brief_path=None):
     if set(asks) != set(got):
         problems.append(f"the brief asks {', '.join(sorted(asks)) or 'nothing'}, the handback answers "
                         f"{', '.join(sorted(got)) or 'nothing'}")
+    if takeover:
+        missing = {aid for aid, states in got.items() if states[0][0] == "not_checked"}
+        if set(takeover) != missing or any(states[0][0] == "not_met" for states in got.values()):
+            problems.append("takeover must cover exactly the unchecked criteria; a failed criterion needs rework")
     gate_lines = config_at(wt, base).get("gate", {})
     for aid, states in sorted(got.items()):
-        state, evidence = states[0]
+        state, proof = states[0]
         ask = asks.get(aid, {"proof": "receipt", "commands": []})
         if state != "met":
-            if not evidence:
+            if not proof:
                 problems.append(f"{aid} is {state} with no reason")
-            continue
-        kind, _, where = evidence.partition(":")
+            if not takeover or aid not in takeover:
+                continue
+            proof = takeover[aid]
+        kind, _, where = proof.partition(":")
         kind, where = kind.strip().lower(), where.strip().strip("`")
         if ask["proof"] == "read":
             if kind != "read" or not re.search(r":\d+", where):
@@ -1038,8 +1080,14 @@ def handback_problems(path, brief_path=None):
             problems.append(f"{aid} is met with no `receipt: <path>`")
             continue
         rpath = resolve_path(where)
-        r = json.loads(Path(rpath).read_text()) if os.path.isfile(rpath) else None
+        try:
+            r = json.loads(evidence_text(rpath, receipts)) if os.path.isfile(rpath) else None
+        except (OSError, ValueError) as e:
+            problems.append(f"{aid}: cannot read receipt {where}: {e}")
+            continue
         why = receipt_problems(r, head) if r else ["no such receipt"]
+        if r and takeover and aid in takeover and r.get("by") != os.environ.get("PASEO_AGENT_ID"):
+            why.append("takeover needs your own run; use mw verify --again takeover")
         if r and ask["proof"].startswith("gate."):
             name = ask["proof"].split(".", 1)[1]
             line = gate_lines.get(name)
@@ -1089,22 +1137,31 @@ def handback_problems(path, brief_path=None):
     if unlisted_tmp:
         problems.append("the diff adds a TEMPORARY: marker that `## Temporary` does not list: " + ", ".join(unlisted_tmp))
     added_checks = "\n".join(sections.get("checks added", []))
-    for code, p in protected_touched(wt, span, base):
+    protected = protected_touched(wt, span, base)
+    for code, p in protected:
         if code == "P7" and p in added_checks:
             warnings.append(f"touches P7: {p}: named under Checks added; confirm it only adds a check that passes at head")
         else:
             warnings.append(f"touches {code} ({BRAKES.get(code, '?')}): {p}: needs the Owner's grant")
-    return problems, warnings, front
+    return problems, warnings, (front, head, protected)
 
 
-def cmd_check_handback(a):
-    problems, warnings, front = handback_problems(a.file, a.brief)
+def check_handback(path, brief=None, evidence=None, takeover=None):
+    problems, warnings, checked = handback_problems(path, brief, evidence, takeover)
     for w in warnings:
         print(f"WARN {w}")
     if problems:
-        print(f"FAIL: {a.file}\n  - " + "\n  - ".join(problems))
+        print(f"FAIL: {path}\n  - " + "\n  - ".join(problems))
+        return None
+    return checked
+
+
+def cmd_check_handback(a):
+    checked = check_handback(a.file, a.brief)
+    if checked is None:
         return FAIL
-    print(f"READY_FOR_REVIEW {a.file} ({front['status']}, head {front['head'][:12]})")
+    front, head, _ = checked
+    print(f"READY_FOR_REVIEW {a.file} ({front['status']}, head {head[:12]})")
     return PASS
 
 
@@ -1124,12 +1181,64 @@ def receipts_at(rid, head):
     return out
 
 
+def accepted_evidence(row, brief, *, archived):
+    """Check the acceptance record and return only the documents whose bytes were verified."""
+    evidence = row.get("evidence")
+    if not isinstance(evidence, dict):
+        return "missing acceptance evidence", {}
+    files, receipts = evidence.get("files"), evidence.get("receipts")
+    request, report, _ = review_files(brief.parent, row["repo"], row, row["head"])
+    expected = {str(brief), row["handback"], str(request), str(report)}
+    if (not isinstance(files, dict) or set(files) != expected or not isinstance(receipts, dict)
+            or not files[str(brief)] or not files[row["handback"]]):
+        return "missing or incomplete acceptance evidence", {}
+    documents = {}
+    try:
+        path = str(brief)
+        documents[path] = evidence_text(path, files)
+        for path in (str(request), str(report)):
+            if files[path] is not None:
+                evidence_text(path, files)
+            elif os.path.lexists(path):
+                return f"{path} appeared after the review check", documents
+        for path in receipts:
+            why = receipt_problems(json.loads(evidence_text(path, receipts)), row["head"], accepted=archived)
+            if why:
+                return f"receipt {path}: " + "; ".join(why), documents
+        path = row["handback"]
+        documents[path] = evidence_text(path, files)
+    except (OSError, ValueError) as e:
+        return f"cannot verify {path}: {e}", documents
+    return None, documents
+
+
+def lane_progress(row, last, checkout, tip):
+    """The table carries explicit stops. Only a current ACCEPT and Git establish integration."""
+    status = row.get("status", "")
+    decision = last.get("decision")
+    merged = None
+    if decision == "ACCEPT":
+        merged = bool(tip and last.get("head")) and git_code(checkout, "merge-base", "--is-ancestor",
+                                                              last["head"], tip) == 0
+    if status not in ("blocked", "cancelled"):
+        if decision == "ACCEPT":
+            status = "merged" if merged else "accepted"
+        elif decision in ("REWORK", "BLOCKED"):
+            status = decision.lower()
+        elif status in ("accepted", "merged", "integrated"):
+            status = "staffed" if row.get("owner") else "?"
+    return status or "?", merged
+
+
 def goal_state(goal_path):
     """Everything check-goal and status --goal need: {front, ds: {D#: {...}}, lanes: [...], gate, tip, problems}."""
     front, sections = read_form(goal_path)
     rid, d, checkout = repo_of_file(goal_path)
     gid = front.get("id") or Path(goal_path).stem
     state = {"front": front, "id": gid, "ds": {}, "lanes": [], "gate": None, "tip": None, "problems": []}
+    # A local landing may still await a P5 push. A halt suspends action, not the evidence below.
+    if front.get("status") not in GOAL_ACTIVE + ["landed"]:
+        state["problems"].append(f"goal status {front.get('status') or 'missing'} prevents landing or pushing")
     if not checkout or not is_git(checkout):
         state["problems"].append(f"no checkout for {rid} (repo.json)")
         return state
@@ -1152,24 +1261,46 @@ def goal_state(goal_path):
     lane_ids = set(k for k in table_rows if LANE_ID.match(k))
     lane_ids |= {p.name for p in (d / "lanes").glob(f"{gid}-*") if LANE_ID.match(p.name)}
     rows = accepts_of(d)
+    lane_ids |= {r["id"] for r in rows if LANE_ID.fullmatch(r.get("id", "")) and r["id"].startswith(gid + "-")}
     lanes = []
     for lid in sorted(lane_ids):
         row = table_rows.get(lid, {})
         status = row.get("status", "")
-        brief = latest_brief(d / "lanes" / lid)
-        bfront, bsections = read_form(brief) if brief else ({}, {})
-        rnd = bfront.get("round")
-        accepted = [r for r in rows if r.get("id") == lid and r.get("decision") == "ACCEPT"]
-        acc = next((r for r in reversed(accepted) if str(r.get("round")) == str(rnd)), None)
-        lane = {"id": lid, "status": status or "?", "round": rnd, "owner": row.get("owner", ""), "accept": acc,
-                "asks": criteria(bsections.get("done when", []), "A"), "met": {}, "merged": None,
-                "decisions": [r.get("decision") for r in rows if r.get("id") == lid]}
-        if acc:
-            hb = Path(acc.get("handback") or d / "lanes" / lid / f"handback-r{rnd}.md")
-            got = handback_criteria(read_form(hb)[1].get("criteria", []))[0] if hb.exists() else {}
+        folder = d / "lanes" / lid
+        brief = latest_brief(folder)
+        # A deleted or edited brief cannot make a later decision disappear. Append order breaks ties.
+        decisions = [r for r in rows if r.get("id") == lid]
+        latest = max((int(r["round"]) for r in decisions if r.get("decision") == "ACCEPT"), default=0)
+        if latest and (not brief or latest > int(brief.stem.removeprefix("brief-r"))):
+            brief = folder / f"brief-r{latest}.md"
+        rnd = brief.stem.removeprefix("brief-r") if brief else None
+        last = next((r for r in reversed(decisions) if str(r.get("round")) == rnd), {})
+        documents = None
+        if status != "cancelled" and last.get("decision") == "ACCEPT":
+            if last.get("schema", 1) == 1 and "evidence" not in last:
+                print(f"WARN {lid} r{rnd}: legacy ACCEPT; evidence integrity unverified", file=sys.stderr)
+            else:
+                issue, documents = accepted_evidence(last, brief, archived=True)
+                if issue:
+                    state["problems"].append(f"{lid} r{rnd}: {issue}")
+        if documents is not None:
+            bsections = parse_form(documents.get(str(brief), ""))[1]
+        else:
+            bsections = read_form(brief)[1] if brief and brief.is_file() else {}
+        status, merged = lane_progress(row, last, checkout, tip)
+        lane = {"id": lid, "status": status, "round": rnd, "owner": row.get("owner", ""),
+                "asks": criteria(bsections.get("done when", []), "A"), "met": {}, "merged": merged,
+                "decision": last.get("decision")}
+        if lane["decision"] == "ACCEPT":
+            hb = Path(last.get("handback") or d / "lanes" / lid / f"handback-r{rnd}.md")
+            if documents is not None:
+                hfront, hsections = parse_form(documents.get(str(hb), ""))
+                lane["handback_status"] = hfront.get("status", "unverified")
+            else:
+                hsections = read_form(hb)[1] if hb.is_file() else {}
+            got = handback_criteria(hsections.get("criteria", []))[0]
             lane["met"] = {aid: states[0][0] for aid, states in got.items()}
-            lane["merged"] = bool(acc.get("head")) and git_code(checkout, "merge-base", "--is-ancestor",
-                                                                acc["head"], tip) == 0
+            lane["head"] = last.get("head")
         lanes.append(lane)
     state["lanes"] = lanes
     tip_receipts = receipts_at(rid, tip)
@@ -1180,12 +1311,15 @@ def goal_state(goal_path):
         if not serving:
             why.append("no lane serves it")
         for lane, aid in serving:
-            if not lane["accept"]:
-                why.append(f"{lane['id']} r{lane['round']} has no ACCEPT in accepts.jsonl")
+            if lane["decision"] != "ACCEPT":
+                reason = f"decision is {lane['decision']}" if lane["decision"] else "has no ACCEPT in accepts.jsonl"
+                why.append(f"{lane['id']} r{lane['round']} {reason}")
+            elif lane.get("handback_status") == "unverified":
+                why.append(f"{lane['id']} {aid} has unverified acceptance evidence")
             elif lane["met"].get(aid) != "met":
                 why.append(f"{lane['id']} {aid} is {lane['met'].get(aid, 'missing')} in its accepted handback")
             elif not lane["merged"]:
-                why.append(f"{lane['id']}'s accepted head {str(lane['accept'].get('head'))[:12]} is not in {branch}")
+                why.append(f"{lane['id']}'s accepted head {str(lane['head'])[:12]} is not in {branch}")
         for argv in dc["commands"]:
             ok = [f for f, r in tip_receipts if r.get("argv") == argv and not receipt_problems(r, tip)]
             if not ok:
@@ -1202,13 +1336,18 @@ def goal_state(goal_path):
     return state
 
 
-def cmd_check_goal(a):
-    st = goal_state(a.goal)
+def goal_problems(st):
     missing = list(st["problems"])
     for did, dd in st["ds"].items():
         missing += [f"{did}: {why}" for why in dd["missing"]]
     if st["gate"]:
         missing.append(st["gate"])
+    return missing
+
+
+def cmd_check_goal(a):
+    st = goal_state(a.goal)
+    missing = goal_problems(st)
     if missing:
         print(f"NOT_READY {st['id']}:\n  - " + "\n  - ".join(missing))
         return FAIL
@@ -1216,24 +1355,409 @@ def cmd_check_goal(a):
     return PASS
 
 
-# ---------------------------------------------------------------- accept, wt-check
+# ---------------------------------------------------------------- goal control (§9)
+
+@contextmanager
+def locked_goal(d, gid):
+    # Lock a stable sibling: set_front replaces the goal file, including its inode.
+    if not re.fullmatch(r"G\d+", gid):
+        die(f"not a repository goal: {gid}")
+    path = d / "goals" / f"{gid}.md"
+    if not path.is_file():
+        die(f"no goal {path}", BLOCKED)
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        front, sections = read_form(path)
+        if front.get("id") != gid or front.get("repo") != d.name:
+            die(f"goal identity does not match {path}", BLOCKED)
+        yield path, front, sections
+
+
+def require_control(front, allowed=GOAL_ACTIVE, *, role="supervisor", owner=None):
+    if allowed is not None and front.get("status") not in allowed:
+        die(f"{front['id']} status {front.get('status') or 'missing'} does not allow this action", BLOCKED)
+    # The Owner at a plain terminal has no agent identity.
+    agent = os.environ.get("PASEO_AGENT_ID")
+    if not os.environ.get("MW_ROLE") and not agent:
+        return
+    expected = front.get("supervisor") if role == "supervisor" else owner
+    if os.environ.get("MW_ROLE") != role or not agent or agent != expected:
+        die(f"not the assigned {role} for {front['id']}", BLOCKED)
+
+
+@contextmanager
+def locked_task(d, task, *, deciding=None):
+    scope = SCOPE_ID.fullmatch(task)
+    if not (LANE_ID.fullmatch(task) or scope):
+        die(f"not a lane or scope: {task}")
+    lane = scope.group(1) if scope else task
+    with locked_goal(d, lane.split("-")[0]) as (path, goal, sections):
+        rows = [r for r in table(sections.get("lanes", [])) if r.get("lane") == lane]
+        if len(rows) > 1 or (rows and rows[0].get("status") == "cancelled"):
+            die(f"{lane} is ambiguous or cancelled", BLOCKED)
+        row = rows[0] if rows else {}
+        binding = None
+        if scope:
+            require_control(goal, role="lead", owner=row.get("owner"))
+            binding = task_binding(d, lane)
+            if binding:
+                folder = d / "lanes" / lane
+                if (binding["agent"] != row.get("owner") or str(binding["round"]) != row.get("round")
+                        or latest_brief(folder) != folder / f"brief-r{binding['round']}.md"):
+                    die(f"{lane} does not match its current assignment", BLOCKED)
+                if deciding is not None:
+                    peer = task_binding(d, task)
+                    if (not peer or peer.get("parentRound") != binding["round"] or peer["by"] != binding["agent"]
+                            or str(peer["round"]) != deciding):
+                        die(f"{task} needs a current Peer assignment", BLOCKED)
+        else:
+            require_control(goal)
+        yield path, row, binding
+
+
+def binding_path(d, task):
+    # The assigner's directory, not the worker's.
+    scope = SCOPE_ID.fullmatch(task)
+    folder = d / "lanes" / scope.group(1) if scope else d / "goals"
+    return folder / f"{task}.json"
+
+
+def task_binding(d, task):
+    path = binding_path(d, task)
+    if not path.exists():
+        return None
+    try:
+        binding = json.loads(path.read_text())
+        if (isinstance(binding, dict) and binding.get("agent") and binding.get("by")
+                and isinstance(binding.get("round"), int) and binding["round"] > 0):
+            return binding
+    except (ValueError, OSError):
+        pass
+    die(f"invalid assignment: {path}", BLOCKED)
+
+
+def cmd_profile(a):
+    actor = os.environ.get("PASEO_AGENT_ID")
+    if not actor or Path(actor).name != actor:
+        die("need a Paseo agent identity", BLOCKED)
+    try:
+        profiles = json.loads((home() / "guard" / "profiles" / f"{actor}.json").read_text())
+        matches = [p for p in profiles if p["id"] == a.id]
+        if len(matches) == 1:
+            print(json.dumps({k: matches[0][k] for k in ("provider", "settings")}))
+            return PASS
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    die(f"need one allowed {a.id} from your latest list_profiles", BLOCKED)
+
+
+def cmd_bind(a):
+    task, rnd = a.task, a.round
+    if rnd < 1:
+        die("expected a positive round")
+    _, d, _ = here_repo()
+    scope = SCOPE_ID.fullmatch(task)
+    role = "mw-peer" if scope else "mw-lead"
+    with locked_task(d, task) as (path, row, parent):
+        if not row or row.get("status") in ("blocked", "accepted", "merged") or (scope and not parent):
+            die("need one open lane, with a bound Lead for scopes", BLOCKED)
+        actor = os.environ.get("PASEO_AGENT_ID")
+        records = read_jsonl(home() / "guard" / "agents.jsonl")
+        worker = next((r for r in reversed(records) if r.get("agentId") == a.agent), {})
+        if (not actor or worker.get("by") != actor or worker.get("provider") != role
+                or worker.get("goal") != path.stem or worker.get("lane") != task):
+            die(f"need the full ID of your {role} for {task}", BLOCKED)
+        folder = d / "lanes" / task
+        brief = folder / f"brief-r{rnd}.md"
+        if latest_brief(folder) != brief or not brief.is_file():
+            die("not the latest brief", BLOCKED)
+        front = read_form(brief)[0]
+        branch = f"mw/{task}" if scope else row.get("branch")
+        if (front.get("id") != task or front.get("round") != str(rnd) or front.get("branch") != branch
+                or cmd_check_brief(argparse.Namespace(file=brief)) != PASS):
+            die("need a valid matching brief", BLOCKED)
+        prior = task_binding(d, task)
+        binding = {"agent": a.agent, "round": rnd, "by": actor}
+        if scope:
+            binding["parentRound"] = parent["round"]
+            if prior and (prior["by"] != actor or prior.get("parentRound") != parent["round"]):
+                die("use a new scope ID for a new parent assignment", BLOCKED)
+        if prior != binding:
+            if rnd == 1:
+                if prior or worker.get("round") != "1" or (not scope and row.get("round") != "1"):
+                    die("not an initial assignment", BLOCKED)
+                if not scope and row.get("owner") != a.agent and any(r.get("agentId") == row.get("owner") for r in records):
+                    die("another agent owns this lane", BLOCKED)
+            else:
+                last = next((r for r in reversed(accepts_of(d)) if r.get("id") == task), {})
+                if (not prior or prior["round"] != rnd - 1 or last.get("round") != rnd - 1
+                        or last.get("decision") != "REWORK" or last.get("by") != actor
+                        or (not scope and (prior["agent"] != row.get("owner") or row.get("round") != str(rnd - 1)))
+                        or (prior["agent"] != a.agent and worker.get("round") != str(rnd))):
+                    die("need the previous assignment, REWORK and a continuing or newly created worker", BLOCKED)
+        elif scope or (row.get("round") == str(rnd) and row.get("owner") == a.agent):
+            print(f"already bound {task} r{rnd} to {a.agent}")
+            return PASS
+        if not scope:
+            updated = lane_table(path, row, owner=a.agent, round=str(rnd), status="staffed")
+        write_atomic(binding_path(d, task), json.dumps(binding) + "\n")
+        if not scope:
+            # Until Lanes agrees the guard denies work. A retry repairs an interrupted write.
+            write_atomic(path, updated)
+    print(f"bound {task} r{rnd} to {a.agent}")
+    return PASS
+
+
+def lane_table(path, row, **updates):
+    text = path.read_text()
+    columns = ("lane", "owner", "profile", "branch", "round", "serves", "status")
+    if tuple(row) != columns:
+        die("use the goal template's Lanes columns", BLOCKED)
+    lane = row["lane"]
+    row = dict(row, **updates)
+    line = "| " + " | ".join(row.values()) + " |"
+    updated, count = re.subn(rf"(?m)^[ \t]*\|[ \t]*{re.escape(lane)}[ \t]*\|.*$", lambda _: line, text)
+    if count != 1:
+        die("ambiguous lane row", BLOCKED)
+    return updated
+
+
+def cmd_check_active(a):
+    _, d, _ = here_repo()
+    with locked_goal(d, a.goal) as (_, front, _):
+        require_control(front)
+        print(f"ACTIVE {a.goal} supervisor {front.get('supervisor') or '-'}")
+    return PASS
+
+
+def cmd_takeover(a):
+    agent = os.environ.get("PASEO_AGENT_ID")
+    if os.environ.get("MW_ROLE") != "supervisor" or not agent:
+        die("a Supervisor with PASEO_AGENT_ID is required", BLOCKED)
+    _, d, _ = here_repo()
+    with locked_goal(d, a.goal) as (path, front, _):
+        if front.get("status") not in GOAL_OPEN or front.get("supervisor") != a.previous or agent == a.previous:
+            die(f"{a.goal} not transferred: re-read status and supervisor", BLOCKED)
+        set_front(path, "supervisor", agent)
+        print(f"transferred {a.goal} from {a.previous} to {agent}; status {front['status']} unchanged")
+    return PASS
+
+
+# ---------------------------------------------------------------- review, accept, wt-check
+
+def require_current(handback, front, bfront):
+    if (bfront.get("round") != front.get("round") or bfront.get("id") != front.get("id") or
+            os.path.realpath(bfront.get("handback", "")) != handback or read_form(handback)[0] != front):
+        die("not the current brief and handback", BLOCKED)
+
+
+def review_files(folder, rid, front, head):
+    rnd = front["round"]
+    candidate = f"Candidate: {head} {rid}/{front['id']} r{rnd}"
+    return folder / f"review-brief-r{rnd}.md", folder / f"review-r{rnd}.md", candidate
+
+
+def review_request(brief, candidate, question, files=None):
+    front, sections = read_form(brief, files)
+    intent = sections.get("outcome and why", []) + sections.get("done when", [])
+    return (KIT / "templates" / "review-brief.md").read_text().format(
+        candidate=candidate, branch=front.get("branch", ""), worktree=front["worktree"],
+        question=question, intent="\n".join(intent), constraints="\n".join(sections.get("must hold", [])) or "none")
+
+
+def review_issue(message, candidate):
+    status = parse_status_line(message) or {}
+    verdict = status.get("verdict")
+    lines = message.splitlines()
+    if (not status.get("first") or verdict not in ("ok", "not_yet") or lines[0] != f"HANDBACK inline {verdict}"):
+        return "expected HANDBACK inline ok or HANDBACK inline not_yet on line 1"
+    if len(lines) < 2 or lines[1] != candidate:
+        return f"expected {candidate} on line 2"
+    if verdict == "not_yet":
+        return "Reviewer says not_yet; resolve the finding and request a fresh review"
+    if not any(line.strip() for line in lines[2:]) or parse_status_line("\n".join(lines[2:])):
+        return "expected one verdict followed by the review findings or reasons"
+    return None
+
+
+def require_review(brief, rid, front, head, protected, files):
+    request, report, candidate = review_files(brief.parent, rid, front, head)
+    mandatory = protected and LANE_ID.fullmatch(front["id"])
+    if not mandatory and not os.path.lexists(request) and not os.path.lexists(report):
+        files[str(request)] = files[str(report)] = None
+        return
+    if not request.is_file():
+        die(f"missing {request}; run mw new review <handback> --question <text> before asking", BLOCKED)
+    if not report.is_file():
+        die(f"review pending; save the Reviewer's final message to {report}", BLOCKED)
+    try:
+        text = evidence_text(request, files)
+        question = re.search(r"^Question: (\S.*)$", text, re.M)
+        if not question or text != review_request(brief, candidate, question[1], files):
+            die(f"{request} does not match the current brief and {candidate}", BLOCKED)
+        issue = review_issue(evidence_text(report, files), candidate)
+    except (OSError, ValueError) as e:
+        die(f"cannot read review evidence: {e}", BLOCKED)
+    if issue:
+        die(f"{report}: {issue}", BLOCKED)
+
 
 def cmd_accept(a):
     front = read_form(a.handback)[0]
     rid, d, checkout = repo_of_file(a.handback)
-    if not front.get("id") or not front.get("round"):
-        die(f"{a.handback} has no id or round")
-    bfront = read_form(latest_brief(Path(a.handback).parent))[0] if latest_brief(Path(a.handback).parent) else {}
-    where = next((p for p in (bfront.get("worktree"), checkout) if p and is_git(p)), None)
-    full = lambda rev: (sha(where, rev) or rev) if where and rev else rev
-    row = {"schema": 1, "at": now_iso(), "repo": rid, "id": front["id"], "round": int(front["round"]),
-           "decision": a.decision, "caught_by": a.caught_by, "preventable_by": a.preventable_by, "labels": a.label,
-           "note": a.note, "base": full(front.get("base")), "head": full(front.get("head")),
-           "status": front.get("status"), "receipt": a.receipt, "handback": os.path.realpath(a.handback),
-           "by": os.environ.get("PASEO_AGENT_ID")}
-    append_line(d / "accepts.jsonl", row)
+    lid = front.get("id", "")
+    if not front.get("round", "").isdigit():
+        die(f"{a.handback} needs a numeric round")
+    with locked_task(d, lid, deciding=front.get("round", "")) as (path, lane, parent):
+        brief = latest_brief(d / "lanes" / lid)
+        files = {} if a.decision == "ACCEPT" else None
+        bfront = read_form(brief, files)[0] if brief else {}
+        handback = os.path.realpath(a.handback)
+        agent = os.environ.get("PASEO_AGENT_ID")
+        if a.once or agent or a.decision == "ACCEPT":
+            require_current(handback, front, bfront)
+        where = next((p for p in (bfront.get("worktree"), checkout) if p and is_git(p)), None)
+        head = sha(where, front["head"]) if where and front.get("head") else None
+        base = sha(where, front["base"]) if where and front.get("base") else None
+        row = {"schema": 1, "at": now_iso(), "repo": rid, "id": lid, "round": int(front["round"]),
+               "decision": a.decision, "caught_by": a.caught_by, "preventable_by": a.preventable_by, "labels": a.label,
+               "note": a.note, "base": base or front.get("base"), "head": head or front.get("head"),
+               "status": front.get("status"), "receipt": a.receipt, "handback": handback, "by": agent}
+        takeover = {}
+        if a.takeover:
+            if (a.decision != "ACCEPT" or front.get("status") != "blocked" or not parent
+                    or parent["agent"] != agent):
+                die("only the assigned Lead can take over verification of a blocked Peer scope", BLOCKED)
+            for item in a.takeover:
+                aid, _, proof = item.partition("=")
+                if not re.fullmatch(r"A\d+", aid) or not proof or aid in takeover:
+                    die("use --takeover A1=receipt:PATH or A2=read:PATH:LINE once per unchecked criterion")
+                takeover[aid] = proof
+            row["takeover"] = takeover
+        if a.once:
+            if not head:
+                die("a notice needs a known handback commit", BLOCKED)
+            prior = [r for r in accepts_of(d) if r.get("id") == row["id"] and str(r.get("round")) == front["round"]]
+            if any(r.get("head") == row["head"] for r in prior):
+                if prior[-1].get("head") != row["head"] or prior[-1].get("decision") != a.decision:
+                    die("notice conflicts with a later or different decision; review it explicitly", BLOCKED)
+                print(f"already recorded {a.decision} {row['id']} r{row['round']} {row['head'][:12]}")
+                return PASS
+        # A replay needs no live worktree. Every new ACCEPT does, including a deliberate revision.
+        if a.decision == "ACCEPT":
+            if front.get("status") == "blocked" and not takeover:
+                die("blocked handback: request rework or take over the missing Peer checks with --takeover", BLOCKED)
+            evidence = {"files": files, "receipts": {}}
+            checked = check_handback(handback, brief, evidence, takeover)
+            if checked is None:
+                return FAIL
+            checked_front, checked_head, protected = checked
+            if checked_front != front or checked_head != head:
+                die("handback changed during acceptance", BLOCKED)
+            require_review(brief, rid, front, head, protected, files)
+            row.update(schema=2, evidence=evidence, binding=task_binding(d, lid))
+            issue, _ = accepted_evidence(row, brief, archived=False)
+            if issue:
+                die(issue, BLOCKED)
+        updated = None
+        if LANE_ID.fullmatch(lid) and lane.get("round") == front["round"] and task_binding(d, lid):
+            status, _ = lane_progress(lane, row, checkout, f"refs/heads/mw/{path.stem}")
+            if status != lane.get("status"):
+                updated = lane_table(path, lane, status=status)
+        append_line(d / "accepts.jsonl", row)
+        if updated is not None:
+            write_atomic(path, updated)
     print(f"recorded {a.decision} {front['id']} r{front['round']} caught_by={a.caught_by} in {d / 'accepts.jsonl'}")
     return PASS
+
+
+def merge_local(target, commit, *, land=False):
+    root = toplevel(os.getcwd())
+    if (git_try(root, "symbolic-ref", "-q", "HEAD") != f"refs/heads/{target}"
+            or git(root, "status", "--porcelain") or sha(root, "MERGE_HEAD")):
+        die(f"run in a clean worktree on {target}, with no merge in progress", BLOCKED)
+    before = sha(root, "HEAD")
+    if not commit or not before:
+        die("missing source or target commit", BLOCKED)
+    if land and git_code(root, "merge-base", "--is-ancestor", before, commit):
+        die("base moved; sync it into the goal and verify again", BLOCKED)
+    if before == commit or git_code(root, "merge-base", "--is-ancestor", commit, before) == 0:
+        print(f"already integrated {commit} on {target}")
+        return PASS
+    if git_code(root, "merge-base", "--is-ancestor", before, commit) and git_code(
+            root, "merge-tree", "--write-tree", before, commit):
+        die("merge preflight failed or conflicted; keep both branches and rework", BLOCKED)
+    if sha(root, "HEAD") != before or git_try(root, "symbolic-ref", "-q", "HEAD") != f"refs/heads/{target}":
+        die("target changed during preflight", BLOCKED)
+    # Never resolve the source branch again after verifying its exact commit.
+    if subprocess.call(["git", "merge", "--ff-only" if land else "--ff", "--no-edit", "--no-autostash",
+                        "--no-overwrite-ignore", commit], cwd=root):
+        die(f"merge failed; inspect git status on {target} (previous tip {before})", BLOCKED)
+    if git_code(root, "merge-base", "--is-ancestor", commit, "HEAD"):
+        die("merge did not include the verified commit", BLOCKED)
+    print(f"integrated {commit} on {target} at {sha(root, 'HEAD')}")
+    return PASS
+
+
+def cmd_integrate(a):
+    task = a.task
+    actor = os.environ.get("PASEO_AGENT_ID")
+    if not actor:
+        die("integration requires the assigned Paseo agent", BLOCKED)
+    rid, d, checkout = here_repo()
+    if re.fullmatch(r"G\d+", task):
+        with locked_goal(d, task) as (path, goal, _):
+            require_control(goal)
+            base = goal.get("base")
+            if not base or goal.get("branch") != f"mw/{task}" or base != config_at(checkout, "HEAD").get("base"):
+                die("goal branches do not match the repository", BLOCKED)
+            if a.sync_base:
+                return merge_local(goal["branch"], sha(checkout, f"refs/heads/{base}"))
+            if os.path.realpath(toplevel(os.getcwd())) != os.path.realpath(checkout):
+                die("land only from the main checkout", BLOCKED)
+            state = goal_state(path)
+            problems = goal_problems(state)
+            if problems or sha(checkout, f"refs/heads/{goal['branch']}") != state.get("tip"):
+                die("goal not ready: " + "; ".join(problems or ["goal moved"]), BLOCKED)
+            return merge_local(base, state["tip"], land=True)
+    if a.sync_base:
+        die("--sync-base requires a goal ID")
+    scope = SCOPE_ID.fullmatch(task)
+    with locked_task(d, task) as (path, row, parent):
+        brief = latest_brief(d / "lanes" / task)
+        binding = task_binding(d, task)
+        if not binding or not brief or brief.name != f"brief-r{binding['round']}.md":
+            die("need a current binding and brief", BLOCKED)
+        if scope:
+            if not parent or binding["by"] != actor or binding.get("parentRound") != parent["round"]:
+                die("stale Peer assignment", BLOCKED)
+        elif row.get("owner") != binding["agent"] or row.get("round") != str(binding["round"]):
+            die("stale Lead assignment", BLOCKED)
+        last = next((r for r in reversed(accepts_of(d)) if r.get("id") == task), {})
+        if (last.get("decision") != "ACCEPT" or last.get("repo") != rid or last.get("round") != binding["round"]
+                or last.get("binding") != binding or last.get("by") != actor):
+            die(f"need your current ACCEPT for {task}", BLOCKED)
+        if last.get("status") == "blocked" and not last.get("takeover"):
+            die("blocked handback accepted without takeover evidence", BLOCKED)
+        issue, documents = accepted_evidence(last, brief, archived=False)
+        if issue:
+            die(issue, BLOCKED)
+        front = parse_form(documents[str(brief)])[0]
+        wt = front["worktree"]
+        branch = f"refs/heads/mw/{task}"
+        head = last["head"]
+        if (not is_git(wt) or main_root(wt) != checkout or git_try(wt, "symbolic-ref", "-q", "HEAD") != branch
+                or sha(checkout, branch) != head or git(wt, "status", "--porcelain")):
+            die(f"need the clean accepted worktree at {head}", BLOCKED)
+        if row.get("status") == "blocked":
+            die("lane is blocked", BLOCKED)
+        if scope:
+            return merge_local(f"mw/{scope.group(1)}", head)
+        updated = lane_table(path, row, status="merged")
+        merge_local(f"mw/{path.stem}", head)
+        if row.get("status") != "merged":
+            write_atomic(path, updated)
+        return PASS
 
 
 def cmd_wt_check(a):
@@ -1266,8 +1790,11 @@ def cmd_wt_check(a):
         problems.append(f"HEAD has commits that {a.target} lacks")
     verdict = "FAIL" if problems else "PASS"
     record = home() / "guard" / "wt-check" / (hashlib.sha256(wt.encode()).hexdigest() + ".json")
-    write_atomic(record, json.dumps({"path": wt, "head": head, "target": a.target, "verdict": verdict,
-                                     "problems": problems, "at": now_iso()}) + "\n")
+    try:
+        write_atomic(record, json.dumps({"path": wt, "head": head, "target": a.target, "verdict": verdict,
+                                         "problems": problems, "at": now_iso()}) + "\n")
+    except OSError as e:
+        die(f"cannot record wt-check; keep the worktree: {e}", BLOCKED)
     if problems:
         print(f"REFUSED wt-check {wt}: " + "; ".join(problems))
         return FAIL
@@ -1296,12 +1823,80 @@ def last_tick(d, gid):
     return best
 
 
+def tick_ids(sections):
+    ticks = " ".join(sections.get("ticks", []))
+    heartbeat = re.search(r"heartbeat id:\s*([\w-]+)", ticks)
+    return heartbeat.group(1) if heartbeat else None, re.findall(r"schedule id:\s*([\w-]+)", ticks)
+
+
+def decisions_by_round(d):
+    return {(r.get("id"), str(r.get("round"))): r for r in accepts_of(d)}
+
+
+def control_goals(d, actor=None, *, checkout=None, rounds=None):
+    decisions = {} if actor else decisions_by_round(d)
+    for path, front, sections in goals_of(d):
+        lanes = [{k: row.get(k, "") for k in ("lane", "owner", "round", "status")}
+                 for row in table(sections.get("lanes", [])) if LANE_ID.fullmatch(row.get("lane", ""))]
+        if actor and front.get("supervisor") != actor and not any(r["owner"] == actor for r in lanes):
+            continue
+        if (not re.fullmatch(r"G\d+", path.stem) or front.get("id") != path.stem or front.get("repo") != d.name
+                or front.get("status") not in GOAL_OPEN + GOAL_DONE):
+            die(f"invalid goal header in {path}", BLOCKED)
+        if not actor:  # STOP uses the table even if the binding is damaged.
+            for lane in lanes:
+                lid = lane["lane"]
+                lane["binding"] = task_binding(d, lid)
+                last = decisions.get((lid, rounds.get(lid)), {})
+                tip = "refs/heads/" + (front.get("branch") or f"mw/{path.stem}")
+                lane["status"], _ = lane_progress(lane, last, checkout, tip)
+        heartbeat, schedules = tick_ids(sections)
+        yield {"id": path.stem, "supervisor": front.get("supervisor"), "active": front["status"] in GOAL_ACTIVE,
+               "status": front["status"], "lanes": lanes, "heartbeat": heartbeat, "schedules": schedules}
+
+
+def control_state():
+    """Read-only input to mw-guard. Resolve linked worktrees by their main checkout, not their branch name."""
+    common = git_try(os.getcwd(), "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not common:
+        die("cannot establish the current checkout", BLOCKED)
+    checkout = Path(common).resolve().parent
+    records = [p for p in (home() / "repos").glob("*/repo.json")
+               if Path(json.loads(p.read_text())["checkout"]).resolve() == checkout]
+    if not records and not config_at(checkout, "HEAD").get("repo_id"):
+        return None
+    if len(records) != 1:
+        die("missing or ambiguous checkout registration", BLOCKED)
+    d = records[0].parent
+    rounds, scopes = {}, {}
+    for folder in (d / "lanes").glob("G*-*"):
+        if LANE_ID.fullmatch(folder.name) or SCOPE_ID.fullmatch(folder.name):
+            brief = latest_brief(folder)
+            if brief:
+                current = read_form(brief)[0]
+                rounds[folder.name] = current.get("round", "") if current.get("id") == folder.name else ""
+                if SCOPE_ID.fullmatch(folder.name):
+                    scopes[folder.name] = task_binding(d, folder.name)
+    goals = list(control_goals(d, checkout=checkout, rounds=rounds))
+    return {"repo": d.name, "checkout": str(checkout), "goals": goals, "rounds": rounds, "scopes": scopes}
+
+
 def cmd_status(a):
+    if a.stop_targets:
+        # STOP must still reach known agents when a worktree is gone or the session started outside Git.
+        actor = os.environ.get("PASEO_AGENT_ID") or die("stop targets require PASEO_AGENT_ID", BLOCKED)
+        goals = [g for record in (home() / "repos").glob("*/repo.json") for g in control_goals(record.parent, actor)]
+        print(json.dumps({"repo": None, "checkout": None, "goals": goals, "rounds": {}}))
+        return PASS
+    if a.control:
+        print(json.dumps(control_state()))
+        return PASS
     if a.goal:
         return status_goal(a.goal)
     rid, d, checkout = here_repo()
     stacks = config_at(checkout, "HEAD").get("max_stacks", 3)
     working, shown = 0, 0
+    decisions = decisions_by_round(d)
     print(f"mw status {rid} ({checkout})")
     for f, front, sections in goals_of(d):
         status = front.get("status", "?")
@@ -1310,7 +1905,14 @@ def cmd_status(a):
         shown += 1
         sup = front.get("supervisor", "")
         lanes = [r for r in table(sections.get("lanes", [])) if LANE_ID.match(r.get("lane", ""))]
-        busy = sum(1 for r in lanes if r.get("status") == "working")
+        busy = 0
+        for row in lanes:
+            if row.get("status") != "working":
+                continue
+            brief = latest_brief(d / "lanes" / row["lane"])
+            rnd = brief.stem.removeprefix("brief-r") if brief else None
+            if (row["lane"], rnd) not in decisions:
+                busy += 1
         working += busy
         warn = "" if sup and not re.match(r"^<.*>$", sup) else "  WARN no supervisor: ask the Owner who acts on it"
         print(f"  {front.get('id', f.stem)} {status:<13} supervisor {sup or '-'}  last tick {last_tick(d, f.stem) or '-'}"
@@ -1328,15 +1930,35 @@ def status_goal(gid):
         die(f"no goal {path}")
     st = goal_state(path)
     front = st["front"]
+    verdict = "NOT_READY" if goal_problems(st) else "READY_TO_LAND"
     out = [f"{st['id']} {front.get('status', '?')} supervisor {front.get('supervisor', '-')} branch "
-           f"{front.get('branch')} @ {(st['tip'] or '-')[:12]}"]
+           f"{front.get('branch')} @ {(st['tip'] or '-')[:12]}  {verdict}"]
     out += [f"  problem: {p}" for p in st["problems"]]
+    # Last follow-up between these agents, not a claim about the current round or a live queue.
+    sent, received = {}, set()
+    try:
+        events = read_jsonl(home() / "guard" / "delivery.jsonl")
+    except (OSError, UnicodeError):
+        events = []  # Optional diagnostics must not hide the goal or its decisions.
+    for event in events:
+        if not isinstance(event, dict) or event.get("by") != front.get("supervisor"):
+            continue
+        target, mid = event.get("to"), event.get("messageId")
+        if not isinstance(target, str) or not isinstance(mid, str):
+            continue
+        if event.get("state") == "queued":
+            sent[target] = mid
+        elif event.get("state") == "received":
+            received.add((target, mid))
     for lane in st["lanes"]:
-        hb = sorted((d / "lanes" / lane["id"]).glob("handback-r*.md"))
-        hb_status = read_form(hb[-1])[0].get("status", "?") if hb else "-"
-        dec = lane["decisions"][-1] if lane["decisions"] else "-"
+        hb = d / "lanes" / lane["id"] / f"handback-r{lane['round']}.md"
+        hb_status = lane.get("handback_status") or (read_form(hb)[0].get("status", "?") if hb.is_file() else "-")
+        dec = lane["decision"] or "-"
+        mid = sent.get(lane["owner"])
+        delivery = "received" if (lane["owner"], mid) in received else "queued"
+        last = f" · last send {delivery} {mid}" if mid else ""
         out.append(f"  {lane['id']} r{lane['round'] or '?'} {lane['status']:<11} owner {lane['owner'] or '-'} "
-                   f"handback {hb_status} decision {dec}{' merged' if lane['merged'] else ''}")
+                   f"handback {hb_status} decision {dec}{last}")
     met = [k for k, v in st["ds"].items() if not v["missing"]]
     out.append(f"  D met {len(met)}/{len(st['ds'])}: {', '.join(met) or '-'}")
     for k, v in st["ds"].items():
@@ -1397,10 +2019,11 @@ def cmd_new(a):
         text = fill("brief.md", {"id": a.id, "round": rnd, "base": base, "branch": f"mw/{a.id}", "worktree": wt,
                                  "handback": str(folder / f"handback-r{rnd}.md")})
         path = folder / f"brief-r{rnd}.md"
-        try:
-            create_excl(path, text)
-        except FileExistsError:
-            die(f"{path} exists")
+        with locked_task(d, a.id):
+            try:
+                create_excl(path, text)
+            except FileExistsError:
+                die(f"{path} exists")
         print(path)
         return PASS
     if a.what == "handback":
@@ -1423,31 +2046,58 @@ def cmd_new(a):
             die(f"{path} exists")
         print(path)
         return PASS
-    die("mw new goal | brief <id> --base <ref> | handback <brief>")
+    if a.what == "review":
+        if not a.id or not (a.question or "").strip() or len(a.question.splitlines()) != 1:
+            die("mw new review <handback> --question <one question>")
+        rid, d, _ = repo_of_file(a.id)
+        front = read_form(a.id)[0]
+        if not front.get("round", "").isdigit():
+            die(f"{a.id} needs a numeric round")
+        lid = front.get("id", "")
+        with locked_task(d, lid, deciding=front.get("round", "")):
+            brief = latest_brief(d / "lanes" / lid)
+            bfront = read_form(brief)[0] if brief else {}
+            require_current(os.path.realpath(a.id), front, bfront)
+            checked = check_handback(a.id, brief)
+            if checked is None:
+                return FAIL
+            current, head, _ = checked
+            if current != front:
+                die("handback changed during review request", BLOCKED)
+            path, report, candidate = review_files(brief.parent, rid, front, head)
+            text = review_request(brief, candidate, a.question.strip())
+            try:
+                create_excl(path, text)
+            except FileExistsError:
+                die(f"{path} exists; reuse the request for this candidate", BLOCKED)
+        print(f"Send {path} to the Reviewer; save the final message verbatim to {report}")
+        return PASS
+    die("mw new goal | brief <id> --base <ref> | handback <brief> | review <handback> --question <text>")
 
 
 def set_front(path, key, value):
     text = Path(path).read_text()
-    new = re.sub(rf"^({re.escape(key)}:)[^\n]*?(\s+#.*)?$", lambda m: f"{m.group(1)} {value}" +
-                 (f"  {m.group(2).strip()}" if m.group(2) else ""), text, count=1, flags=re.M)
-    write_atomic(path, new)
+    header, sep, body = text.partition("\n---\n")
+    new, count = re.subn(rf"^({re.escape(key)}:)[^\n]*?([ \t]+#.*)?$", lambda m: f"{m.group(1)} {value}" +
+                         (f"  {m.group(2).strip()}" if m.group(2) else ""), header, flags=re.M)
+    if not sep or count != 1:
+        die(f"expected one {key} in the header of {path}", BLOCKED)
+    write_atomic(path, new + sep + body)
 
 
 def cmd_halt(a):
-    rid, d, checkout = here_repo()
-    path = d / "goals" / f"{a.goal}.md"
-    if not path.exists():
-        die(f"no goal {path}")
-    front, sections = read_form(path)
+    _, d, _ = here_repo()
+    with locked_goal(d, a.goal) as (path, front, sections):
+        require_control(front, GOAL_OPEN + [a.mark])
+        if front["status"] != a.mark:
+            set_front(path, "status", a.mark)
     owners = [r.get("owner", "") for r in table(sections.get("lanes", []))]
-    owners = [o for o in owners if o and o != "-" and not o.startswith("<")]
-    ticks = " ".join(sections.get("ticks", []))
-    heartbeat = re.search(r"heartbeat id:\s*([\w-]+)", ticks)
-    schedules = re.findall(r"schedule id:\s*([\w-]+)", ticks)
+    owners = list(dict.fromkeys(o for o in owners if o and o != "-" and not o.startswith("<")))
+    heartbeat, schedules = tick_ids(sections)
     sup = front.get("supervisor", "")
     print(f"STOP {a.goal}. In the goal's owner agent (MCP), in this order:")
     if heartbeat:
-        print(f"  delete_heartbeat {{ id: {heartbeat.group(1)} }}")
+        print(f"  delete_heartbeat {{ id: {heartbeat} }}")
     for s in schedules:
         print(f"  pause_schedule {{ id: {s} }}")
     for o in owners:
@@ -1459,8 +2109,7 @@ def cmd_halt(a):
         print(f"  paseo schedule pause {s}")
     if sup and not sup.startswith("<"):
         print(f"  paseo archive {sup}   # ends its heartbeat (X32); its lanes' worktrees and branches stay")
-    set_front(path, "status", a.mark)
-    print(f"marked {a.goal} {a.mark}; evidence, branches and receipts are kept")
+    print(f"marked {a.goal} {a.mark}; agent stops unconfirmed; evidence, branches and receipts are kept")
     return PASS
 
 
@@ -1478,45 +2127,59 @@ def secret_hits(lines, allow):
     return hits
 
 
+def push_grant(p5, sections, grants, remote, branch):
+    """Require a complete, affirmative Owner sentence for this target, not a substring of a refusal."""
+    owner = quoted(sections.get("from the owner", []))
+    sentences = {s for line in owner for s in re.split(r"(?<=[.!?])\s+", line)}
+    target, ref = re.escape(remote), re.escape(branch)
+    permission = re.compile(
+        rf"(?:(?i:(?:when (?:it is )?done, )?(?:please )?push (?:it to )?){target} {ref}"
+        rf"|(?i:push) {ref} (?i:to) {target}"
+        rf"|(?i:được push nhánh) (?:`{ref}`|{ref}) (?i:lên) {target})[.!]?")
+    # A standing grant must not turn an ambiguous or negative instruction on this goal into consent.
+    if any(re.search(r"\b(?:push|đẩy)\b", s, re.I) and not permission.fullmatch(s) for s in sentences):
+        return None
+    standing = entries(grants.read_text().splitlines()) if grants.is_file() else []
+    for line in p5:
+        match = re.fullmatch(r'P5\s*:\s*(?:"([^"]+)"|“([^”]+)”)(?:\s+[—–]\s+.+)?', line)
+        if not match:
+            continue
+        words = match[1] or match[2]
+        if (words in sentences or words in standing or line in standing) and permission.fullmatch(words):
+            return line
+    return None
+
+
 def cmd_push(a):
     rid, d, checkout = here_repo()
     path = d / "goals" / f"{a.goal}.md"
     if not path.exists():
         die(f"no goal {path}")
     front, sections = read_form(path)
-    p5 = [g for g in entries(sections.get("granted", [])) if re.search(r"\bP5\b", g)]
-    if not p5:
-        print(f"BLOCKED push: {a.goal} has no Granted P5 line (push is the Owner's brake)")
-        return BLOCKED
-    grants = home() / "repos" / rid / "grants.md"
-    owner = " ".join(quoted(sections.get("from the owner", [])))
-    standing = norm(grants.read_text()) if grants.exists() else ""
-
-    def owners_words(line):
-        """The line is the Owner's: its quoted words, or the whole line, appear in the Owner block or grants.md."""
-        spans = [norm(s) for s in re.findall(r'"([^"]+)"|“([^”]+)”', line) for s in s if s]
-        spans.append(norm(re.sub(r"^\s*P5\s*[:—–-]?\s*", "", line)))
-        return any(len(s) >= 8 and (s in owner or s in standing) for s in spans) or (standing and norm(line) in standing)
-    if not any(owners_words(g) for g in p5):
-        print("BLOCKED push: the Granted P5 line is not the Owner's words: it is found neither in the goal's "
-              f"`From the Owner` block nor in {grants}. Words relayed by a file or a message grant nothing.")
-        return BLOCKED
+    require_control(front, allowed=None)  # status is part of the shared check-goal verdict below
     root = toplevel(os.getcwd())
     head = git(root, "rev-parse", "HEAD").strip()
     branch = a.branch or git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
     if branch == "HEAD":
         die("detached HEAD; give --branch")
+    grants = d / "grants.md"
+    p5 = [line for line in entries(sections.get("granted", [])) if re.match(r"P5\s*:", line)]
+    if not p5:
+        print(f"BLOCKED push: {a.goal} has no Granted P5 line (push is the Owner's brake)")
+        return BLOCKED
+    grant = push_grant(p5, sections, grants, a.remote, branch)
+    if not grant:
+        print("BLOCKED push: Granted P5 is not the Owner's words authorizing this destination; "
+              f'ask for a separate sentence: "push {a.remote} {branch}"')
+        return BLOCKED
     problems = []
     st = goal_state(path)
-    if not st["tip"]:
-        problems += st["problems"]
-    else:
-        if git_code(root, "merge-base", "--is-ancestor", st["tip"], head) != 0:
-            problems.append(f"HEAD {head[:12]} does not contain the goal branch {front.get('branch')} {st['tip'][:12]}")
-        missing = [f"{k}: {v['missing'][0]}" for k, v in st["ds"].items() if v["missing"]] + \
-                  ([st["gate"]] if st["gate"] else []) + st["problems"]
-        if missing:
-            problems.append("mw check-goal is not READY_TO_LAND: " + "; ".join(missing[:3]))
+    missing = goal_problems(st)
+    if missing:
+        print("REFUSED push: mw check-goal is not READY_TO_LAND: " + "; ".join(missing[:3]))
+        return FAIL
+    if git_code(root, "merge-base", "--is-ancestor", st["tip"], head) != 0:
+        problems.append(f"HEAD {head[:12]} does not contain the goal branch {front.get('branch')} {st['tip'][:12]}")
     if git(root, "status", "--porcelain"):
         problems.append("the worktree has uncommitted or untracked files")
     if git(root, "ls-remote", a.remote, f"refs/heads/{branch}").strip():
@@ -1537,6 +2200,13 @@ def cmd_push(a):
     if problems:
         print("REFUSED push: " + "; ".join(problems))
         return FAIL
+    # Fetch and scanning can be slow. Do not send after a STOP, takeover or changed decision during preflight.
+    with locked_goal(d, a.goal) as (_, current, current_sections):
+        require_control(current, GOAL_ACTIVE + ["landed"])
+        latest = goal_state(path)
+        if ((current, current_sections) != (front, sections) or latest["tip"] != st["tip"] or goal_problems(latest)
+                or push_grant(p5, current_sections, grants, a.remote, branch) != grant):
+            die("goal changed during push checks; recheck before pushing", BLOCKED)
     pushed = subprocess.run(["git", "-C", root, "push", a.remote, f"HEAD:refs/heads/{branch}"],
                             capture_output=True, text=True, env=dict(os.environ, MW_PUSH_GOAL=a.goal))
     if pushed.returncode != 0:
@@ -1547,7 +2217,7 @@ def cmd_push(a):
         print(f"REFUSED push: {a.remote} names {remote[0][:12] if remote else 'nothing'} for {branch}, not {head[:12]}")
         return FAIL
     append_line(d / "pushes.jsonl", {"at": now_iso(), "goal": a.goal, "root": root, "remote": a.remote,
-                                     "branch": branch, "head": head, "commits": len(outgoing), "granted": p5})
+                                     "branch": branch, "head": head, "commits": len(outgoing), "granted": [grant]})
     print(f"OK pushed {head[:12]} to {a.remote} {branch} ({len(outgoing)} commits); ls-remote agrees")
     return PASS
 
@@ -1683,15 +2353,21 @@ def cmd_doctor(a):
         config = json.loads((paseo_home / "config.json").read_text())
     except (OSError, ValueError) as e:
         say("FAIL", f"cannot read {paseo_home / 'config.json'}: {e}")
-    tools = config.get("daemon", {}).get("tools", {}).get("enabled")
-    if tools is None:
-        tools = config.get("daemon", {}).get("mcp", {}).get("injectIntoAgents")
-    say("ok" if tools is not False else "FAIL", "Paseo tools for agents " + ("on" if tools is not False else
-                                                                             "off: daemon.tools.enabled"))
+    daemon = config.get("daemon", {})
+    tools = daemon.get("tools", {})
+    enabled = tools.get("enabled", daemon.get("mcp", {}).get("injectIntoAgents"))
+    if enabled is False:
+        key = "tools.enabled" if "enabled" in tools else "mcp.injectIntoAgents"
+        say("FAIL", f"Paseo tools for agents off: daemon.{key}")
+    else:
+        groups = tools.get("groups", {})
+        for group in ("orchestration", "schedules"):
+            on = groups.get(group) is not False
+            say("ok" if on else "FAIL", f"daemon.tools.groups.{group} {'on' if on else 'off'}")
     say("ok" if config.get("agents", {}).get("resumeOnStartup") else "warn",
         "agents.resumeOnStartup " + ("on" if config.get("agents", {}).get("resumeOnStartup") else "off"))
     providers = config.get("agents", {}).get("providers", {})
-    profiles = {p.get("id"): p for p in config.get("daemon", {}).get("agentProfiles", [])}
+    profiles = {p.get("id"): p for p in daemon.get("agentProfiles", [])}
     slice_roles = ROLES_SLICE[1] + (ROLES_SLICE[2] if f"mw-director" in providers else [])
     room = home() / "pi-room"
     for role in slice_roles:
@@ -1828,18 +2504,39 @@ def main(argv=None):
     ac.add_argument("--caught-by", required=True, choices=CAUGHT_BY)
     ac.add_argument("--preventable-by", choices=PREVENTABLE_BY)
     ac.add_argument("--label", action="append", default=[], choices=LABELS)
+    ac.add_argument("--once", action="store_true", help="record a notice once per lane, round and commit")
     ac.add_argument("--receipt")
+    ac.add_argument("--takeover", action="append", metavar="A#=PROOF",
+                    help="Lead only: cover each unchecked Peer criterion with receipt:PATH or read:PATH:LINE")
     ac.add_argument("--note")
     w = sub.add_parser("wt-check", help="whether a worktree can be archived without losing anything")
     w.add_argument("dir")
     w.add_argument("--target", required=True)
     s = sub.add_parser("status", help="unfinished goals of this repository, or one goal in 30 lines")
-    s.add_argument("--goal")
-    n = sub.add_parser("new", help="a goal, brief or handback from its template")
-    n.add_argument("what", choices=["goal", "brief", "handback"])
-    n.add_argument("id", nargs="?", help="brief: the lane or scope id; handback: the brief file")
+    view = s.add_mutually_exclusive_group()
+    view.add_argument("--goal")
+    view.add_argument("--control", action="store_true", help="read-only repository goal state for mw-guard (JSON)")
+    view.add_argument("--stop-targets", action="store_true", help="recorded stop targets for this agent, independent of Git")
+    n = sub.add_parser("new", help="a goal, brief, handback or review request from its template")
+    n.add_argument("what", choices=["goal", "brief", "handback", "review"])
+    n.add_argument("id", nargs="?", help="brief: lane or scope id; handback: brief file; review: handback file")
+    n.add_argument("--question", help="review: one question that could change the decision")
     n.add_argument("--base")
     n.add_argument("--worktree")
+    profile = sub.add_parser("profile", help="validated create_agent arguments from your last list_profiles")
+    profile.add_argument("id")
+    integrate = sub.add_parser("integrate", help="merge an accepted task into its parent, or land a verified goal locally")
+    integrate.add_argument("task")
+    integrate.add_argument("--sync-base", action="store_true", help="merge the local base into a goal before rechecking")
+    bind = sub.add_parser("bind", help="assign a Lead to a lane or a Peer to a scope, including REWORK")
+    bind.add_argument("task")
+    bind.add_argument("--agent", required=True)
+    bind.add_argument("--round", required=True, type=int)
+    active = sub.add_parser("check-active", help="check goal status and Supervisor before a tick or recovery")
+    active.add_argument("--goal", required=True)
+    take = sub.add_parser("takeover", help="after Owner approval, replace the named Supervisor with this one")
+    take.add_argument("--goal", required=True)
+    take.add_argument("--from", dest="previous", required=True)
     ha = sub.add_parser("halt", help="STOP a goal: the steps for the owner agent and for the terminal")
     ha.add_argument("--goal", required=True)
     ha.add_argument("--mark", choices=["cancelled", "waiting_owner"], default="cancelled")
@@ -1861,7 +2558,8 @@ def main(argv=None):
     return {"verify": cmd_verify, "recheck": cmd_recheck, "delta": cmd_delta, "check-brief": cmd_check_brief,
             "check-handback": cmd_check_handback, "check-goal": cmd_check_goal, "accept": cmd_accept,
             "wt-check": cmd_wt_check, "status": cmd_status, "new": cmd_new, "halt": cmd_halt, "push": cmd_push,
-            "stats": cmd_stats, "doctor": cmd_doctor}[a.cmd](a)
+            "check-active": cmd_check_active, "takeover": cmd_takeover, "bind": cmd_bind,
+            "profile": cmd_profile, "integrate": cmd_integrate, "stats": cmd_stats, "doctor": cmd_doctor}[a.cmd](a)
 
 
 if __name__ == "__main__":

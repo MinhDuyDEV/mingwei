@@ -44,6 +44,7 @@ class Sandbox:
                         GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
                         GIT_COMMITTER_EMAIL="t@t", PYTHONDONTWRITEBYTECODE="1")
         self.env.pop("PASEO_AGENT_ID", None)
+        self.env.pop("MW_ROLE", None)
 
     def close(self):
         shutil.rmtree(self.root, ignore_errors=True)
@@ -259,6 +260,11 @@ class WtCheck(Case):
         out = self.ok(self.s.mw("wt-check", self.wt, "--target", "main"), code)
         return out.stdout, json.loads(self.record.read_text())
 
+    def test_unwritable_receipt_blocks_cleanup(self):
+        self.record.parent.mkdir(parents=True, exist_ok=True)
+        self.record.mkdir()  # even an administrator cannot replace a directory with a file
+        self.ok(self.s.mw("wt-check", self.wt, "--target", "main"), 3)
+
     def test_each_thing_removal_would_lose(self):
         self.assertEqual(self.check(0)[1]["verdict"], "PASS")
         (self.wt / ".gitignore").write_text("__pycache__/\nsecret.env\nout/\n")
@@ -310,9 +316,9 @@ class Delta(Case):
 class Goal:
     """G01 of repository app, as a Supervisor and its Leads leave it on disk and in git."""
 
-    def __init__(self, s, ds=None, granted=None, owner=None, remote=False):
+    def __init__(self, s, ds=None, granted=None, owner=None, remote=False, conf=None):
         self.s = s
-        self.repo = s.repo(files={"calc.py": CALC, "tests/__init__.py": "", "tests/test_calc.py": TEST})
+        self.repo = s.repo(files={"calc.py": CALC, "tests/__init__.py": "", "tests/test_calc.py": TEST}, conf=conf)
         if remote:
             self.origin = s.root / "origin.git"
             s.git(s.root, "init", "-q", "--bare", "-b", "main", str(self.origin))
@@ -494,15 +500,7 @@ class CheckHandback(Case):
 
     def test_a_p7_path_under_checks_added_only_warns(self):
         s = self.s
-        r = s.repo(files={"calc.py": CALC, "tests/__init__.py": "", "tests/test_calc.py": TEST},
-                   conf={"protected": {"P7": ["tests/**"]}})
-        s.mw("status", cwd=r)
-        g = Goal.__new__(Goal)
-        g.s, g.repo, g.d, g.lanes = s, r, s.mwh / "repos" / "app", {}
-        g.ds, g.owner, g.granted = [f"- D1 x — `{GATE_FULL}`"], "Add mul to calc.", []
-        g.path = g.d / "goals" / "G01.md"
-        s.git(r, "branch", "mw/G01")
-        g.write()
+        g = Goal(s, conf={"protected": {"P7": ["tests/**"]}})
         lane = g.lane("G01-a", extra="- tests/test_calc.py — test_mul catches a wrong product; passes at head\n")
         out = self.ok(s.mw("check-handback", lane["handback"]))
         self.assertIn("WARN touches P7: tests/test_calc.py: named under Checks added", out.stdout)
@@ -514,6 +512,20 @@ class CheckHandback(Case):
 
 
 class CheckBrief(Case):
+    def test_multiple_receipt_commands_warn_but_remain_alternatives(self):
+        g = Goal(self.s)
+        lane = g.lane("G01-a", asks=[
+            f"A1 product — `python3 -m unittest tests.test_calc` or `{GATE_FULL}` (serves D1; proof: receipt)",
+            f"A2 `add` and `mul` pass their examples — `{GATE_FULL}` (serves D1)",
+            "A3 `add` and `mul` remain public (serves D1; proof: read)",
+        ])
+        out = self.ok(self.s.mw("check-brief", lane["brief"]))
+        self.assertEqual([line.split(":")[0] for line in out.stdout.splitlines() if line.startswith("WARN A")],
+                         ["WARN A1"])
+        hb = lane["handback"]
+        hb.write_text(hb.read_text().replace(f"A3: met — receipt: {lane['receipt']}", "A3: met — read: calc.py:1, calc.py:4"))
+        g.accept("G01-a")
+
     def test_valid_retold_wider_unknown_d_and_part(self):
         g = Goal(self.s, granted=['- P1: "you may reset the test database" — tests, 2026-12-09'])
         lane = g.lane("G01-a", granted='- P1: "you may reset the test database" — tests, 2026-12-09')
@@ -539,6 +551,115 @@ class CheckGoal(Case):
     def test_ready(self):
         g = Goal(self.s).ready()
         self.assertIn("READY_TO_LAND G01", self.check(g, 0))
+
+    def test_accepted_evidence_is_bound_even_after_worktree_removal(self):
+        g = Goal(self.s)
+        lane = g.lane("G01-a")
+        hb, brief = lane["handback"], lane["brief"]
+        external = self.s.root / "fixture.txt"
+        external.write_text("data")
+        verified = self.ok(self.s.mw("verify", "--input", "calc.py", "--input", external, "--artifact", external,
+                                     "--", *shlex.split(GATE_FULL), cwd=lane["wt"]))
+        receipt = Path(last_path(verified))
+        hb.write_text(hb.read_text().replace(lane["receipt"], str(receipt)))
+        self.ok(self.s.mw("new", "review", hb, "--question", "Does zero work?"))
+        request, report = hb.with_name("review-brief-r1.md"), hb.with_name("review-r1.md")
+        report.write_text(f"HANDBACK inline ok\n{request.read_text().splitlines()[0]}\nRead calc.py:3.\n")
+        g.accept("G01-a")
+        g.merge("G01-a")
+        g.gate()
+        self.s.git(g.repo, "worktree", "remove", lane["wt"])
+        self.check(g, 0)
+        r = json.loads(receipt.read_text())
+        for path in (brief, hb, receipt, request, report, Path(r["log"]), Path(r["artifacts"][0]["path"]), external):
+            with self.subTest(changed=path.name):
+                original = path.read_bytes()
+                try:
+                    path.write_bytes(original + b"\n")  # even a still-parseable substitution changes the evidence
+                    self.assertIn("G01-a r1", self.check(g, 1))
+                finally:
+                    path.write_bytes(original)
+        report.unlink()
+        self.check(g, 1)
+
+    def test_late_review_is_not_covered_by_a_previous_accept(self):
+        g = Goal(self.s).ready()
+        lane = g.lanes["G01-a"]
+        report = lane["handback"].with_name("review-r1.md")
+        report.write_text("HANDBACK inline not_yet\n")
+        self.check(g, 1)
+        report.unlink()
+        self.check(g, 0)
+
+    def test_lost_brief_cannot_hide_a_lane_when_another_also_serves_d1(self):
+        g = Goal(self.s).ready()
+        lane = g.lane("G01-b", files={"README.md": "notes"})
+        g.accept("G01-b")
+        g.merge("G01-b")
+        g.gate()
+        lane["brief"].unlink()
+        self.assertIn("G01-b r1", self.check(g, 1))
+
+    def test_legacy_accept_warns_but_is_not_rewritten_or_rejected(self):
+        g = Goal(self.s).ready()
+        log = g.d / "accepts.jsonl"
+        row = json.loads(log.read_text())
+        row.pop("evidence", None)
+        row["schema"] = 1
+        log.write_text(json.dumps(row) + "\n")
+        before = log.read_bytes()
+        result = self.ok(self.s.mw("check-goal", g.path))
+        self.assertIn("WARN", result.stdout + result.stderr)
+        self.assertEqual(log.read_bytes(), before)
+
+    def test_stopped_goal_keeps_its_evidence_but_is_not_ready(self):
+        g = Goal(self.s).ready()
+        self.ok(self.s.mw("halt", "--goal", "G01", cwd=g.repo))
+        self.assertIn("cancelled", self.check(g, 1))
+        status = self.ok(self.s.mw("status", "--goal", "G01", cwd=g.repo)).stdout
+        self.assertIn("NOT_READY", status)
+        self.assertIn("problem: goal status cancelled", status)
+        self.assertIn("D met 1/1", status)
+        self.assertIn("gate.full: PASS", status)
+        cancelled = g.path.read_text()
+        for state in ("waiting_owner", "abandoned", "unknown"):
+            with self.subTest(state=state):
+                g.path.write_text(cancelled.replace("status: cancelled", f"status: {state}"))
+                self.assertIn(state, self.check(g, 1))
+
+    def test_latest_decision_in_the_current_round_controls_readiness(self):
+        g = Goal(self.s).ready()
+        lane = g.lanes["G01-a"]
+        for decision in ("REWORK", "BLOCKED"):
+            with self.subTest(decision=decision):
+                self.ok(self.s.mw("accept", lane["handback"], "--decision", decision, "--caught-by", "review"))
+                self.assertIn(decision, self.check(g, 1))
+                status = self.ok(self.s.mw("status", "--goal", "G01", cwd=g.repo)).stdout
+                self.assertIn(f"decision {decision}", status)
+                self.assertIn("D met 0/1", status)
+                g.accept("G01-a")
+                self.check(g, 0)
+        rows = [json.loads(line) for line in (g.d / "accepts.jsonl").read_text().splitlines()]
+        self.assertEqual([r["decision"] for r in rows], ["ACCEPT", "REWORK", "ACCEPT", "BLOCKED", "ACCEPT"])
+
+    def test_a_late_decision_cannot_override_the_current_round(self):
+        g = Goal(self.s).ready()
+        lane = g.lanes["G01-a"]
+        old = lane["handback"]
+        lane["round"] = 2
+        lane["handback"] = old.with_name("handback-r2.md")
+        brief = lane["brief"].read_text().replace("round: 1", "round: 2").replace(old.name, lane["handback"].name)
+        lane["brief"].with_name("brief-r2.md").write_text(brief)
+        g.write()
+        self.check(g, 1)
+        status = self.ok(self.s.mw("status", "--goal", "G01", cwd=g.repo)).stdout
+        self.assertIn("handback - decision -", status)
+        lane["handback"].write_text(old.read_text().replace("round: 1", "round: 2"))
+        g.accept("G01-a")
+        self.ok(self.s.mw("accept", old, "--decision", "REWORK", "--caught-by", "review"))
+        status = self.ok(self.s.mw("status", "--goal", "G01", cwd=g.repo)).stdout
+        self.assertIn("decision ACCEPT", status)
+        self.check(g, 0)
 
     def test_no_accept_and_a_gate_receipt_at_another_head(self):
         g = Goal(self.s)
@@ -619,11 +740,88 @@ class Status(Case):
         g = Goal(self.s).ready()
         out = self.ok(self.s.mw("status", "--goal", "G01", cwd=g.repo)).stdout
         self.assertLessEqual(len(out.splitlines()), 30)
+        self.assertIn("READY_TO_LAND", out)
         self.assertIn("G01-a r1 merged", out)
         self.assertIn("D met 1/1", out)
 
 
+class Review(Case):
+    def test_empty_protection_does_not_require_review_of_every_change(self):
+        g = Goal(self.s, conf={"protected": {"P7": []}})
+        g.lane("G01-a")
+        g.accept("G01-a")
+
+    def test_protected_lane_needs_review_even_if_candidate_removes_protection(self):
+        g = Goal(self.s, conf={"protected": {"P7": ["calc.py"]}})
+        conf = json.loads((g.repo / ".mingwei.json").read_text())
+        lane = g.lane("G01-a", files={"calc.py": MUL_CALC, ".mingwei.json": json.dumps(dict(conf, protected={}))})
+        hb = lane["handback"]
+        self.ok(self.s.mw("check-handback", hb))  # the writer can still hand back
+        args = ["accept", hb, "--decision", "ACCEPT", "--caught-by", "none"]
+        self.ok(self.s.mw(*args), 3)
+        self.assertFalse((g.d / "accepts.jsonl").exists())
+        self.ok(self.s.mw("new", "review", hb, "--question", "Can calc multiply?"))
+        request = hb.with_name("review-brief-r1.md")
+        candidate = f"Candidate: {lane['head']} app/G01-a r1"
+        self.assertEqual(request.read_text().splitlines()[0], candidate)
+        self.assertIn(str(lane["wt"]), request.read_text())
+        report = hb.with_name("review-r1.md")
+        report.write_text(f"HANDBACK inline ok\n{candidate}\nRead calc.py:3; returns the product.\n")
+        original = request.read_text()
+        for bad in (original.replace(lane["head"], lane["base"]), candidate + "\n"):
+            request.write_text(bad)
+            self.ok(self.s.mw(*args), 3)
+            self.assertFalse((g.d / "accepts.jsonl").exists())
+        request.write_text(original)
+        self.ok(self.s.mw(*args))
+
+    def test_not_yet_without_request_is_not_no_review(self):
+        g = Goal(self.s)
+        lane = g.lane("G01-a")
+        hb = lane["handback"]
+        hb.with_name("review-r1.md").write_text(f"HANDBACK inline not_yet\n{lane['head']}\nWrong result.\n")
+        self.ok(self.s.mw("accept", hb, "--decision", "ACCEPT", "--caught-by", "none", "--once"), 3)
+        self.assertFalse((g.d / "accepts.jsonl").exists())
+
+    def test_requested_scope_review_must_match_and_be_resolved(self):
+        g = Goal(self.s)
+        g.lane("G01-a")
+        scope = g.lane("G01-a1", serves="A1")
+        hb = scope["handback"]
+        new = ["new", "review", hb, "--question", "Can zero give a nonzero result?"]
+        self.s.env.update(MW_ROLE="supervisor", PASEO_AGENT_ID="sup-1")
+        self.ok(self.s.mw(*new), 3)
+        self.s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-a")
+        self.ok(self.s.mw(*new))
+        report = hb.with_name("review-r1.md")
+        args = ["accept", hb, "--decision", "ACCEPT", "--caught-by", "none"]
+        log = g.d / "accepts.jsonl"
+        self.ok(self.s.mw(*args, "--once"), 3)
+        candidate = f"Candidate: {scope['head']} app/G01-a1 r1"
+        good = f"HANDBACK inline ok\n{candidate}\nRead calc.py:3; x * 0 is zero.\n"
+        for bad in ("HTTP 429", "Summary\n" + good, good.replace("ok", "ok pending"),
+                    good.replace(scope["head"], scope["base"]), good.replace("r1", "r2"),
+                    good.replace("G01-a1", "G01-a"), good + "HANDBACK inline not_yet\n", good.replace("ok", "not_yet")):
+            with self.subTest(report=bad):
+                report.write_text(bad)
+                self.ok(self.s.mw(*args), 3)
+                self.assertFalse(log.exists())
+        self.ok(self.s.mw("accept", hb, "--decision", "REWORK", "--caught-by", "review"))
+        report.write_text(good)
+        self.ok(self.s.mw(*args))
+        self.ok(self.s.mw(*args, "--once"))
+        self.assertEqual([json.loads(line)["decision"] for line in log.read_text().splitlines()], ["REWORK", "ACCEPT"])
+
+
 class AcceptStats(Case):
+    def test_manual_accept_requires_the_handback_named_by_the_brief(self):
+        g = Goal(self.s)
+        hb = g.lane("G01-a")["handback"]
+        copy = hb.with_name("copy.md")
+        copy.write_bytes(hb.read_bytes())
+        self.ok(self.s.mw("accept", copy, "--decision", "ACCEPT", "--caught-by", "none"), 3)
+        self.assertFalse((g.d / "accepts.jsonl").exists())
+
     def test_accept_only_appends_and_concurrent_writers_lose_nothing(self):
         g = Goal(self.s)
         lane = g.lane("G01-a")
@@ -685,6 +883,337 @@ class New(Case):
         self.assertIn(f"head: {self.s.git(wt, 'rev-parse', 'HEAD')}", hb.read_text())
 
 
+class Lifecycle(Case):
+    def setUp(self):
+        super().setUp()
+        self.g = Goal(self.s)
+        self.lane = self.g.lane("G01-a")
+        self.s.env.update(MW_ROLE="supervisor", PASEO_AGENT_ID="sup-1")
+        self.accept = ["accept", self.lane["handback"], "--decision", "ACCEPT", "--caught-by", "none", "--once"]
+
+    def test_bind_requires_creation_and_rework_then_keeps_one_lead_per_round(self):
+        g = self.g
+        log = self.s.mwh / "guard" / "agents.jsonl"
+        log.parent.mkdir(exist_ok=True)
+        log.write_text("".join(json.dumps(dict(agentId=agent, provider="mw-lead", by="sup-1", goal="G01",
+                                               lane="G01-a", round="1")) + "\n" for agent in ("lead-a", "lead-b")))
+        g.path.write_text(g.path.read_text().replace("lead-G01-a", "awaiting assignment"))
+
+        def bind(agent, rnd, code=3):
+            self.ok(self.s.mw("bind", "G01-a", "--agent", agent, "--round", str(rnd), cwd=g.repo), code)
+
+        bind("lead-", 1)
+        self.s.env["PASEO_AGENT_ID"] = "sup-2"
+        bind("lead-a", 1)
+        self.s.env["PASEO_AGENT_ID"] = "sup-1"
+        bind("lead-a", 1, 0)
+        bind("lead-b", 1)
+        assigned = g.path.read_text()
+        g.path.write_text(assigned.replace("lead-a", "lead-b"))
+        self.s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-b")
+        self.ok(self.s.mw("new", "brief", "G01-a1", "--base", "HEAD", cwd=g.repo), 3)
+        self.s.env.update(MW_ROLE="supervisor", PASEO_AGENT_ID="sup-1")
+        g.path.write_text(assigned)
+        brief = self.lane["brief"]
+        second = brief.with_name("brief-r2.md")
+        text = brief.read_text().replace("round: 1", "round: 2").replace("handback-r1", "handback-r2")
+        second.write_text(text)
+        bind("lead-a", 2)
+        second.unlink()
+        self.ok(self.s.mw("accept", self.lane["handback"], "--decision", "REWORK", "--caught-by", "review"))
+        second.write_text(text.replace("proof: receipt", "proof: unknown"))
+        bind("lead-a", 2)
+        second.write_text(text)
+        bind("lead-b", 2)
+        bind("lead-a", 2, 0)
+        bind("lead-a", 2, 0)
+        self.assertIn("| G01-a | lead-a | mw-lead | mw/G01-a | 2 | D1 |", g.path.read_text())
+        bind("lead-a", 1)
+
+    def test_stop_blocks_late_work_and_cannot_be_downgraded_to_a_pause(self):
+        g = self.g
+        self.ok(self.s.mw("check-active", "--goal", "G01", cwd=g.repo))
+        self.ok(self.s.mw("halt", "--goal", "G01", cwd=g.repo))
+        stopped = g.path.read_bytes()
+        self.ok(self.s.mw("halt", "--goal", "G01", cwd=g.repo))
+        for args in (("halt", "--goal", "G01", "--mark", "waiting_owner"), ("check-active", "--goal", "G01"),
+                     ("new", "brief", "G01-a", "--base", "HEAD"), self.accept, self.accept[:-1]):
+            with self.subTest(command=args[0]):
+                self.ok(self.s.mw(*args, cwd=g.repo), 3)
+        self.s.env["PASEO_AGENT_ID"] = "sup-2"
+        self.ok(self.s.mw("takeover", "--goal", "G01", "--from", "sup-1", cwd=g.repo), 3)
+        self.assertEqual(g.path.read_bytes(), stopped)
+        self.assertFalse(self.lane["brief"].with_name("brief-r2.md").exists())
+        self.assertFalse((g.d / "accepts.jsonl").exists())
+
+    def test_takeover_does_not_resume_a_paused_goal(self):
+        g = self.g
+        self.ok(self.s.mw("halt", "--goal", "G01", "--mark", "waiting_owner", cwd=g.repo))
+        self.s.env["PASEO_AGENT_ID"] = "sup-2"
+        self.ok(self.s.mw("takeover", "--goal", "G01", "--from", "sup-1", cwd=g.repo))
+        self.ok(self.s.mw("check-active", "--goal", "G01", cwd=g.repo), 3)
+        self.assertIn("status: waiting_owner", g.path.read_text())
+        self.ok(self.s.mw("halt", "--goal", "G01", cwd=g.repo))
+        self.assertIn("status: cancelled", g.path.read_text())
+
+    def test_only_the_assigned_lead_can_open_a_scope_while_active(self):
+        args = ["new", "brief", "G01-a1", "--base", "HEAD"]
+        self.s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-b")
+        self.ok(self.s.mw(*args, cwd=self.g.repo), 3)
+        self.s.env["PASEO_AGENT_ID"] = "lead-G01-a"
+        self.ok(self.s.mw(*args, cwd=self.g.repo))
+        self.s.env.update(MW_ROLE="supervisor", PASEO_AGENT_ID="sup-1")
+        self.ok(self.s.mw("halt", "--goal", "G01", cwd=self.g.repo))
+        self.s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-a")
+        self.ok(self.s.mw(*args, cwd=self.g.repo), 3)
+
+    def test_competing_takeovers_only_one_wins_and_the_old_supervisor_cannot_act(self):
+        g = self.g
+
+        def take(agent):
+            return subprocess.run([sys.executable, str(MW), "takeover", "--goal", "G01", "--from", "sup-1"],
+                                  cwd=g.repo, env=dict(self.s.env, PASEO_AGENT_ID=agent), capture_output=True, text=True)
+
+        candidates = ["sup-2", "sup-3"]
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(take, candidates))
+        self.assertCountEqual([r.returncode for r in results], [0, 3], results)
+        winner = next(a for a, r in zip(candidates, results) if r.returncode == 0)
+        self.assertIn(f"supervisor: {winner}\n", g.path.read_text())
+        for args in (("check-active", "--goal", "G01"), ("halt", "--goal", "G01"), self.accept):
+            self.ok(self.s.mw(*args, cwd=g.repo), 3)
+        self.s.env["PASEO_AGENT_ID"] = winner
+        self.ok(self.s.mw("check-active", "--goal", "G01", cwd=g.repo))
+        self.ok(self.s.mw(*self.accept))
+
+    def test_accept_rechecks_proof_even_after_a_successful_check(self):
+        hb = self.lane["handback"]
+        self.ok(self.s.mw("check-handback", hb))
+        Path(self.lane["receipt"]).unlink()
+        self.ok(self.s.mw(*self.accept), 1)
+        log = self.g.d / "accepts.jsonl"
+        self.assertFalse(log.exists())
+        for decision in ("REWORK", "BLOCKED"):
+            self.ok(self.s.mw("accept", hb, "--decision", decision, "--caught-by", "lead-diff"))
+        before = log.read_bytes()
+        self.ok(self.s.mw(*self.accept[:-1]), 1)
+        self.assertEqual(log.read_bytes(), before)
+
+    def bind_lane(self):
+        self.s.write(self.s.mwh, {"guard/agents.jsonl": json.dumps(dict(agentId="lead-G01-a", provider="mw-lead",
+                            by="sup-1", goal="G01", lane="G01-a", round="1")) + "\n"})
+        self.ok(self.s.mw("bind", "G01-a", "--agent", "lead-G01-a", "--round", "1", cwd=self.g.repo))
+
+    def test_lane_progress_uses_decision_and_git_even_if_the_table_is_stale(self):
+        self.bind_lane()
+        g = self.g
+        staffed = g.path.read_text()
+        self.ok(self.s.mw(*self.accept))
+        self.assertIn("| accepted |", g.path.read_text())
+        self.ok(self.s.mw("integrate", "G01-a", cwd=g.gwt))
+        self.assertIn("| merged |", g.path.read_text())
+
+        def check(expected):
+            before = g.path.read_bytes()
+            out = self.ok(self.s.mw("status", "--goal", "G01", cwd=g.repo)).stdout
+            self.assertIn(f"G01-a r1 {expected} ", out)
+            state = json.loads(self.ok(self.s.mw("status", "--control", cwd=g.repo)).stdout)
+            self.assertEqual(state["goals"][0]["lanes"][0]["status"], expected)
+            self.assertEqual(g.path.read_bytes(), before)
+
+        g.path.write_text(staffed.replace("| staffed |", "| working |"))
+        summary = self.ok(self.s.mw("status", cwd=g.repo)).stdout
+        self.assertIn("0 working lanes", summary)
+        g.path.write_text(staffed.replace("status: running", "status: landed"))
+        check("merged")
+        for stop in ("blocked", "cancelled"):
+            g.path.write_text(staffed.replace("| staffed |", f"| {stop} |"))
+            check(stop)
+        g.path.write_text(staffed)
+        self.ok(self.s.mw("accept", self.lane["handback"], "--decision", "REWORK", "--caught-by", "review"))
+        check("rework")
+        self.assertIn("| rework |", g.path.read_text())
+
+    def test_integrate_checks_decision_evidence_worktrees_and_goal_before_landing(self):
+        self.bind_lane()
+        g = self.g
+        start = self.lane["base"]
+        def integrate(code):
+            self.ok(self.s.mw("integrate", "G01-a", cwd=g.gwt), code)
+            if code:
+                self.assertEqual(self.s.git(g.gwt, "rev-parse", "HEAD"), start)
+
+        integrate(3)
+        self.ok(self.s.mw(*self.accept))
+        self.ok(self.s.mw("integrate", "G01-a", cwd=g.repo), 3)
+        self.s.env["PASEO_AGENT_ID"] = "other"
+        integrate(3)
+        self.s.env["PASEO_AGENT_ID"] = "sup-1"
+        for wt in (g.gwt, self.lane["wt"]):
+            (wt / "draft").write_text("keep")
+            integrate(3)
+            (wt / "draft").unlink()
+        hb = self.lane["handback"]
+        text = hb.read_text()
+        hb.write_text(text + "edited after review\n")
+        integrate(3)
+        hb.write_text(text)
+        integrate(0)
+        tip = self.s.git(g.gwt, "rev-parse", "HEAD")
+        integrate(0)
+        self.assertEqual(self.s.git(g.gwt, "rev-parse", "HEAD"), tip)
+        self.s.commit(g.repo, {"other.txt": "owner's change"})
+        self.ok(self.s.mw("integrate", "G01", cwd=g.repo), 3)
+        self.ok(self.s.mw("integrate", "G01", "--sync-base", cwd=g.gwt))
+        self.ok(self.s.mw("integrate", "G01", cwd=g.repo), 3)
+        g.gate()
+        self.ok(self.s.mw("integrate", "G01", cwd=g.repo))
+        self.assertEqual(self.s.git(g.repo, "rev-parse", "main"), self.s.git(g.gwt, "rev-parse", "HEAD"))
+        self.assertEqual((g.repo / "other.txt").read_text(), "owner's change")
+
+    def test_integrate_refuses_conflicts_and_an_unaccepted_new_tip(self):
+        self.bind_lane()
+        self.ok(self.s.mw(*self.accept))
+        g = self.g
+        before = self.s.commit(g.gwt, {"calc.py": "# independent change\n"})
+        self.ok(self.s.mw("integrate", "G01-a", cwd=g.gwt), 3)
+        self.assertEqual(self.s.git(g.gwt, "status", "--porcelain"), "")
+        self.assertEqual(self.s.git(g.gwt, "rev-parse", "HEAD"), before)
+        self.s.commit(self.lane["wt"], {"calc.py": "# independent change\n", "late.txt": "not reviewed"})
+        self.ok(self.s.mw("integrate", "G01-a", cwd=g.gwt), 3)
+        self.assertFalse((g.gwt / "late.txt").exists())
+
+    def test_only_a_bound_lead_can_bind_its_own_peer_before_deciding(self):
+        g = self.g
+        scope = g.lane("G01-a1", serves="A1")
+        log = self.s.mwh / "guard" / "agents.jsonl"
+        log.parent.mkdir(exist_ok=True)
+        log.write_text("".join(json.dumps(dict(agentId=agent, provider=provider, by=by, goal="G01", lane=task,
+                                               round="1")) + "\n" for agent, provider, by, task in (
+            ("lead-G01-a", "mw-lead", "sup-1", "G01-a"), ("peer-1", "mw-peer", "lead-G01-a", "G01-a1"),
+            ("wrong", "mw-peer", "other", "G01-a1"), ("peer-2", "mw-peer", "lead-G01-a", "G01-a1"))))
+        def bind(task, agent, code):
+            self.ok(self.s.mw("bind", task, "--agent", agent, "--round", "1", cwd=g.repo), code)
+
+        bind("G01-a1", "peer-1", 3)
+        bind("G01-a", "lead-G01-a", 0)
+        self.s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-a")
+        goal = g.path.read_bytes()
+        accept = ["accept", scope["handback"], "--decision", "ACCEPT", "--caught-by", "none"]
+        self.ok(self.s.mw(*accept), 3)
+        bind("G01-a1", "wrong", 3)
+        bind("G01-a1", "peer-1", 0)
+        bind("G01-a1", "peer-2", 3)
+        self.ok(self.s.mw("integrate", "G01-a1", cwd=self.lane["wt"]), 3)
+        self.ok(self.s.mw(*accept))
+        self.ok(self.s.mw("integrate", "G01-a1", cwd=self.lane["wt"]))
+        self.s.git(self.lane["wt"], "merge-base", "--is-ancestor", scope["head"], "HEAD")
+        self.assertEqual(g.path.read_bytes(), goal)
+
+    def test_blocked_scope_needs_the_bound_leads_missing_proofs_before_integration(self):
+        scope = self.g.lane("G01-a1", serves="A1", status="blocked",
+                            asks=[f"A1 multiply — `{GATE_FULL}` (serves A1; proof: receipt)",
+                                  "A2 inspect zero (serves A1; proof: read)"],
+                            states=["- A1: not_checked — no runner", "- A2: not_checked — interrupted"])
+        hb = scope["handback"]
+        original = hb.read_bytes()
+        self.ok(self.s.mw("check-handback", hb))
+        self.bind_lane()
+        with (self.s.mwh / "guard/agents.jsonl").open("a") as log:
+            log.write(json.dumps(dict(agentId="peer-1", provider="mw-peer", by="lead-G01-a", goal="G01",
+                                      lane="G01-a1", round="1")) + "\n")
+        self.s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-a")
+        self.ok(self.s.mw("bind", "G01-a1", "--agent", "peer-1", "--round", "1", cwd=self.g.repo))
+        accept = ["accept", hb, "--decision", "ACCEPT", "--caught-by", "lead-diff", "--once"]
+        self.ok(self.s.mw(*accept, "--receipt", scope["receipt"]), 3)
+        read = ["--takeover", "A2=read:calc.py:3"]
+        self.ok(self.s.mw(*accept, "--takeover", "A1=receipt:" + scope["receipt"], *read), 1)
+        run = self.ok(self.s.mw("verify", "--again", "takeover", "--", *shlex.split(GATE_FULL), cwd=scope["wt"]))
+        proof = Path(last_path(run))
+        args = [*accept, "--takeover", f"A1=receipt:{proof}"]
+        self.ok(self.s.mw(*args), 1)
+        for wt, command in ((self.lane["wt"], GATE_FULL), (scope["wt"], "python3 -c pass")):
+            other = self.ok(self.s.mw("verify", "--again", "takeover", "--", *shlex.split(command), cwd=wt))
+            self.ok(self.s.mw(*accept, "--takeover", "A1=receipt:" + last_path(other), *read), 1)
+        hb.write_bytes(original.replace(b"A2: not_checked", b"A2: not_met"))
+        self.ok(self.s.mw(*args), 1)
+        hb.write_bytes(original)
+        decisions = self.g.d / "accepts.jsonl"
+        self.assertFalse(decisions.exists())
+        self.ok(self.s.mw(*args, *read))
+        self.ok(self.s.mw(*args, *read))
+        row = json.loads(decisions.read_text())
+        self.assertEqual((row["status"], row["by"], row["binding"]["agent"]), ("blocked", "lead-G01-a", "peer-1"))
+        self.assertEqual(set(row["takeover"]), {"A1", "A2"})
+        self.assertEqual(hb.read_bytes(), original)
+        saved = proof.read_bytes()
+        proof.write_bytes(saved + b"\n")
+        self.ok(self.s.mw("integrate", "G01-a1", cwd=self.lane["wt"]), 3)
+        proof.write_bytes(saved)
+        self.ok(self.s.mw("integrate", "G01-a1", cwd=self.lane["wt"]))
+
+    def test_lead_cannot_accept_a_dirty_scope(self):
+        scope = self.g.lane("G01-a1", serves="A1")
+        self.s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-a")
+        args = ["accept", scope["handback"], "--decision", "ACCEPT", "--caught-by", "none"]
+        draft = scope["wt"] / "unfinished.txt"
+        draft.write_text("not committed")
+        self.ok(self.s.mw(*args), 1)
+        self.assertFalse((self.g.d / "accepts.jsonl").exists())
+        draft.unlink()
+        self.ok(self.s.mw(*args))
+
+    def test_duplicate_accept_after_archive_is_not_a_new_acceptance(self):
+        self.ok(self.s.mw(*self.accept))
+        log = self.g.d / "accepts.jsonl"
+        before = log.read_bytes()
+        self.s.git(self.g.repo, "worktree", "remove", self.lane["wt"])
+        self.ok(self.s.mw(*self.accept))
+        self.ok(self.s.mw(*self.accept[:-1]), 1)
+        self.assertEqual(log.read_bytes(), before)
+
+    def test_concurrent_notices_cannot_duplicate_or_reverse_a_decision(self):
+        with concurrent.futures.ThreadPoolExecutor(6) as pool:
+            results = list(pool.map(lambda _: self.s.mw(*self.accept), range(12)))
+        for result in results:
+            self.ok(result)
+        log = self.g.d / "accepts.jsonl"
+        self.assertEqual(len(log.read_text().splitlines()), 1)
+        self.ok(self.s.mw("accept", self.lane["handback"], "--decision", "REWORK", "--caught-by", "review"))
+        before = log.read_bytes()
+        self.ok(self.s.mw(*self.accept), 3)
+        self.assertEqual(log.read_bytes(), before)
+        self.ok(self.s.mw(*self.accept[:-1]))  # deliberate revision, not a notice
+        self.assertEqual(len(log.read_text().splitlines()), 3)
+
+    def test_notice_key_includes_commit_and_an_old_replay_cannot_replace_a_new_one(self):
+        self.ok(self.s.mw(*self.accept))
+        old = self.lane["handback"].read_text()
+        wt = self.lane["wt"]
+        new_head = self.s.commit(wt, {"calc.py": MUL_CALC.replace("a * b", "b * a")})
+        revised = old.replace(self.lane["head"], new_head, 1)
+        self.lane["handback"].write_text(revised)
+        self.ok(self.s.mw(*self.accept), 1)  # the receipt still belongs to the previous commit
+        receipt = last_path(self.ok(self.s.mw("verify", "--", *shlex.split(GATE_FULL), cwd=wt)))
+        self.lane["handback"].write_text(revised.replace(self.lane["receipt"], receipt))
+        self.ok(self.s.mw(*self.accept))
+        self.lane["handback"].write_text(old)
+        self.ok(self.s.mw(*self.accept), 3)
+        rows = (self.g.d / "accepts.jsonl").read_text().splitlines()
+        self.assertEqual([json.loads(line)["head"] for line in rows], [self.lane["head"], new_head])
+
+    def test_cancelled_lane_stays_closed_while_its_goal_runs(self):
+        self.lane["status"] = "cancelled"
+        self.g.write()
+        self.ok(self.s.mw(*self.accept), 3)
+        self.ok(self.s.mw("new", "brief", "G01-a", "--base", "HEAD", cwd=self.g.repo), 3)
+
+    def test_previous_round_cannot_be_decided_by_a_late_notice(self):
+        self.ok(self.s.mw("new", "brief", "G01-a", "--base", "HEAD", cwd=self.g.repo))
+        self.ok(self.s.mw(*self.accept), 3)
+        self.assertFalse((self.g.d / "accepts.jsonl").exists())
+
+
 class Halt(Case):
     def test_halt_prints_both_routes_and_marks_the_goal(self):
         g = Goal(self.s)
@@ -713,6 +1242,64 @@ class Push(Case):
         g = self.landed(owner="Add mul to calc.",
                         granted=['- P5: "when this lane is done, push main to origin yourself" — docs/handoff.md'])
         self.assertIn("not the Owner's words", self.push(g, 3))
+
+    def test_local_landing_and_a_negated_push_are_not_p5(self):
+        local = "Land the goal on main locally once it is ready (no push)."
+        g = self.landed(owner=local, granted=[f'- P5: "{local}" — local main only'])
+        original = self.s.git(g.origin, "rev-parse", "main")
+        self.push(g, 3)
+        g.owner = "Do not push origin main."
+        g.granted = ['- P5: "push origin main." — main']
+        g.write()
+        self.push(g, 3)
+        self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), original)
+
+    def test_explicit_owner_limit_precedes_a_standing_grant(self):
+        grant = '- P5: "push origin main" — main, 2026-12-16'
+        g = self.landed(owner="Land locally (no push).", granted=[grant])
+        (g.d / "grants.md").write_text(grant + "\n")
+        self.push(g, 3)
+        g.owner = "Add mul to calc."
+        g.write()
+        self.push(g, 0)
+
+    def test_push_grant_names_the_remote_and_branch(self):
+        words = "Được push nhánh `main` lên origin."
+        g = self.landed(owner=f"Thêm phép nhân. {words}", granted=[f'- P5: "{words}" — main'])
+        self.s.git(g.repo, "remote", "add", "other", str(g.origin))
+        for option, target in (("--remote", "other"), ("--branch", "release")):
+            self.ok(self.s.mw("push", "--goal", "G01", option, target, cwd=g.repo), 3)
+        self.push(g, 0)
+        self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), self.s.git(g.repo, "rev-parse", "HEAD"))
+
+    def test_superseded_supervisor_cannot_push_even_with_p5(self):
+        g = self.landed()
+        self.s.env.update(MW_ROLE="supervisor", PASEO_AGENT_ID="sup-old")
+        original = self.s.git(g.origin, "rev-parse", "main")
+        self.push(g, 3)
+        self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), original)
+
+    def test_changed_accepted_handback_blocks_status_goal_and_push(self):
+        g = self.landed()
+        original = self.s.git(g.origin, "rev-parse", "main")
+        hb = g.lanes["G01-a"]["handback"]
+        hb.write_text(hb.read_text().replace(g.lanes["G01-a"]["receipt"], "/absent.json"))
+        status = self.ok(self.s.mw("status", "--goal", "G01", cwd=g.repo)).stdout
+        self.assertIn("NOT_READY", status)
+        self.assertIn("D met 0/1", status)
+        self.ok(self.s.mw("check-goal", g.path), 1)
+        self.assertIn("G01-a r1", self.push(g, 1))
+        self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), original)
+
+    def test_p5_does_not_override_a_later_rejection_or_stop(self):
+        g = self.landed()
+        original = self.s.git(g.origin, "rev-parse", "main")
+        self.ok(self.s.mw("accept", g.lanes["G01-a"]["handback"], "--decision", "REWORK", "--caught-by", "review"))
+        self.assertIn("REWORK", self.push(g, 1))
+        g.accept("G01-a")
+        self.ok(self.s.mw("halt", "--goal", "G01", cwd=g.repo))
+        self.assertIn("cancelled", self.push(g, 1))
+        self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), original)
 
     def test_origin_ahead_goal_not_ready_secret_and_success(self):
         g = self.landed()
@@ -744,10 +1331,12 @@ class Push(Case):
 
     def test_the_pre_push_example_lets_an_agent_push_only_through_mw_push(self):
         g = self.landed()
+        g.path.write_text(g.path.read_text().replace("status: running", "status: landed"))
         hook = g.repo / ".git" / "hooks" / "pre-push"
         shutil.copy(KIT / "templates" / "repo" / "pre-push.example", hook)
         hook.chmod(0o755)
         self.s.env["MW_ROLE"] = "supervisor"
+        self.s.env["PASEO_AGENT_ID"] = "sup-1"
         plain = subprocess.run(["git", "-C", str(g.repo), "push", "origin", "HEAD:refs/heads/main"], env=self.s.env,
                                capture_output=True, text=True)
         self.assertNotEqual(plain.returncode, 0)

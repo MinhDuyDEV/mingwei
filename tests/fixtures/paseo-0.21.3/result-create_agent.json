@@ -1,0 +1,49 @@
+{
+ "type": "tool_result",
+ "toolName": "mcp__paseo__create_agent",
+ "toolCallId": "chatcmpl-tool-x55/1",
+ "parentToolCallId": "chatcmpl-tool-x55",
+ "input": {
+  "provider": "mw-lead/cliproxyapi/vibe-deepseek-v4.1-flash",
+  "title": "X55-lead",
+  "settings": {
+   "thinkingOptionId": "low"
+  },
+  "labels": {
+   "mw.role": "lead",
+   "mw.goal": "X55"
+  },
+  "initialPrompt": "X55-LEAD: delegate the inventory check to one Peer and relay its receipt.",
+  "notifyOnFinish": true
+ },
+ "content": [
+  {
+   "type": "text",
+   "text": "availableModes_count=0\n\n{\"agentId\":\"00000000-0000-4000-8000-000000000055\",\"type\":\"mw-lead\",\"status\":\"running\",\"cwd\":\"/tmp/mw-x55/workspace\",\"workspaceId\":\"wks_x55\",\"currentModeId\":null,\"availableModes\":[],\"guidance\":\"You will get notified when the created agent finishes, errors, or needs permission. Do not poll for status; continue with other work until the notification arrives.\",\"serverId\":\"srv_x55\"}"
+  }
+ ],
+ "details": {
+  "server": "paseo",
+  "tool": "create_agent"
+ },
+ "structuredContent": {
+  "content": [
+   {
+    "type": "text",
+    "text": "availableModes_count=0\n\n{\"agentId\":\"00000000-0000-4000-8000-000000000055\",\"type\":\"mw-lead\",\"status\":\"running\",\"cwd\":\"/tmp/mw-x55/workspace\",\"workspaceId\":\"wks_x55\",\"currentModeId\":null,\"availableModes\":[],\"guidance\":\"You will get notified when the created agent finishes, errors, or needs permission. Do not poll for status; continue with other work until the notification arrives.\",\"serverId\":\"srv_x55\"}"
+   }
+  ],
+  "structuredContent": {
+   "agentId": "00000000-0000-4000-8000-000000000055",
+   "type": "mw-lead",
+   "status": "running",
+   "cwd": "/tmp/mw-x55/workspace",
+   "workspaceId": "wks_x55",
+   "currentModeId": null,
+   "availableModes": [],
+   "guidance": "You will get notified when the created agent finishes, errors, or needs permission. Do not poll for status; continue with other work until the notification arrives.",
+   "serverId": "srv_x55"
+  }
+ },
+ "isError": false
+}

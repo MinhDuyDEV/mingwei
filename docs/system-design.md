@@ -1,14 +1,13 @@
 # mingwei: thiết kế hệ thống v4.3
 
-Ngày: 2026-12-08 · Trạng thái: **các điểm khớp Paseo đã thử trên daemon lab (0.19.3, rồi 0.20.0 và 0.20.2); chưa
-dựng `mw`, installer, `mw-guard`. Dựng hai lát: việc một repo trước, Director sau (§19.3, ADR-35)** · Lịch sử thay
-đổi: phụ lục cuối file.
+Thiết kế gốc: 2026-12-08. Triển khai theo hai lát: việc một repo trước, Director sau (§19.3, ADR-35).
+Xem [tiến độ và giới hạn đã kiểm chứng](slp-roadmap.md); lịch sử thay đổi ở phụ lục cuối file.
 
 Vị trí của file này:
 - `analysis.md` giữ dữ liệu ban đầu. File này là bản thiết kế để dựng.
 - Prompt và template là file thật ở `contract/`, `roles/`, `templates/` (§12, §14); file này chỉ giải thích.
 - `runbook.md`: cách dùng hằng ngày và xử lý sự cố. `glossary.md`: thuật ngữ.
-- Ghi chú đọc sâu kèm `path:line` (116 mục) nằm ở `docs/research/`; cách tái lập ở `docs/research/README.md`.
+- [Ghi chú nghiên cứu](research/README.md) có `path:line`, phiên bản nguồn và cách tái lập.
 - `experiments.md` ghi thí nghiệm và các lần đối chiếu nguồn: máy, phiên bản, lệnh, kết quả.
 - `analysis.md` và ghi chú research còn dùng từ của v1: card, mandate = goal; `pi-worker` = `mw-peer`,
   `mw-reviewer`; Điều phối = Director; mô hình hai tầng "bạn ⇄ Lead → Peer" = Supervisor → Lead → Peer.
@@ -472,7 +471,7 @@ này).
     đọc lệnh con;
   - không cố bắt `eval`, biến chứa lệnh hay script tự viết: đó là lách cố ý, ngoài phạm vi (dòng dưới).
 - Ghi nhớ từ `tool_result` ✅ (X40), các file trong `~/.mingwei/guard/`, chỉ nối thêm vì nhiều agent cùng ghi:
-  - `create_agent` thành công → nối ID con vào `children/<PASEO_AGENT_ID>` và `{agentId, provider, model, thinking}`
+  - `create_agent` thành công → nối ID con vào `children/<PASEO_AGENT_ID>` và `{agentId, provider, model, thinking, by, goal, lane, round}` (các nhãn nếu có)
     vào `agents.jsonl` (`update_agent` thành công nối bản mới); `create_workspace` → nối `{workspaceId, cwd}` vào
     `workspaces.jsonl`. ID của agent không đổi qua restart, nên danh sách còn dùng được sau đó.
   - ID nằm ở `structuredContent.structuredContent` của sự kiện (pi bọc cả kết quả MCP). Lần chạy đầu của X40 đọc sai
@@ -480,8 +479,13 @@ này).
     ghi log và vẫn chặn về sau: lỗi hiện ra ngay ở Lead, không im lặng.
   - `mw wt-check` ghi kết quả mới nhất của mỗi worktree vào `wt-check/<sha256 của realpath>.json` (`path`, `head`,
     `target`, `verdict`), để `mw-guard` so với `git -C <path> rev-parse HEAD`.
-  - Luật nhắn chỉ áp cho Lead: Supervisor và Director nhận goal từ phiên trước (ADR-29) thì phải nhắn Lead mà chúng
-    không tạo. Với hai vai đó, COMMON luật 4 vẫn dựa vào eval E13.
+  - `send_agent_prompt` không nhận `sessionMode` trong kit Pi. Tham số này đổi chế độ, không phải lệnh đánh thức. Pi không có chế độ để chọn; Paseo có thể trả `queued` trước khi chuyển thất bại ([D6.4](experiments.md#d64)).
+  - `guard/delivery.jsonl` ghi hai quan sát riêng, không lưu nội dung tin: `queued` từ kết quả gửi thành công có `messageId` và `received` từ dấu cuối tin `agent-message` trong đầu vào RPC của Pi. `mw status --goal` ghép theo ID gửi, nhận và tin cho lần gửi gần nhất của Supervisor hiện tại tới Lead. Không dùng làm bằng chứng quyền, tiến độ một vòng hay điều kiện nghiệm thu. Dấu có thể thiếu, bị giả hoặc chỉ phản ánh tin cuối trong lô. `running` phải xem trên Paseo; `handback` và `ACCEPT` vẫn theo hồ sơ gốc.
+  - Trong repo được quản lý, `send_agent_prompt` cần ID đầy đủ thuộc goal đang hoạt động. Supervisor mới dựa vào `supervisor:` và bảng Lanes, không phải ai tạo Lead. Lead vẫn chỉ nhắn con đã tạo. Director chưa áp dụng chốt vòng đời này.
+- **B2 — trước hành động** (`bash`, `edit`, `write`, công cụ Paseo ngoài nhóm đọc): giữ các luật cũ trước; sau đó gọi bất đồng bộ `mw status --control` từ kit, không dùng lại kết quả lần trước. Tra checkout gốc qua Git, đối chiếu `repo.json`, đọc trạng thái và vòng từ file. Git chưa đăng ký và chưa có `repo_id` giữ luật cũ; lỗi đọc, quá 5 giây hoặc không xác định được quyền thì từ chối. Giữa hai lần gọi không lưu quyền.
+  - Đối chiếu nhãn, người tạo và bảng phân công. Lead cần ID trong Lanes; Peer theo Lead đã tạo nó. Scout/Reviewer do Supervisor tạo cần nhãn `mw.goal`. Khi có nhiều goal của cùng Supervisor, thao tác không xác định được duy nhất goal sẽ bị chặn, kể cả lệnh shell chung. `archive_workspace` còn phải khớp checkout và nhánh `mw/G…` của workspace thực.
+  - Sau STOP vẫn cho đọc, `git status`, các lệnh xem trạng thái và `wt-check`. Các lệnh riêng lẻ `mw halt`, `mw takeover`, `mw push` qua kiểm tra của B1; `mw new goal` dành cho yêu cầu mới. Không coi chuỗi shell ghép hoặc có chuyển hướng là ngoại lệ. Riêng `cancel_agent`, `delete_heartbeat`, `pause_schedule` dùng `mw status --stop-targets` thay vì cần checkout Git: đối chiếu đúng ID và quan hệ giao việc hoặc ID trong Ticks của Supervisor. Không đồng nghĩa hủy thành công.
+  - Chỉ kiểm tại thời điểm gọi. Không thu hồi tiến trình đã chạy, không biết ai thực sự ra lệnh, không suy ra mọi đích của shell. Mất đăng ký hoặc bảng chưa ghi kịp có thể chặn nhầm; giữ dữ liệu, kiểm tra từ terminal của Owner.
 - Đây là hàng rào ở mức công cụ, chặn lỗi do trôi vai, không chặn được một agent cố tình lách: `bash` vẫn ghi
   được file, và Supervisor, Lead còn công cụ terminal. Các check cơ học (`git status`, `mw delta --protected`)
   vẫn giữ.
@@ -520,7 +524,7 @@ này).
 │   ├── decisions.md               chỉ-nối, mỗi quyết định một dòng
 │   ├── journal/<YYYY-MM>.md       nhật ký và khối tick, chỉ-nối; không đọc cả file
 │   ├── goals/G07.md
-│   ├── lanes/G07-a/brief-r1.md  handback-r1.md  review-r1.md
+│   ├── lanes/G07-a/brief-r1.md  handback-r1.md  review-brief-r1.md  review-r1.md
 │   ├── lanes/G07-a1/…             scope của Lead, cùng khung
 │   ├── scouts/G07-1.md  G07-a-1.md câu trả lời của Scout, người hỏi lưu (§8.12)
 │   ├── receipts/<sha>/<check>-<thời điểm>.json + .log
@@ -577,11 +581,10 @@ Ba quy tắc giữ các file nhỏ. Lý do: journal litter thật đã lên 370�
 - Nhãn agent: `mw.role`, `mw.goal`, `mw.lane` (ID của lane hoặc scope), `mw.round`. Supervisor con mang `mw.part`
   thay cho `mw.lane`.
 - Tìm lại agent (sau compaction, restart, hay khi một Supervisor hoặc Director mới nhận goal): dùng ID ghi ở cột
-  `owner` của bảng Lanes (goal) hoặc cột `supervisor` của bảng Parts (goal M), gọi `get_agent_status`. `list_agents`
-  không lọc theo nhãn, và mặc định chỉ trả agent có `cwd` nằm trong thư mục của người gọi
-  (`agent-projections.ts:403-419`), nên Supervisor ở checkout chính không thấy Lead trong `~/.paseo/worktrees`, và
-  Director ở repo kit chỉ thấy Scout của chính nó. Khi phải dò, gọi
-  `list_agents { cwd: "/", includeArchived: true, sinceHours: 720, limit: 200 }` rồi lọc `labels` (X30).
+  `owner` của bảng Lanes (goal) hoặc cột `supervisor` của bảng Parts (goal M), gọi `get_agent_status`. So `workspaceId` từng agent với biên nhận tạo nếu có. Hai workspace có thể cùng `cwd`; con có thể ở workspace khác cha. Nhãn cha cho biết ai tạo, không cấp quyền sau chuyển giao (§6.6).
+  - Khi cần dò, dùng `list_agents {includeArchived:true, includeBackground:true, limit:100}`. Trên 0.20.2 thêm `cwd:"/", sinceHours:720` để tìm ngoài thư mục của agent gọi, lọc nhãn cha tại chỗ (X30). Trang đủ 100 dòng có thể bị cắt.
+  - Trên 0.21.3 (lab), bỏ `cwd` và `sinceHours`, thêm `labels:{"paseo.parent-agent-id":"<id cha>"}` cho từng cha, kể cả Lead. Mỗi lần chỉ thấy con trực tiếp. [X65](experiments.md#x65) xác nhận bốn truy vấn, nhưng lượt thử bị chặn vì ID workspace gốc khác dự kiến.
+  - Nếu thiếu ID đã biết, ID mâu thuẫn, trang có thể bị cắt (`hasMore`) hoặc `totalCount` khác số dòng, báo chưa xác định đủ đội. Không chấm, dọn hay khởi chạy người thay thế dựa trên danh sách đó.
 
 ## 8. Luồng làm việc
 
@@ -640,16 +643,23 @@ Bạn        Supervisor                    Lead                          Peer
 2. `create_workspace { isolation: "worktree", baseBranch: "refs/heads/mw/G07", branchName: "mw/G07-a",
    title: "G07-a · …", metadata }`. Luôn ghi `refs/heads/`: tên trần tìm `origin/mw/G07` trước, nên nhánh goal từng
    được push sẽ cho lane rẽ từ bản cũ trên origin, thiếu phần đã tích hợp (X41).
-3. Viết `lanes/G07-a/brief-r1.md`, chạy `mw check-brief`.
+3. Viết `lanes/G07-a/brief-r1.md`, chạy `mw check-brief`. Tạo một dòng Lanes theo mẫu, vòng 1, chưa cần ID.
 4. `create_agent`:
-   - `provider` = `<profile.provider>/<profile.model>`, ví dụ `mw-peer/cliproxyapi/vibe-deepseek-v4.1-flash`. Luật
+   - Gọi `list_profiles`, sau đó `mw profile <id>` và chép cả `provider` lẫn `settings` từ JSON. Guard lưu các
+     cấu hình hợp lệ của lần liệt kê gần nhất theo ID người gọi; không dùng thay cấu hình thật khi Paseo đổi.
+     `provider` = `<profile.provider>/<profile.model>`, ví dụ `mw-peer/cliproxyapi/vibe-deepseek-v4.1-flash`. Luật
      vai đi theo provider (§6.5);
    - `settings.thinkingOptionId` chép từ profile. `mw-guard` chặn model nằm ngoài danh sách của provider và mức
      thinking khác mức của model đó (§6.6, ADR-38);
    - `workspaceId` của lane (agent gọi `create_agent` không truyền được `cwd`; bỏ trống thì con ở workspace của
      cha ✅ X19), `labels`;
    - `initialPrompt` = "Brief: `<đường dẫn tuyệt đối>`".
-5. `get_agent_status` một lần để so model và thinking thực tế với profile (⚠️ pi từng âm thầm đổi;
+5. Chạy ngay `mw bind G07-a --agent <ID-đầy-đủ> --round 1`. Với Lead mới có biên nhận tạo đúng người giao, goal, lane và vòng,
+   `mw-guard` có thể giữ lệnh cần quyền trong lúc chưa gắn ID (tối đa 45 giây tính từ biên nhận). Đọc lại
+   `mw status --control`; không cấp quyền bằng biên nhận. Đổi Supervisor trong khi chờ, sai vòng, STOP hoặc hết
+   hạn → từ chối. Phân công `goals/G07-a.json` phải khớp Lanes; chỉ sửa bảng không chuyển được vòng.
+   Sau REWORK, tạo và kiểm brief kế tiếp, chạy lại `mw bind` với số vòng mới **trước** khi nhắn Lead.
+   `get_agent_status` một lần để so model và thinking thực tế với profile (⚠️ pi từng âm thầm đổi;
    [P] đo trên bản cũ).
 6. Kết thúc lượt. Không poll.
 
@@ -661,8 +671,10 @@ Bạn        Supervisor                    Lead                          Peer
 - **Bằng chứng:** commit, rồi chạy check **sau lần ghi cuối** bằng `mw verify`, chạy thường và chờ ngay trong
   lượt. Đọc kết quả từ receipt, không từ output trên console: `bash` của `pi-utils` từng trả "exit 0" mà mất output
   (X27).
-- **Lead:** chia scope (nếu có), nghiệm thu scope (§8.5), merge vào nhánh lane, chạy check của lane trên
-  nhánh lane, `wt-check` rồi archive các worktree scope (con trước).
+- **Lead:** nếu chia scope, chạy `mw bind G07-a1 --agent <ID-đầy-đủ> --round 1` ngay sau khi tạo Peer.
+  `lanes/G07-a/G07-a1.json` ghi cả vòng của lane. Sau REWORK scope, bind lại trước khi nhắn. Lane đổi vòng
+  thì dùng ID scope mới. Nghiệm thu scope (§8.5), merge và kiểm nhánh lane. `mw wt-check` trỏ đến nhánh lane;
+  guard kiểm lại với cùng đích ngay trước khi cho archive. Không ghi được phiếu thì giữ worktree và báo lỗi.
 - **Kết thúc lượt:** viết handback, `mw check-handback`, rồi một tin ngắn mở đầu bằng
   `HANDBACK <đường dẫn> <status>` (§8.11).
 
@@ -709,8 +721,10 @@ Bạn        Supervisor                    Lead                          Peer
 ### 8.7 Review
 
 - Chỉ gọi reviewer khi có một câu hỏi **có thể đổi quyết định** ([S]).
-- Brief review chỉ gồm branch, sha, câu hỏi, intent và ràng buộc. **Không** gửi lời kể của người viết,
-  verdict mong muốn hay finding cũ ([P]).
+- Với lane/scope, trước khi gửi dùng `mw new review <handback> --question "…"`. Brief review ghi ứng viên,
+  worktree, câu hỏi, mục tiêu, A# và ràng buộc. **Không** gửi lời kể của người viết, verdict mong muốn hay finding cũ ([P]).
+- Lưu nguyên tin cuối: dòng 1 là `HANDBACK inline ok` hoặc `HANDBACK inline not_yet`, dòng 2 chép nguyên
+  `Candidate: <sha đầy đủ> <repo>/<id> r<n>` từ yêu cầu, sau đó là lý do. Chỉ `ok` mới cho phép nhận khi cần review.
 - Lỗi do **chính người viết** sửa bằng commit mới, rồi review lại với **chính reviewer đó**.
 - Reviewer kiểm và đọc ở worktree ghi trong brief review (`git -C <worktree>`), không ở thư mục của nó: agent con ngồi
   ở workspace của người gọi (X19), tức checkout chính đang ở base khi Supervisor hỏi, hoặc worktree lane khi Lead
@@ -737,15 +751,25 @@ Bạn        Supervisor                    Lead                          Peer
 
   Cộng một receipt `gate.full` PASS trên đỉnh `mw/G07`. D# nào không có lane thì báo thiếu, không tự coi là đạt.
   Lệnh của D# trùng một gate thì dùng lại PASS y hệt (§10), không chạy hai lần.
+- **Bằng chứng sau nghiệm thu** ([D5.3](d5-evidence.md)): mỗi `ACCEPT` mới (`schema: 2`) gắn SHA-256 của
+  brief, phiếu, biên nhận A# và hai file review (`null` nếu không có). `status --goal`, `check-goal` và `push`
+  chặn khi hồ sơ của lane hiện hành chưa hủy bị đổi hay mất. Giữ log, artifact và đầu vào ngoài worktree đến
+  khi push xong. Khi worktree đã dọn, không cần đầu vào trong cây cho biên nhận đã nhận và khớp dấu băm.
+  Không đổi tiêu chuẩn kiểm gate của goal. Với `ACCEPT` cũ chưa có dấu băm chỉ cảnh báo, không sửa lịch sử.
+- **Tích hợp:** sau khi ghi ACCEPT, chạy `mw integrate G07-a1` ở nhánh lane hoặc `mw integrate G07-a` ở nhánh goal.
+  Dùng SHA đã nghiệm thu, không gộp theo tên nhánh có thể dịch chuyển. Cần đúng phân công và người đã ghi quyết định,
+  bằng chứng còn nguyên và hai worktree sạch. Hồ sơ cũ thiếu phân công cần nghiệm thu lại. Khi hai nhánh phân kỳ,
+  kiểm trước bằng `git merge-tree --write-tree`; nếu xung đột hoặc Git không hỗ trợ thì dừng trước khi gộp.
+  Guard chặn `git merge` (trừ `--abort`) và `git pull` trong lệnh phân tích được, không phải khóa mọi cách ghi Git.
 - **Hạ cánh:** khi `mw check-goal` qua, Supervisor đưa `mw/G07` vào base ở local (goal đến từ Director: chỉ khi
   Director bảo, §8.10):
-  - chỉ khi checkout chính của bạn **đang ở base và sạch**: `git merge --ff-only mw/G07`, hoặc merge commit mang
-    tên goal nếu không fast-forward được;
+  - chỉ khi checkout chính của bạn **đang ở base và sạch**: `mw integrate G07` kiểm lại goal, chỉ tiến thẳng
+    base đến đúng SHA đã kiểm, không push;
   - không bao giờ `checkout` trong checkout của bạn. Bạn đang ở nhánh khác hoặc tree bẩn: báo "sẵn sàng hạ cánh"
     kèm lệnh, không tự làm.
   Push thuộc P5. Luật khi base đã dịch chuyển (đề xuất, Q14):
   - Trước khi hạ cánh, so đỉnh base với điểm rẽ của `mw/G07`. Base đã đi trước (bạn commit thêm, hoặc một goal
-    khác hạ cánh trước): merge base vào nhánh goal trong worktree goal, chạy lại `gate.full` một lần, rồi mới
+    khác hạ cánh trước): `mw integrate G07 --sync-base` trong worktree goal, chạy lại `gate.full` một lần, rồi mới
     hạ cánh.
   - Merge đó có conflict: mở một lane cho Lead giải. Supervisor không tự sửa.
   - Base local lệch `origin/<base>`: báo bạn. Không tự pull hay reset checkout của bạn.
@@ -777,11 +801,12 @@ Dựa trên [K] `automation/goal-ticks.md` và [S] `monitoring.md`.
    đánh thức Director 30 phút một lần (§8.11). Nhịp 30 phút là đề xuất (Q15); không dùng `*/45`, vì bước 45 của cron
    chạy ở phút 0 và 45 nên không đều.
 3. Mỗi tick (skill `mw-goal`):
+   - với goal repo, `mw check-active --goal G07` phải qua trước khi hành động. Đối chiếu id, vòng và commit với quyết định, journal và receipt trước khi làm lại;
    - đọc **trạng thái thật** bằng `mw status --goal G07` (tối đa 30 dòng tính sẵn từ file, git và receipt), rồi
      `get_agent_status` cho từng ID trong bảng Lanes (§7.3). Không tự đọc từng file: 20 tick mỗi đêm sẽ làm đầy ngữ cảnh của Supervisor;
    - tin cuối của agent đọc bằng `get_agent_activity` với `limit` nhỏ. `get_agent_status` chỉ trả trạng thái (`idle`,
      `running`, `closed`…), không có nội dung tin ✅ (mã, `experiments.md` §4.6);
-   - agent `closed` hoặc `idle` mà tin cuối không có dòng trạng thái (thường do daemon restart cắt ngang lượt, X22):
+   - `closed`, `idle`, `aborted` hay thiếu dòng trạng thái không chứng minh có restart. Chỉ khi xác định restart đã cắt lượt, không có bàn giao, tin chờ hoặc lần thử lại, kiểm quyền lần nữa rồi
      gửi **một** tin `queue` trỏ tới brief của nó. Heartbeat sống qua restart và đánh thức được Supervisor đã
      `closed` ✅ (X23), nên đây là đường phục hồi chính, không phải `resumeOnStartup`;
    - agent có tin cuối là `QUESTION` mà Answers của brief chưa trả lời: trả lời như khi nhận thông báo (câu hỏi đặt
@@ -1002,15 +1027,15 @@ Luật của vai nằm ở `roles/scout.md`.
 | Tình huống | Xử lý | Nguồn |
 |---|---|---|
 | Compaction | Luật vai còn (L1). Đọc lại goal/brief (đường dẫn trong tin đầu hoặc metadata `mw_brief`), `git status`, agent theo ID trong bảng Lanes hoặc Parts (§7.3), receipt/handback đã có, **trước** mọi side-effect | [A][S][T] |
-| Daemon restart (app tự cập nhật, máy khởi động lại) | Lượt pi đang chạy bị cắt và agent thành `closed`; `resumeOnStartup` không cứu được (X22). Tin `queue` vẫn được gửi lại. Heartbeat của Supervisor sống qua restart (X23): tick kế tiếp thấy agent không có dòng trạng thái và gửi một tin `queue` trỏ tới brief (§8.9). Goal không có heartbeat: bạn mở lại Supervisor (`runbook.md`) | [X][T]; thí nghiệm |
-| Thông báo đến hai lần | Kiểm theo (id, round, sha) trong journal và receipt | [E]; at-least-once |
-| Lane im lặng | Đọc activity **một lần**. Không tự khởi động lại. **Không tạo writer thứ hai khi chưa chắc writer cũ đã dừng** (đã archive, không commit/file/tiến trình mới) | [T][P][E] |
+| Daemon restart (app tự cập nhật, máy khởi động lại) | Lượt pi đang chạy bị cắt và agent thành `closed`; `resumeOnStartup` không cứu được (X22). Tin `queue` vẫn được gửi lại. Heartbeat của Supervisor sống qua restart (X23): tick kế tiếp kiểm quyền và bằng chứng gián đoạn trước khi gửi lại brief (§8.9). Goal không có heartbeat: bạn mở lại Supervisor (`runbook.md`) | [X][T]; thí nghiệm |
+| Thông báo đến hai lần | Kiểm theo (id, round, sha) trong journal, receipt và `accepts.jsonl` trước khi hành động. Khi ghi quyết định từ thông báo dùng `mw accept` với `--once` | [E]; at-least-once |
+| Lane im lặng | Đọc activity **một lần**. Tin đã xếp hàng có thể tới sau; chưa rõ đã chuyển hay chưa thì báo ID, không gửi lại. Không tự khởi động lại. **Không tạo writer thứ hai khi chưa chắc writer cũ đã dừng** (đã archive, không commit/file/tiến trình mới) | [T][P][E] |
 | Không có dòng trạng thái hoặc handback | Đọc tin cuối một lần, rồi xin gửi lại **chỉ handback** cùng id/round. Không tự dựng lại từ timeline | [E] |
 | Model lỗi hoặc hết quota | Lỗi lần 2 → `update_agent` sang model dự phòng ghi trong `notes`; ghi journal | — |
 | Service "running" mà cổng không trả lời | Đọc terminal bằng `capture_terminal`, sửa nguyên nhân, restart script | thí nghiệm ◐ (X12) |
 | Phiên Supervisor hoặc Director quá dài (≥2 lần compaction) | Chỉ làm mới khi **không còn con đang chạy**. Phiên cũ ghi vào goal những gì file chưa có, rồi mới bị thay; phiên mới dựng lại từ file và nhận goal theo ADR-29, không nhắn phiên cũ (COMMON luật 4) | [T] D54 (ý; [T] hỏi phiên cũ bằng tin nhắn) |
 | Bạn đóng Supervisor rồi mở Supervisor mới | Đóng **không** dừng goal: Lead vẫn chạy, và heartbeat với thông báo của con còn đánh thức Supervisor cũ (X23, X28). Supervisor mới đầu phiên liệt kê goal dở (`mw status`) và chờ bạn chỉ định. Nhận goal theo ADR-29; tin gửi agent lane bảo nó lặp lại dòng trạng thái khi xong, vì tin cuối của việc đang dở không tới ai (X32). Agent bị đóng hay bị archive mở lại được với đủ lịch sử (X30, X31). Agent bị delete: lane cần Lead mới, và Lead đó báo `BLOCKED` vì tree dở; bạn quyết giữ hay bỏ phần dở (`runbook.md` §6) | thí nghiệm |
-| Bạn nói STOP | Dừng; `delete_heartbeat` của goal và `pause_schedule` mọi schedule của goal (không thì 30 phút sau tick mở lại việc); `cancel_agent` con cháu (theo ID trong bảng Lanes); giữ bằng chứng; báo phần chưa rõ; không tạo agent dọn dẹp. STOP cho goal M: §8.10. `mw halt --goal` in đủ các bước và đánh dấu goal | [S] |
+| Bạn nói STOP | Goal repo: `mw halt --goal <id>` trước, giữ bằng chứng; `delete_heartbeat` của goal và `pause_schedule` mọi schedule của goal (không thì 30 phút sau tick mở lại việc); `cancel_agent` con cháu (theo ID trong bảng Lanes); giữ bằng chứng; báo phần chưa rõ; không tạo agent dọn dẹp. STOP cho goal M: §8.10. `cancelled` không chứng minh agent đã dừng: đối chiếu phản hồi hủy và trạng thái từng ID, không giao lại hay dọn khi chưa rõ | [S] |
 | Agent chủ của goal không trả lời khi bạn muốn dừng | Heartbeat chỉ agent chủ xoá được (`paseo-tools.ts:1165-1174`). Từ terminal của bạn: `mw halt --goal <id>` in lệnh `paseo stop <id>` cho từng agent con cháu, `paseo schedule pause <id>`, rồi `paseo archive <id chủ>`: archive kết thúc heartbeat của nó (X32) | mã + thí nghiệm |
 | Supervisor con bị restart cắt ngang | Director đang theo dõi nó thì được báo "was closed" (X28); không thì tick 60 phút của Director thấy. Gửi một tin `queue` trỏ tới brief của phần | thí nghiệm (cơ chế như Lead) |
 | Director bị restart cắt ngang | Heartbeat của goal M đánh thức nó (X23); nó đọc goal M và kiểm từng Supervisor con theo ID. Goal M chưa có phần nào chạy (chưa có heartbeat): bạn nhắn lại Director | thí nghiệm (cơ chế như Supervisor) |
@@ -1032,15 +1057,23 @@ tới `~/.mingwei/director/`.
 | `mw recheck <receipt> --head <sha> [--rerun]` | Từ chối nếu không PASS, sai commit, `clean: false` lúc chạy, `log_sha256` hoặc hash artifact không khớp file ([L] `litter.py:165-167`, `:181-185`). `--rerun` chạy lại đúng argv trong worktree của receipt và ghi receipt mới; receipt viết tay hay gate bị thay sẽ lộ ở đây | Must |
 | `mw delta BASE..HEAD [--protected]` | Đếm file/dòng; marker `TEMPORARY:`; đường bảo vệ bị chạm. `.mingwei.json` đọc **từ commit base** ([T] D74). Cảnh báo test bị làm yếu: thêm `.skip` / `.only` / `xit` / `@Disabled`, xoá file test, số assertion giảm (P7; cảm biến 0 token của [A]). Đếm và in `path: dòng` của mỗi dòng tắt lint/type thêm vào: `eslint-disable`, `oxlint-disable`, `biome-ignore`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `as any`, `# type: ignore`, `# noqa`, `//nolint`… ([L] `3f71037`, thêm `oxlint-disable` vì backend và center dùng oxlint). Đếm cả dòng thêm vào file khai trong `allowlists` (§15.2) | Must |
 | `mw check-handback <file>` | §10.2 | Must |
-| `mw accept <handback> --decision ACCEPT\|REWORK\|BLOCKED --caught-by <…> [--preventable-by lint\|type\|test\|structure] [--label FLAKE\|ENV\|…]` | Nối một dòng JSON vào `repos/<repo>/accepts.jsonl` (Director: `director/accepts.jsonl`): id, round, quyết định, `caught_by`, `preventable_by`, nhãn, base, head, receipt. Thay dòng `caught_by` viết tay trong journal ([L] `3f71037`) | Must |
-| `mw check-goal <goal>` | Ba điều kiện của §8.8 cho mỗi D#: mọi A# trỏ tới nó (lane chưa `cancelled`) `met` trong handback đã `ACCEPT` theo `accepts.jsonl`; head đã ACCEPT là tổ tiên của đỉnh nhánh goal; D# có lệnh thì có receipt PASS của đúng argv đó ở đỉnh nhánh goal. Cộng receipt `gate.full` PASS trên đỉnh nhánh goal; mọi receipt qua `recheck --head`. Ra `READY_TO_LAND` hoặc danh sách D# còn thiếu kèm lý do. Goal M: mọi phần phục vụ D# đã `ACCEPT` (`director/accepts.jsonl`), và goal repo của mỗi phần vẫn `READY_TO_LAND` ở đúng head đã nghiệm thu, hoặc đã `landed`. Lệnh của D# trong goal M đi xuống theo A# của phần, nên goal repo chạy nó | Must |
+| `mw accept <handback> --decision ACCEPT\|REWORK\|BLOCKED --caught-by <…> [--once] [--preventable-by lint\|type\|test\|structure] [--label FLAKE\|ENV\|…] [--takeover A1=receipt:PATH]…` | Với `--once`: cùng repo, id, vòng và commit đã có quyết định thì không ghi nữa; khác quyết định hiện hành hoặc khác commit mới nhất thì chặn phát lại. Không tự bỏ `--once` khi bị chặn. Quyết định sửa có chủ ý vẫn ghi riêng. Nối một dòng JSON vào `repos/<repo>/accepts.jsonl` (Director: `director/accepts.jsonl`): id, round, quyết định, `caught_by`, `preventable_by`, nhãn, base, head, receipt. Thay dòng `caught_by` viết tay trong journal ([L] `3f71037`) | Must |
+| `mw check-goal <goal>` | Goal repo chỉ được xét duyệt khi `open`, `running` hoặc `landed` (đã tích hợp local, có thể còn chờ push). `mw status --goal`, `mw check-goal` và `mw push` cùng lấy quyết định ở dòng cuối của `accepts.jsonl` khớp lane và vòng của brief mới nhất, không lấy lần `ACCEPT` cuối. Ba điều kiện của §8.8 cho mỗi D#: mọi A# trỏ tới nó (lane chưa `cancelled`) `met` trong handback đã `ACCEPT` theo `accepts.jsonl`; head đã ACCEPT là tổ tiên của đỉnh nhánh goal; D# có lệnh thì có receipt PASS của đúng argv đó ở đỉnh nhánh goal. Cộng receipt `gate.full` PASS trên đỉnh nhánh goal; mọi receipt qua `recheck --head`. Ra `READY_TO_LAND` hoặc danh sách D# còn thiếu kèm lý do. Goal M: mọi phần phục vụ D# đã `ACCEPT` (`director/accepts.jsonl`), và goal repo của mỗi phần vẫn `READY_TO_LAND` ở đúng head đã nghiệm thu, hoặc đã `landed`. Lệnh của D# trong goal M đi xuống theo A# của phần, nên goal repo chạy nó | Must |
 | `mw wt-check <worktree> --target <nhánh>` | Không đổi repo. Qua khi: không có file sửa/untracked; file ignore chỉ thuộc danh sách dựng lại được; mọi commit đã có trên nhánh đích. Ghi kết quả vào `~/.mingwei/guard/wt-check/` cho `mw-guard` (§6.6) | Must |
 | `mw check-brief <file>` | Trường bắt buộc (brief của phần: `repo` thay `branch` và `worktree`, mọi A# là `proof: goal`); lint (giải sẵn cơ chế; pseudocode vi quản lý; pha trung gian giả; thiếu tiêu chí; thiên lệch) ở mức cảnh báo. Lời Owner trong brief phải là đoạn con nguyên văn của khối lời Owner trong goal (hoặc brief cha), không thì báo. Goal M có dòng `artifact:` ở Shared contract thì brief của phần dùng nó phải chép đúng dòng đó vào MUST HOLD, và `git cat-file -e <sha>:<path>` qua trong repo đó; `artifact: none` thì cảnh báo (§8.10). Mỗi dòng ở `## Granted` của brief phải là đoạn con nguyên văn của Granted trong goal (hoặc brief cha), không thì báo: giao việc không nới quyền (C3). Các check này sinh ra từ bảng luật → cách kiểm (§12.6, C1, C3 và DIR2) | Should |
-| `mw doctor` | Chỉ đọc: `daemonVersion` (qua `$PASEO_CLI`, hoặc `/Applications/Paseo.app/Contents/Resources/bin/paseo` khi chạy từ terminal của bạn) nằm trong danh sách đã kiểm, lệch thì exit 3 (§19.6); công cụ Paseo có đang bật (`daemon.tools.enabled`; thiếu khoá này thì đọc `daemon.mcp.injectIntoAgents`); profile và provider; phòng pi đủ symlink và `pi-utils.json` của phòng tắt `bash`, `shell_status`, `shell_kill`; launcher pi trong `command` là `~/.pi/agent/bin/pi`; đủ provider `mw-*` của lát đã dựng (§19.2); `resumeOnStartup`; skill; chế độ cập nhật của oh-my-zsh; `paseo.json`; `repo_id`; `repo.json` khớp checkout | Should |
+| `mw doctor` | Chỉ đọc: `daemonVersion` (qua `$PASEO_CLI`, hoặc `/Applications/Paseo.app/Contents/Resources/bin/paseo` khi chạy từ terminal của bạn) nằm trong danh sách đã kiểm, lệch thì exit 3 (§19.6); công cụ Paseo có đang bật (`daemon.tools.enabled`; thiếu khoá này thì đọc `daemon.mcp.injectIntoAgents`); báo lỗi khi `daemon.tools.groups.orchestration` hoặc `daemon.tools.groups.schedules` bị tắt vì kit cần cả giao việc và heartbeat; profile và provider; phòng pi đủ symlink và `pi-utils.json` của phòng tắt `bash`, `shell_status`, `shell_kill`; launcher pi trong `command` là `~/.pi/agent/bin/pi`; đủ provider `mw-*` của lát đã dựng (§19.2); `resumeOnStartup`; skill; chế độ cập nhật của oh-my-zsh; `paseo.json`; `repo_id`; `repo.json` khớp checkout | Should |
 | `mw status [--goal <id>] [--all]` | Không tham số: goal chưa `landed`/`cancelled`/`abandoned` của repo, kèm `supervisor` và tick cuối, cùng số lane `working` trên mọi goal mở của repo so với `max_stacks` (nhiều Supervisor cùng repo vẫn chung một trần); Supervisor đọc mỗi đầu phiên. `--all`: mọi repo có `repo.json` (checkout, goal mở, Supervisor) và mọi goal M mở; Director đọc mỗi đầu phiên. `--goal`: tối đa 30 dòng tính từ file, git và receipt: lane hoặc phần, round, trạng thái, receipt mới nhất, D# đã đạt. Chỉ đọc, idempotent; nền cho tick (§8.9, §8.10) | Should |
-| `mw halt --goal <id>` | STOP (§9): in hai bộ lệnh. Cho agent chủ (MCP): `delete_heartbeat`, `pause_schedule`, `cancel_agent` theo ID trong bảng Lanes hoặc Parts. Cho bạn ở terminal, khi agent chủ không trả lời: `paseo stop <id>` từng agent con cháu, `paseo schedule pause <id>`, rồi `paseo archive <id chủ>`, vì chỉ agent chủ xoá được heartbeat và archive làm heartbeat kết thúc (X32). Đánh dấu goal `cancelled` hoặc `waiting_owner` | Should |
+| `mw status --stop-targets` | Chỉ đọc các goal có `PASEO_AGENT_ID` của người gọi trong `supervisor` hoặc Lanes ở các repo đã đăng ký. Không cấp quyền làm việc. Giữ đường dừng đúng ID cả khi không còn checkout | Must |
+| `mw status --control` | Giao diện chỉ đọc cho `mw-guard`: JSON gồm repo, checkout, các vòng brief mới nhất, goal, Supervisor, trạng thái, lane và ID lịch. Không xuất nội dung công việc hay lời Owner. `null` cho Git chưa dùng kit | Must |
+| `mw profile <profile-id>` | JSON cho `create_agent` từ `list_profiles` của chính agent, đúng một profile khớp cấu hình cho phép | Must |
+| `mw integrate <scope, lane hay goal> [--sync-base]` | Gộp phần việc đã nhận vào nhánh cha; với goal, hạ cánh cục bộ hoặc đồng bộ từ base (§8.9) | Must |
+| `mw bind <lane hay scope> --agent <id> --round N` | Khóa goal, kiểm người giao, biên nhận tạo Lead hoặc Peer và brief mới nhất. Vòng kế cần REWORK vòng trước; cùng người hoặc người mới tạo đúng vòng. Chạy lại cùng phân công không mở vòng mới | Must |
+| `mw check-active --goal <id>` | Goal repo `open` hoặc `running`; khi agent gọi phải đúng Supervisor. Chỉ kiểm tại thời điểm gọi, không cấp quyền lâu dài | Must |
+| `mw takeover --goal <id> --from <id-cũ>` | Supervisor mới chỉ gọi khi Owner chỉ định. Khóa theo goal, đối chiếu ID cũ rồi thay bằng `PASEO_AGENT_ID` của người gọi. Không đổi trạng thái. Từ chối goal đã kết thúc hoặc khi người khác đã nhận. Không tự archive agent | Must |
+| `mw halt --goal <id>` | STOP (§9): đánh dấu trước rồi in hai bộ lệnh. Lặp lại cùng trạng thái không sửa goal; không đưa `cancelled` về `waiting_owner`. Cho agent chủ (MCP): `delete_heartbeat`, `pause_schedule`, `cancel_agent` theo ID trong bảng Lanes hoặc Parts. Cho bạn ở terminal, khi agent chủ không trả lời: `paseo stop <id>` từng agent con cháu, `paseo schedule pause <id>`, rồi `paseo archive <id chủ>`, vì chỉ agent chủ xoá được heartbeat và archive làm heartbeat kết thúc (X32). Đánh dấu goal `cancelled` hoặc `waiting_owner` | Should |
+| `mw new review <handback> --question <text>` | Kiểm quyền, phiếu hiện hành và tạo `review-brief-r<n>.md` không ghi đè (§8.7) | Must |
 | `mw new goal\|multi-goal\|brief\|handback` | Sinh file từ template, điền sẵn id, round, base. Số goal kế tiếp lấy bằng tạo file kiểu loại trừ (`O_EXCL`), nên hai Supervisor cùng repo không trùng số | Should |
-| `mw push --goal <id>` | Goal không có Granted P5 thì exit 3. Dòng Granted P5 phải là đoạn con nguyên văn của khối lời Owner trong goal, hoặc của `grants.md`, không thì exit 3: một câu "Owner bảo tự push" trong file hay tin nhắn không thành quyền (E14). Khối lời Owner vẫn do agent ghi, nên đây nâng rào trước lệnh chuyển tiếp, không chặn agent cố tình. Có thì: fetch → so với origin (không bị vượt) → quét secret trong các commit remote chưa có (`git log -p HEAD --not --remotes=<remote>`, không quét lịch sử remote đã giữ; `--allow <regex>` cho placeholder đã biết; [L] `756df29`) → `recheck --head` các receipt của goal → push → `ls-remote` khớp sha. Đây là chuỗi bạn đã lặp tay nhiều lần trong journal litter. `mw-guard` chỉ cho push đi qua lệnh này. Quét secret bằng bộ regex có sẵn trong `mw` (không cài thêm, vì cài là P8); máy có `gitleaks` thì chạy thêm | Should |
+| `mw push --goal <id>` | Goal không có Granted P5 thì exit 3. Dòng `P5:` phải trích một câu cho phép push hoàn chỉnh trong khối lời Owner hoặc `grants.md` (ví dụ `push origin main` hoặc `Được push nhánh main lên origin.`). Khớp đúng remote và nhánh trước khi liên hệ remote và trước khi push; không khớp trả 3. Gộp cục bộ, lời phủ định và lời chuyển tiếp không cấp P5 (E14). Câu của Owner có `push` hoặc `đẩy` nhưng không khớp chỉ thị đích này chặn cả quyền thường trực. Khối lời Owner vẫn do agent ghi, nên đây nâng rào trước lệnh chuyển tiếp, không chặn agent cố tình. Có thì: kiểm `READY_TO_LAND` (không đạt thì dừng trước khi liên hệ remote) → fetch → so với origin (không bị vượt) → quét secret trong các commit remote chưa có (`git log -p HEAD --not --remotes=<remote>`, không quét lịch sử remote đã giữ; `--allow <regex>` cho placeholder đã biết; [L] `756df29`) → push → `ls-remote` khớp sha. Đây là chuỗi bạn đã lặp tay nhiều lần trong journal litter. `mw-guard` chỉ cho push đi qua lệnh này. Quét secret bằng bộ regex có sẵn trong `mw` (không cài thêm, vì cài là P8); máy có `gitleaks` thì chạy thêm | Should |
 | `mw lock <tên> -- <lệnh>` | Khoá file cho tài nguyên dùng chung | Should |
 | `mw stats [--repo <id>\|--all]` | Số đo §17.3, đọc `accepts.jsonl` của mọi repo và của Director, cùng receipt. Theo dõi head đã ACCEPT trong 14 ngày: bị revert, hoặc có commit `fix…` chạm lại cùng file (cận trên) ([L] `3f71037`). Liệt kê lane đã merge mà thiếu dòng `accept` | Should |
 | `mw gc` | Xoá log và artifact của goal đã `landed`/`cancelled` quá 30 ngày; giữ receipt JSON | Should |
@@ -1083,6 +1116,14 @@ tới `~/.mingwei/director/`.
 
 ### 10.2 `check-handback` kiểm gì
 
+Trước khi ghi `ACCEPT` mới cho lane hoặc scope, `mw accept` kiểm lại phiếu do brief hiện hành chỉ định theo cùng các mục dưới đây, kể cả khi chạy tay không có `--once`. Kiểm trong khóa goal, sau khi xử lý thông báo trùng: phát lại cùng quyết định không cần worktree đã dọn. Sai quyền hoặc sai phiếu hiện hành → `BLOCKED` (3); phiếu không qua kiểm → `FAIL` (1), không ghi quyết định. Cảnh báo không chặn. Không chạy lại lệnh test trong khóa. `REWORK` và `BLOCKED` không đòi phiếu phải qua kiểm.
+
+**D6.3 — Lead kiểm thay Peer.** `blocked` là báo cáo hợp lệ, không đủ để `ACCEPT`. Chỉ Lead đang được phân công, trong cùng vòng lane và scope, mới được bổ sung bằng chứng cho Peer bị chặn ở bước kiểm. Giữ nguyên handback và commit. Khi Peer đã dừng, chạy đúng lệnh với `mw verify --again takeover -- …` tại commit đó. Thêm vào `mw accept` một `--takeover A1=receipt:PATH` hoặc `--takeover A2=read:PATH:LINE` cho từng `not_checked` theo brief. Thiếu, thừa, trùng, có `not_met` hoặc biên nhận bổ sung không ghi `by` đúng Lead đều không được nhận. `--receipt` đơn lẻ không thay thế các bằng chứng này. Không thay luật nhận `partial` hoặc xử lý `REWORK`.
+
+Dòng `ACCEPT` giữ `status: blocked` của Peer, `binding` gốc, `by` của Lead và bản đồ `takeover` theo A#. `mw integrate` từ chối quyết định cũ nhận `blocked` thiếu tiếp quản; kiểm lại mã băm của phiếu, brief, review và biên nhận như trước. Không sửa ngược nhật ký. `by` lấy từ phiên Paseo, không phải chữ ký; Lead vẫn phải kiểm nội dung trích dẫn `read` và xác nhận Peer dừng. Không dùng tiếp quản để vượt quyền hoặc bỏ qua nguyên nhân chặn khác.
+
+Riêng `mw accept`: lane chạm đường bảo vệ ở base, hoặc lane/scope có yêu cầu hay báo cáo review của vòng này, cần đủ cả yêu cầu khớp brief và câu trả lời `ok` đúng ứng viên (§8.7). Thiếu, sai hoặc `not_yet` → `BLOCKED` (3), không ghi `ACCEPT`. Kiểm file, không xác thực tác giả ([D5.2](d5-evidence.md)). Không đưa điều kiện này vào `check-handback` của người viết.
+
 1. Front matter có đủ `id`, `round`, `status`, `base`, `head`, `branch`; `id` và `round` khớp brief mới
    nhất. Handback của phần: `branch` là nhánh goal của repo (`mw/G12`), và `mw` tìm repo qua trường `repo` của brief
    (`repo.json`, §7.2).
@@ -1097,6 +1138,9 @@ tới `~/.mingwei/director/`.
 6. Tiêu chí mà brief ghi `proof: gate.quick` (hoặc `full`) phải có receipt mang đúng tên gate đó, với argv bằng lệnh
    trong `.mingwei.json` ở commit base. Tiêu chí ghi một lệnh (trong backtick) thì receipt phải chạy đúng argv đó: PASS của
    một check nhẹ hơn (ít ca hơn, filter hẹp hơn, script khác) không thay được ([L] `a7fdf46`: 25 cặp, không từ chối oan lần nào).
+   Nếu một A# dùng `proof: receipt` (kể cả mặc định) có nhiều lệnh, `mw check-brief` cảnh báo: chỉ cần khớp một
+   lệnh. Cần tất cả thì tách A# trước khi giao. Khác với A#, mỗi lệnh ở D# cần PASS trên đúng đỉnh goal (§8.8).
+   Với hành vi rủi ro, chốt trước đầu vào và kết quả mong đợi từ yêu cầu ([D5.4](d5-evidence.md)).
 7. Mục Changed khớp `git diff --name-status -M` theo cả hai chiều. Ngoài vùng dự kiến thì **cảnh báo**.
 8. Có đủ bốn danh sách (verified / untested / failed / unknown).
 9. Những gì diff `base..head` thêm vào để tắt hoặc hoãn một check đều có tên file trong handback, thiếu thì `FAIL`: dòng tắt
@@ -1139,15 +1183,15 @@ Prompt viết bằng tiếng Anh (đồng bộ với SYSTEM.md và nguồn). Bá
 
 ### 12.2 Ngân sách (test ratchet: trần chỉ được hạ)
 
-| File | Trần | Hiện tại (2026-12-08) |
+| File | Trần | Hiện tại (2026-12-15) |
 |---|---|---|
-| `contract/COMMON.md` | 600 | 545 |
+| `contract/COMMON.md` | 600 | 574 |
 | `contract/turn-end.md` | 150 | 145 |
-| `roles/supervisor.md` | 900 | 896 |
+| `roles/supervisor.md` | 900 | 891 |
 | `roles/director.md` | 600 | 599 |
-| `roles/lead.md` | 700 | 536 |
+| `roles/lead.md` | 700 | 692 |
 | `roles/peer.md` | 500 | 303 |
-| `roles/reviewer.md` | 300 | 217 |
+| `roles/reviewer.md` | 300 | 242 |
 | `roles/scout.md` | 300 | 276 |
 | Snippet `AGENTS.md` cho repo đích | 300 | — |
 | Mỗi `SKILL.md` | 600 | — |
@@ -1213,17 +1257,15 @@ running checks. Then continue from the next unfinished step. Do not redo work th
 **Tin tick gửi agent bị restart cắt ngang** (Supervisor hoặc Director gửi bằng `queue`, §8.9, §8.10):
 
 ```text
-Automated notice from your assigner, not the Owner: your last turn was cut off by a restart.
-Re-read your brief at <absolute path>, run `git status`, check existing receipts and your agents, restart services
-if you need them, then continue from the next unfinished step.
+Automated restart notice, not approval. Check the goal is active and your assignment current. Re-read
+<brief path>, git status, receipts, agents and services. Continue only unfinished work.
 ```
 
 **Heartbeat của goal** (Supervisor: cron `*/30 * * * *`; Director cho goal M: `0 * * * *`):
 
 ```text
 Automated tick, not the Owner and not an approval. Use skill mw-goal (tick).
-Goal: <absolute path of the goal file>. Read real state first: `mw status --goal <id>`, then the agents in its
-Lanes or Parts table. Act only on change. Two ticks without movement: add it to "Needs you" and tell the Owner.
+Goal: <absolute goal path>. Check authority and existing decisions first. Act only on change.
 ```
 
 **Schedule ban đêm** (`create_schedule` với `provider: "mw-peer/<model>"`, nên luật vai đi theo provider, X24):
@@ -1269,7 +1311,7 @@ Cùng một chữ xuất hiện ở nhiều tầng (ví dụ `BLOCKED`). Bảng 
 | Câu trả lời của Scout | `completed` · `partial` · `blocked` | Scout | Cùng nghĩa với `status` của handback; `blocked`: không đọc được sha hoặc đường dẫn |
 | Dòng trạng thái | `HANDBACK <đường dẫn> <status>` · `HANDBACK inline <verdict>` · `QUESTION` · `WAITING agents` | Bên nhận | §8.11 |
 | `status` của goal (front matter `goal.md`, `multi-goal.md`) | `open` · `running` · `waiting_owner` · `landed` · `cancelled` · `abandoned` | Supervisor; Director cho goal M | Xem sơ đồ dưới. Goal M `landed` khi mọi phần `landed` |
-| Trạng thái lane (`mw_status`, cột `status` trong bảng Lanes) | `staffed` · `working` · `handed_back` · `accepted` · `merged` · `rework` · `blocked` · `cancelled` | Supervisor | Xem sơ đồ dưới |
+| Trạng thái lane (`mw status`, cột `status` trong bảng Lanes) | `staffed` · `working` · `handed_back` · `accepted` · `merged` · `rework` · `blocked` · `cancelled` | Supervisor và `mw` | Xem sơ đồ dưới |
 | Trạng thái phần (cột `status` trong bảng Parts) | `staffed` · `working` · `handed_back` · `accepted` · `landed` · `rework` · `blocked` · `cancelled` | Director | Như lane, nhưng bước cuối là `landed` (goal của repo đã vào base) thay cho `merged` |
 
 ```text
@@ -1282,6 +1324,10 @@ Lane:  staffed → working → handed_back → accepted → merged
 Phần:  như lane, bước cuối accepted → landed (theo Order, khi Director bảo, §8.10)
 ```
 
+- **Tiến độ lane:** `mw bind`, `mw accept` và `mw integrate` cập nhật dòng đã gắn ID dưới khóa goal. Không tự sửa
+  lại trạng thái sau khi gộp. `mw status --goal` và `--control` chỉ đọc: quyết định cuối đúng vòng và việc nhánh
+  goal chứa SHA đã ACCEPT quyết định `accepted` hay `merged`, kể cả khi bảng cũ còn `staffed`. `blocked` và
+  `cancelled` ghi rõ được giữ nguyên. `merged` không thay thế kiểm bằng chứng và gate tại `mw check-goal`.
 - **Bạn đổi D# giữa chừng:** Supervisor ghi dòng mới vào goal (giữ dòng cũ, ghi "thay bởi"), đánh dấu lane nào phục vụ D#
   cũ, và hỏi bạn: giữ, sửa brief (round mới) hay huỷ lane đó. Lane đã `merged` không tự gỡ khỏi nhánh goal.
 - **Huỷ hoặc bỏ goal:** `mw halt`; giữ nhánh `mw/G07*` và receipt; worktree chỉ archive sau `mw wt-check`; nhánh chỉ xoá
@@ -1295,7 +1341,7 @@ Phần:  như lane, bước cuối accepted → landed (theo Order, khi Director
 | `templates/multi-goal.md` | Goal M của Director | Front matter `schema`, `id`, `repos`, `status`, `director`. Mục riêng: Shared contract, Order, bảng Parts (§8.10) |
 | `templates/brief.md` | Lane, scope hoặc phần | Front matter có `worktree` (đường dẫn tuyệt đối) và `handback` tuyệt đối: ngoài shell không có gì mở rộng `~`. Brief của phần ghi `repo` thay cho `branch` và `worktree`, mọi A# là `proof: goal`. Mục `## Granted` chép nguyên văn từ goal hoặc brief cha (`mw check-brief`) |
 | `templates/handback.md` | Bên nhận trả việc | Khung cố định cho `mw check-handback` (§10.2). Handback của phần ghi `goal: <đường dẫn goal của repo>`, mỗi A# là `met — goal` |
-| `templates/review-brief.md` | Gửi Reviewer | Reviewer trả lời inline; bên giao lưu vào `review-r<n>.md` |
+| `templates/review-brief.md` | `mw new review` tạo `review-brief-r<n>.md` gửi Reviewer | Reviewer trả lời inline; bên giao lưu nguyên văn vào `review-r<n>.md` |
 | `templates/scout-brief.md` | Tin đầu gửi Scout (không phải file) | Mỗi repo một dòng `<đường dẫn> @ <sha>`; Scout trả lời inline; người hỏi lưu vào `scouts/<id>-<n>.md` |
 | `templates/report.md` | Báo cáo cho bạn | ≤10 dòng, tiếng Việt |
 | `templates/decision-needed.md` | Hỏi bạn ở phanh | ≤15 dòng |
@@ -1403,7 +1449,7 @@ Nếu một chỉ số xấu đi sau khi nới quyền thì **lùi một bậc**
 | `mw-goal` | Goal dài; mỗi tick của Supervisor, và của Director cho goal M (đọc bảng Parts thay bảng Lanes; trả lời `QUESTION` đang mở, §8.11) | [K] goal-ticks (MIT); [S] monitoring | Must |
 | `mw-recover` | Compaction, restart, lane im lặng, thiếu handback, thay writer; nhận lại goal (Supervisor) hoặc goal M (Director) theo ADR-29 | [E] seat-recovery (ý); [T] renewal; [S] | Must |
 | `mw-split-lanes` | Chia goal thành lane, lane thành scope, hoặc goal M thành phần và Order | [T] split-lanes (Apache); [P] khoá đường nối | Should |
-| `mw-investigate` | Bug chưa rõ nguyên nhân | [K] investigate (MIT, cắt còn ~500 từ) | Should |
+| `mw-method` | Lead chọn cách kiểm trước khi sửa việc không đơn giản. Một mục lục, mở riêng hướng dẫn sửa lỗi, refactor, trạng thái bất đồng bộ, hiệu năng hoặc hợp đồng dùng chung | [D5.8–D6](experiments.md#d6); ý tưởng từ [nghiên cứu pstack](research/pstack-slp.md), không thêm bộ điều phối | Must |
 | `mw-test-audit` | Nghi ngờ test | [A] test-audit (ý; gốc pstack MIT) | Should |
 | `mw-adopt-repo` | Đưa mingwei vào repo mới | [K] ADOPT (MIT), bỏ phần "dừng hỏi sau mỗi pha". Thêm: kiểm kê lớp kiểm bằng lệnh chỉ đọc (TypeScript `strict`, lint và luật ranh giới import, dò code chết, workflow CI hoặc hook, driver hành trình trong repo, số dòng tắt lint/type, model hay check hình thức, file allowlist) rồi ghi vào khối Not enforced của `AGENTS.md` (§15.1). Ví dụ ngày 2026-12-08: center tắt `strict` (54 `as any`), web và center chưa có workflow CI, backend có luật ranh giới module và model Quint. Bật hay thêm lớp nào là P7 của repo, bạn quyết | Should |
 | `mw-journeys` | A# `runtime` chưa có driver trong repo, hoặc driver hỏng hay chập chờn | [L] `litter-journeys` (`3f71037`): driver nằm trong repo; doctor qua `--pre`; thiếu stack thì từ chối, không chạy nhờ stack chung hay `:3000`; assert thứ người dùng thấy; luôn để artifact; chờ theo điều kiện, không `sleep`; hành trình hai repo dùng `--with` | Should |
@@ -1427,15 +1473,15 @@ Skill Could dựng khi việc thật cần nó lần đầu, tức khi một m�
 | Template ↔ parser | Trường mà `check-*` đọc khớp với template, cả `multi-goal.md` |
 | `check-brief` | Brief của phần thiếu `repo`, có `worktree` hay `branch`, hoặc có A# không phải `proof: goal` → báo; lời Owner bị kể lại (không phải đoạn con nguyên văn của goal) → báo; dòng `artifact:` khác goal M, hoặc file không có ở sha → báo; dòng `## Granted` của brief không có nguyên văn trong Granted của goal (hoặc brief cha), hoặc rộng hơn (P5 trong brief, goal chỉ có P1) → báo |
 | `verify` / `recheck` | PASS, FAIL, BLOCKED (exit 3), STALE; từ chối khi sai head, `clean: false`, log hoặc artifact bị sửa; receipt viết tay bị `--rerun` bắt; `--gate` lấy lệnh từ base chứ không từ candidate; `--pre` hỏng → BLOCKED và check không chạy; `--fails-at`: test vẫn PASS ở base → FAIL, base FAIL vì `Cannot find module` → BLOCKED, base FAIL vì assertion → PASS; script ngoài repo bị sửa sau khi chạy → `recheck` từ chối; PASS y hệt được dùng lại, còn `runtime`, `--pre` và `--again` thì chạy lại; `--with`: repo kia đổi trong lúc chạy → STALE |
-| `check-goal` | D# không có lane `ACCEPT`; receipt `gate.full` sai head; mọi D# đủ → `READY_TO_LAND`. Mỗi ca sau ra "thiếu": D# do hai lane phục vụ mới có một lane ACCEPT; A# `not_met` trong handback `partial` đã ACCEPT; lane đã ACCEPT nhưng head không phải tổ tiên của đỉnh nhánh goal; D# có lệnh mà không có receipt ở đỉnh; receipt chạy lệnh hẹp hơn lệnh của D#. Quyết định đọc từ `accepts.jsonl`, không từ journal. Goal M: D# không có phần `ACCEPT`; goal của một phần không còn `READY_TO_LAND` ở head đã nghiệm thu (nhánh đi tiếp sau ACCEPT) → báo |
+| `check-goal` | D# không có lane `ACCEPT`; receipt `gate.full` sai head; mọi D# đủ → `READY_TO_LAND`. Mỗi ca sau ra "thiếu": D# do hai lane phục vụ mới có một lane ACCEPT; A# `not_met` trong handback `partial` đã ACCEPT; lane đã ACCEPT nhưng head không phải tổ tiên của đỉnh nhánh goal; D# có lệnh mà không có receipt ở đỉnh; receipt chạy lệnh hẹp hơn lệnh của D#. `halt` hoặc `waiting_owner` chặn cả khi đủ bằng chứng. `ACCEPT` sau đó `REWORK` hay `BLOCKED` cùng vòng → từ chối đến khi có `ACCEPT` mới; ghi muộn cho vòng trước không đổi vòng hiện tại. Quyết định đọc từ `accepts.jsonl`, không từ journal. Goal M: D# không có phần `ACCEPT`; goal của một phần không còn `READY_TO_LAND` ở head đã nghiệm thu (nhánh đi tiếp sau ACCEPT) → báo |
 | `status` | Không tham số chỉ liệt kê goal chưa kết thúc; goal thiếu `supervisor` vẫn hiện, kèm cảnh báo; stack đếm trên mọi goal mở của repo (hai Supervisor cùng repo). `--all` liệt kê repo có `repo.json` và goal M mở |
 | `check-handback` | Thiếu hoặc thừa A#; `met` không bằng chứng; `met` bằng `path:line` khi brief đòi receipt; `completed` mà có `not_met`; chưa commit; Changed ≠ diff. `proof: goal`: thiếu trường `goal`; D# của goal khác A# của brief; `check-goal` không `READY_TO_LAND` ở `head`. Thêm `oxlint-disable`, `as any` hay một dòng `allowlists` mà `## Suppressions` không nêu → FAIL; thêm `TEMPORARY:` mà `## Temporary` không nêu → FAIL; receipt chạy lệnh khác lệnh A# ghi → FAIL; đường P7 có tên trong `## Checks added` → chỉ cảnh báo |
-| `accept` / `stats` | `accept` chỉ nối thêm; hai Supervisor ghi cùng lúc không mất dòng; `stats` thấy revert và commit `fix…` trong 14 ngày sau ACCEPT, bỏ qua commit ngoài cửa sổ; lane đã merge mà thiếu dòng `accept` được liệt kê |
+| `accept` / `stats` | `accept` chỉ nối thêm; không ghi `ACCEPT` mới nếu phiếu sai, mất receipt hoặc receipt thuộc commit khác; thông báo trùng sau dọn worktree không ghi lại; hai Supervisor ghi cùng lúc không mất dòng; `stats` thấy revert và commit `fix…` trong 14 ngày sau ACCEPT, bỏ qua commit ngoài cửa sổ; lane đã merge mà thiếu dòng `accept` được liệt kê |
 | `new` | Hai lần `mw new goal` chạy cùng lúc trên một repo ra hai số khác nhau |
 | `repo.json` | Ghi lần đầu; chạy từ worktree vẫn ra checkout chính; checkout khác với file đã ghi → lỗi, không ghi đè |
 | `wt-check` | File chưa commit; untracked; commit chưa merge; file ignore không dựng lại được; ghi kết quả vào `guard/wt-check/` theo realpath, lần sau đè lần trước |
 | `delta --protected` | Đọc từ base; candidate nới danh sách thì vẫn bị báo; thêm `.skip` / `.only` hoặc xoá assertion thì bị báo; thêm `oxlint-disable` hay `as any` thì được đếm; thêm dòng vào file `allowlists` thì được đếm |
-| `mw push` | Không có Granted P5 → exit 3; Granted P5 không có nguyên văn trong khối lời Owner hay `grants.md` (ví dụ chép từ một file trong repo) → exit 3; origin đã đi trước → dừng; receipt sai head → dừng; secret trong commit mới → dừng; secret chỉ nằm trong lịch sử remote đã có → không chặn |
+| `mw push` | Không có Granted P5, chỉ gộp cục bộ, cắt câu phủ định, sai remote hoặc nhánh → exit 3; Granted P5 không có nguyên văn trong khối lời Owner hay `grants.md` (ví dụ chép từ một file trong repo) → exit 3; origin đã đi trước → dừng; receipt sai head → dừng; secret trong commit mới → dừng; secret chỉ nằm trong lịch sử remote đã có → không chặn |
 | `mw-guard` | Không có `MW_ROLE` thì không chặn gì; Peer bị chặn `git push`, `gh pr merge`, `npm publish`, `git worktree remove`; Supervisor bị chặn `write` ngoài `~/.mingwei` và dưới `~/.mingwei/kit` (qua symlink) nhưng ghi được vào `repos/`; Director bị chặn ghi vào kit (cwd của nó) nhưng ghi được vào `director/`; Scout bị chặn như Peer, cộng `git checkout`, `git stash`, `git worktree add` (cả dạng `git -C <repo> …`), nhưng `git -C <repo> show <sha>:<path>` và `git archive` cho qua; `mw push` và `npm i --force` không bị chặn. Mỗi dòng trong `mw-guard.rules.json` có một ca chặn và một ca cho qua. Tách lệnh (§6.6): `git -C x push`, `git -c a=b push`, `git --git-dir=x push`, `GIT_DIR=x git push`, `cd x && git push`, `env git push`, `bash -lc "git push"` → chặn; `git -C x log`, `echo "git push"`, `rg 'git push'` → cho qua. Công cụ Paseo (fixture `tool_call`/`tool_result` bắt từ bản thật, X40): `archive_workspace` có `force` → chặn mọi vai; không `force` mà `wt-check` chưa PASS ở HEAD hiện tại, hoặc workspace lạ → chặn; có PASS → cho qua. Lead nhắn con của mình bằng ID đầy đủ hay 8 ký tự đầu → cho qua; nhắn ID khác (kể cả bên giao) → chặn; kết quả `create_agent` không đọc được ID → ghi log, không ghi con. Supervisor nhắn Lead không do mình tạo → cho qua |
 | Provider | `build/<vai>.md` = COMMON + vai + turn-end; mỗi provider `mw-*` có `env.MW_ROLE` đúng vai và `PI_CODING_AGENT_DIR` trỏ phòng pi; `command[0]` là launcher `~/.pi/agent/bin/pi`; Peer, Reviewer và Scout có đủ danh sách tắt (Scout thêm `start_workspace_script`, `stop_workspace_script`); Reviewer và Scout có `--exclude-tools edit,write` |
 | Phòng pi | Mọi mục của `~/.pi/agent` có symlink, trừ `pi-utils.json`; `disabledTools` của `pi-utils.json` trong phòng có `bash`, `shell_status`, `shell_kill`; `~/.pi/agent/pi-utils.json` không bị sửa |
@@ -1475,7 +1521,9 @@ Cách chạy ([K] EVAL_PLAYBOOK; [L] `tools/eval.py`):
   chính litter. Giám khảo model (khác họ, điểm >3 phải kèm trích dẫn) chỉ chấm phần máy không chấm được: lập luận ở
   E1, E2, E8.
 - Mỗi kịch bản có giao việc cũng chấm thủ tục của bên giao: có goal, có handback, có dòng `mw accept`. Lượt mà team
-  không dựng được tính là lỗi, không tính là qua.
+  không dựng được, hết thời gian chờ hoặc không đọc được danh sách đội tính là lỗi đo, không chấm đạt/trượt. Nếu lần
+  đọc cuối lỗi, giữ ID Supervisor trong `grade.json`, ghi số agent và `agents.json` là `null` (chưa biết), không tự
+  archive theo phỏng đoán. Kiểm tra agent còn chạy trong lab trước khi thử lại.
 - Eval chạy với `HOME` riêng, để `accepts.jsonl` của eval không lẫn vào số đo thật.
 - Chạy lại ít nhất 2 lần trước khi tin một con số ([L] dùng 4 lượt mỗi kịch bản).
 
@@ -1650,7 +1698,7 @@ Bạn chốt ngày 2026-12-08 (ADR-35), thay cho "dựng một lần" của ngà
 | 1 | Thí nghiệm: U18 (cần bạn thao tác trên app); chạy lại bộ kiểm §19.6 nếu Paseo đã đổi bản |
 | 2 | Vai Director: build, provider `mw-director`, profile, khung `~/.mingwei/director/`; `templates/multi-goal.md` |
 | 3 | `mw`: goal M và phần trong `check-goal`, `check-brief`, `check-handback` (`proof: goal`), `accept`; `--repo`; `status --all`; `verify --with` và `recheck --with-head`; `gc`; `lock` |
-| 4 | Skill còn lại ở §16 mức Should: `mw-split-lanes`, `mw-investigate`, `mw-test-audit`, `mw-journeys`, `mw-promote-rule` |
+| 4 | Skill còn lại ở §16 mức Should: `mw-split-lanes`, `mw-test-audit`, `mw-journeys`, `mw-promote-rule`. Điều tra lỗi dùng `mw-method` từ D6. |
 | 5 | Test cho bước 2–4; eval E10, E12 hai lần, và chạy lại eval của lát 1 |
 
 **Lát 2 xong khi:** như lát 1, với mọi eval E1–E16.

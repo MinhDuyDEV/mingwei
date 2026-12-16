@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Lab MCP client: call a Paseo agent MCP tool as a given caller agent.
+"""Legacy lab MCP client for the tested Paseo 0.20.2 daemon.
 usage: mcp.py <callerAgentId|-> <tool> '<json args>'   ('-' = top-level, no caller)
        mcp.py <callerAgentId|-> --list
 The lab daemon listens on 127.0.0.1:$MW_LAB_PORT (default 6868); see docs/experiments.md §6.1.
-Calling as an agent does not depend on a model following instructions.
+On 0.21.3 this client received HTTP 401 at initialization. Use a lab-managed agent for in-session checks
+(docs/runbook.md §7); an agent ID does not grant access.
 """
 import json, os, sys, urllib.request
 
-BASE = f"http://127.0.0.1:{os.environ.get('MW_LAB_PORT','6868')}/mcp/agents"
+PORT = os.environ.get("MW_LAB_PORT", "6868")
+if not PORT.isdecimal() or len(PORT) > 5 or not 1 <= int(PORT) <= 65535:
+    sys.exit("MW_LAB_PORT must be a port number from 1 to 65535")
+LISTEN = f"127.0.0.1:{int(PORT)}"
+BASE = f"http://{LISTEN}/mcp/agents"
 
 
 def post(url, payload, session=None):
@@ -29,22 +34,37 @@ def post(url, payload, session=None):
     return sid, json.loads(body)
 
 
+def failure(stage, reply):
+    # Report where the exchange stopped, not the server's response body.
+    result = {"isError": True, "stage": stage}
+    if isinstance(reply, dict):
+        if "http_error" in reply:
+            result["http_error"] = reply["http_error"]
+        if isinstance(reply.get("error"), dict):
+            result["rpc_error"] = reply["error"].get("code")
+    return result
+
+
 def call(caller, tool, args=None):
-    """One MCP call as caller ('-' = top-level): {isError, structured} or {isError, text}, or the raw error."""
+    """One MCP call as caller ('-' = top-level): tool result or a failed protocol stage."""
     url = BASE if caller == "-" else f"{BASE}?callerAgentId={caller}"
     sid, init = post(url, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "mw-lab", "version": "0"}}})
-    if init and "http_error" in init:
-        return init
-    post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
-    if tool == "--list":
-        _, r = post(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, sid)
-        return sorted(t["name"] for t in r["result"]["tools"])
-    _, r = post(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                      "params": {"name": tool, "arguments": args or {}}}, sid)
-    if not (r and "result" in r):
-        return r
+    if not isinstance(init, dict) or "error" in init or not isinstance(init.get("result"), dict):
+        return failure("initialize", init)
+    _, notice = post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
+    if notice:
+        return failure("notifications/initialized", notice)
+    method = "tools/list" if tool == "--list" else "tools/call"
+    request = {"jsonrpc": "2.0", "id": 2, "method": method}
+    if tool != "--list":
+        request["params"] = {"name": tool, "arguments": args or {}}
+    _, r = post(url, request, sid)
+    if not isinstance(r, dict) or "error" in r or not isinstance(r.get("result"), dict):
+        return failure(method, r)
     res = r["result"]
+    if tool == "--list":
+        return sorted(t["name"] for t in res["tools"])
     out = {"isError": res.get("isError", False)}
     if res.get("structuredContent") is not None:
         out["structured"] = res["structuredContent"]

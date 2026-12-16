@@ -3,7 +3,9 @@
 // that sets out to get around it: bash can still write files, and `eval` or a script of its own is not parsed.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +25,6 @@ export type Ctx = {
   models?: Models | null; modelsFile?: string;
 };
 
-const WORKERS = ["lead", "peer", "reviewer", "scout"];
 const ASSIGNERS = ["supervisor", "director"];
 
 export function rulesPath(): string {
@@ -273,30 +274,39 @@ function say(rules: Rules, key: string, values: Record<string, string> = {}): st
 
 // ------------------------------------------------------------------ the decision
 
-function archiveReason(input: any, ctx: Ctx, rules: Rules): string | null {
-  if (input?.force === true) return say(rules, "archive_force");
-  const id = String(input?.workspaceId ?? "");
-  const known = lines(join(ctx.home, "guard", "workspaces.jsonl"))
+function workspaceCwd(home: string, id: string): string | undefined {
+  if (!id) return undefined;
+  const known = lines(join(home, "guard", "workspaces.jsonl"))
     .map((l) => { try { return JSON.parse(l); } catch { return {}; } })
     .filter((w) => w.workspaceId === id);
-  if (!id || !known.length) return say(rules, "archive_unknown");
-  const cwd = String(known[known.length - 1].cwd ?? "");
-  if (!cwd || !existsSync(cwd)) return null; // nothing is left on disk to lose
+  return known.at(-1)?.cwd;
+}
+
+function wtRecord(home: string, path: string) {
+  const file = join(home, "guard", "wt-check", createHash("sha256").update(path).digest("hex") + ".json");
+  return JSON.parse(readFileSync(file, "utf8"));
+}
+
+function archiveReason(input: any, ctx: Ctx, rules: Rules): string | null {
+  if (input?.force === true) return say(rules, "archive_force");
+  const cwd = workspaceCwd(ctx.home, String(input?.workspaceId ?? ""));
+  if (!cwd) return say(rules, "archive_unknown");
+  if (!existsSync(cwd)) return null; // nothing is left on disk to lose
   const real = realpathSync(cwd);
-  const record = join(ctx.home, "guard", "wt-check", createHash("sha256").update(real).digest("hex") + ".json");
   let head = "";
   try {
     head = execFileSync("git", ["-C", real, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   } catch { /* not a worktree any more */ }
   try {
-    const r = JSON.parse(readFileSync(record, "utf8"));
+    const r = wtRecord(ctx.home, real);
     if (r.verdict === "PASS" && r.head === head) return null;
   } catch { /* no record yet */ }
   return say(rules, "archive_unchecked", { path: real });
 }
 
 const MODEL_TOOLS = ["create_agent", "create_schedule", "update_schedule", "update_agent"];
-type AgentRecord = { agentId: string; provider: string; model?: string | null; thinking?: string | null };
+type AgentRecord = { agentId: string; provider: string; model?: string | null; thinking?: string | null;
+  by?: string; goal?: string; lane?: string; round?: string; at?: string };
 
 /** The newest record of the one agent whose id is `target` or starts with it (kept from create_agent results). */
 function agentRecord(home: string, target: string): AgentRecord | null {
@@ -347,6 +357,174 @@ function modelReason(tool: string, input: any, ctx: Ctx, rules: Rules): string |
   return null; // a schedule takes no thinking level: its agent starts at the provider's default
 }
 
+// ------------------------------------------------------------------ repository lifecycle (§9)
+
+type Binding = { agent: string; round: number; by: string; parentRound?: number };
+type Lane = { lane: string; owner: string; round: string; status: string; binding?: Binding | null };
+type Goal = { id: string; supervisor: string; active: boolean; status: string; lanes: Lane[];
+  heartbeat: string | null; schedules: string[] };
+type Control = { repo: string | null; checkout: string | null; goals: Goal[]; rounds: Record<string, string>;
+  scopes?: Record<string, Binding | null> };
+const run = promisify(execFile);
+
+/** The Lanes table survives takeover. A Peer belongs to its recorded Lead, not to the current directory. */
+function assignment(id: string, { goals, rounds, scopes }: Control, ctx: Ctx) {
+  if (!id) return null;
+  const record = agentRecord(ctx.home, id);
+  const known = record?.agentId === id ? record : null;
+  const helper = known?.provider === "mw-scout" || known?.provider === "mw-reviewer";
+  const lead = helper || known?.provider === "mw-peer" ? known.by : id;
+  if (!lead || lead === "-" || lead.startsWith("<")) return null;
+  if (helper) {
+    const asked = goals.filter((g) => g.supervisor === lead && g.id === known.goal);
+    if (asked.length === 1) return { goal: asked[0], lead: null, current: true };
+  }
+  const matches = goals.flatMap((goal) => goal.lanes.filter((l) => l.owner === lead).map((lane) => ({ goal, lane })));
+  if (matches.length !== 1) return null;
+  const { goal, lane } = matches[0];
+  const peer = known?.provider === "mw-peer";
+  const scope = known?.lane && scopes?.[known.lane];
+  const stale = (known?.goal && known.goal !== goal.id) || (known?.lane && known.lane.replace(/\d+$/, "") !== lane.lane)
+    || (lane.lane in rounds && rounds[lane.lane] !== lane.round)
+    || (lane.binding && (lane.binding.agent !== lead || String(lane.binding.round) !== lane.round))
+    || (known?.provider === "mw-lead" && known.round && (!lane.binding || lane.binding.by !== known.by))
+    || (peer && (!scope || !lane.binding || scope.agent !== id || scope.by !== lead
+      || scope.parentRound !== lane.binding.round || String(scope.round) !== rounds[known.lane!]))
+    || (helper && known.lane && known.round && known.lane in rounds && known.round !== rounds[known.lane]);
+  return { goal, lead, current: !stale && lane.status !== "cancelled" };
+}
+
+/** Keep diagnostics and the CLI's own guarded control operations available, even with a broken goal file.
+ * Do not unwrap shells or drop redirections here: the exception is for a single simple command only. */
+function controlCommand(command: string, role: string): boolean {
+  if (/[;&|<>`$()\\\n]/.test(command)) return false;
+  const [argv] = tokenize(command);
+  if (!argv) return false;
+  if (argv[0] === "git") return argv[1] === "status";
+  if (argv[0] !== "mw") return false;
+  const args = argv.slice(argv[1] === "-C" ? 3 : 1);
+  if (["status", "check-active", "check-goal", "wt-check"].includes(args[0])) return true;
+  return role === "supervisor" && (["halt", "takeover", "push"].includes(args[0]) || (args[0] === "new" && args[1] === "goal"));
+}
+
+function checkControl(state: Control, tool: string, input: any, ctx: Ctx, rules: Rules): string | null {
+  const deny = say(rules, "inactive");
+  if (!ctx.self) return deny;
+  const { goals } = state;
+  const sup = ctx.role === "supervisor";
+  const own = sup ? null : assignment(ctx.self, state, ctx);
+  const mine = sup ? goals.filter((g) => g.supervisor === ctx.self) : own?.current ? [own.goal] : [];
+  const target = input?.agentId ? assignment(String(input.agentId), state, ctx) : null;
+  if (tool === "cancel_agent") {
+    return target && mine.includes(target.goal) && (sup || (ctx.role === "lead" && target.lead === ctx.self
+      && input.agentId !== ctx.self)) ? null : deny;
+  }
+  if (tool === "delete_heartbeat" || tool === "pause_schedule") {
+    return sup && input?.id && mine.filter((g) => tool === "delete_heartbeat" ? g.heartbeat === input.id
+      : g.schedules.includes(input.id)).length === 1 ? null : deny;
+  }
+  if (!state.repo) return deny; // a stop-target lookup never authorizes normal work
+  if (tool === "send_agent_prompt" || (tool === "update_agent" && input?.agentId && input.agentId !== ctx.self)) {
+    return target?.current && target.goal.active && mine.includes(target.goal) ? null : deny;
+  }
+  let hint = input?.labels?.["mw.goal"] ?? /^mw\/(G\d+)(?:-|$)/.exec(input?.branchName ?? "")?.[1];
+  if (tool === "archive_workspace") {
+    const cwd = workspaceCwd(ctx.home, input?.workspaceId);
+    if (!cwd) return deny;
+    const [common, branch] = execFileSync("git", ["-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir",
+      "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim().split("\n");
+    hint = /^mw\/(G\d+)(?:-|$)/.exec(branch)?.[1];
+    if (!hint || dirname(realpathSync(common)) !== state.checkout) return deny;
+  }
+  if (tool === "edit" || tool === "write") {
+    const path = realpathDeep(resolve(ctx.cwd, String(input?.path ?? input?.file_path ?? "")));
+    const repos = realpathDeep(join(ctx.home, "repos"));
+    if (inside(path, repos)) {
+      const repo = join(repos, state.repo);
+      if (!inside(path, repo)) return deny;
+      const match = /^\/(goals|lanes)\/(G\d+)(?:\.md$|-)/.exec(path.slice(repo.length));
+      if (match?.[1] === "goals" && !sup) return deny;
+      hint = match?.[2];
+    }
+  }
+  const candidates = hint ? mine.filter((g) => g.id === hint) : mine;
+  if (candidates.length !== 1) return deny;
+  const goal = candidates[0];
+  if (goal.status === "landed" && tool === "archive_workspace") return null; // archiveReason still applies
+  return goal.active ? null : deny;
+}
+
+/** A worker may reach its first tool before the assigner can bind the returned ID. */
+function workerBinding(state: Control, record: AgentRecord): "pending" | "bound" | "invalid" {
+  if (!record.goal || !record.lane || !record.round || state.rounds[record.lane] !== record.round) return "invalid";
+  const goals = state.goals.filter(g => g.id === record.goal);
+  const peer = record.provider === "mw-peer";
+  if (goals.length !== 1 || !goals[0].active || (!peer && goals[0].supervisor !== record.by)) return "invalid";
+  const parent = peer ? record.lane.replace(/\d+$/, "") : record.lane;
+  const lanes = goals[0].lanes.filter(l => l.lane === parent);
+  if (!lanes.length && !peer) return "pending";
+  const lane = lanes[0];
+  if (lanes.length !== 1 || ["cancelled", "blocked", "merged", "accepted"].includes(lane.status)) return "invalid";
+  if (peer) {
+    if (!lane.binding || lane.owner !== record.by || lane.binding.agent !== record.by
+        || String(lane.binding.round) !== lane.round || state.rounds[parent] !== lane.round) return "invalid";
+    const scope = state.scopes?.[record.lane];
+    if (!scope) return "pending";
+    if (scope.parentRound !== lane.binding.round || scope.by !== record.by) return "invalid";
+    if (scope.round < Number(record.round)) return "pending";
+    return scope.agent === record.agentId && String(scope.round) === record.round ? "bound" : "invalid";
+  }
+  if (!lane.binding || lane.binding.round < Number(record.round)) return "pending";
+  if (String(lane.binding.round) !== record.round || lane.binding.agent !== record.agentId) return "invalid";
+  return lane.owner === record.agentId && lane.round === record.round ? "bound" : "pending";
+}
+
+async function lifecycleReason(name: string, input: any, ctx: Ctx): Promise<string | null> {
+  const tool = paseoTool(name);
+  if (!ctx.rules || ctx.role === "director") return null;
+  if (tool ? /^(get_|list_|read_|capture_)/.test(tool) : !["bash", "edit", "write"].includes(name)) return null;
+  if (name === "bash" && controlCommand(String(input?.command ?? ""), ctx.role)) return null;
+  try {
+    const stop = tool && ["cancel_agent", "delete_heartbeat", "pause_schedule"].includes(tool);
+    const readState = async (): Promise<Control | null> => {
+      const { stdout } = await run(join(ctx.home, "kit", "tools", "mw"), ["status", stop ? "--stop-targets" : "--control"], {
+        cwd: stop ? ctx.home : ctx.cwd, env: { ...process.env, MW_HOME: ctx.home, PASEO_AGENT_ID: ctx.self },
+        timeout: 5000, encoding: "utf8" });
+      return JSON.parse(stdout);
+    };
+    let state = await readState();
+    if (state === null && !stop) return null; // a Git repo outside the kit
+    if (!state) return say(ctx.rules, "control_unavailable");
+    if (!stop && (ctx.role === "lead" || ctx.role === "peer") && ctx.self && !assignment(ctx.self, state, ctx)?.current) {
+      const worker = agentRecord(ctx.home, ctx.self);
+      if (worker?.agentId === ctx.self && worker.provider === `mw-${ctx.role}` && worker.at) {
+        const deadline = Math.min(Date.parse(worker.at), Date.now()) + 45_000;
+        while (Date.now() < deadline && workerBinding(state, worker) === "pending") {
+          await delay(300);
+          state = await readState();
+          if (!state || Date.now() >= deadline) return say(ctx.rules, "inactive");
+        }
+        if (workerBinding(state, worker) !== "bound") return say(ctx.rules, "inactive");
+      }
+    }
+    const reason = checkControl(state, tool ?? name, input, ctx, ctx.rules);
+    if (!reason && tool === "archive_workspace") {
+      // A PASS at the same commit can predate new files or the target moving away.
+      const cwd = realpathSync(workspaceCwd(ctx.home, input.workspaceId)!);
+      try {
+        const receipt = wtRecord(ctx.home, cwd);
+        await run(join(ctx.home, "kit", "tools", "mw"), ["wt-check", cwd, "--target", receipt.target],
+          { cwd, env: { ...process.env, MW_HOME: ctx.home }, timeout: 5000 });
+      } catch {
+        return say(ctx.rules, "archive_unchecked", { path: cwd });
+      }
+    }
+    return reason;
+  } catch {
+    return say(ctx.rules, "control_unavailable");
+  }
+}
+
 /** Why the call is blocked, or null when it may run. */
 export function decide(toolName: string, input: any, ctx: Ctx): string | null {
   const rules = ctx.rules;
@@ -361,9 +539,10 @@ export function decide(toolName: string, input: any, ctx: Ctx): string | null {
         if (rule.kind === "data_loss") return say(rules, "data_loss");
         return say(rules, ASSIGNERS.includes(role) ? "brake_assigner" : "brake_worker", { brake: rule.brake });
       }
-      if (role === "scout" && basename(argv[0]) === "git") {
-        const sub = gitArgs(argv, rules)[0];
-        if (sub && !rules.scout_git_readonly.includes(sub)) return say(rules, "scout_git");
+      if (basename(argv[0]) === "git") {
+        const [sub, option] = gitArgs(argv, rules);
+        if (role === "scout" && sub && !rules.scout_git_readonly.includes(sub)) return say(rules, "scout_git");
+        if (sub === "pull" || (sub === "merge" && option !== "--abort")) return say(rules, "integrate");
       }
     }
     return null;
@@ -382,6 +561,8 @@ export function decide(toolName: string, input: any, ctx: Ctx): string | null {
     const reason = modelReason(paseo, input, ctx, rules);
     if (reason) return reason;
   }
+  // Pi has no selectable session modes. Paseo can acknowledge the queue before the mode change fails.
+  if (paseo === "send_agent_prompt" && input?.sessionMode !== undefined) return say(rules, "session_mode");
   if (paseo === "send_agent_prompt" && role === "lead") {
     const target = String(input?.agentId ?? "");
     const children = ctx.self ? lines(join(ctx.home, "guard", "children", ctx.self)) : [];
@@ -403,11 +584,36 @@ export function resultObject(ev: any): any {
   }
 }
 
+// Advisory observations only. A missing event never proves a message was lost.
+function delivery(home: string, state: "queued" | "received", by: string, to: string, messageId: string) {
+  if (!by || !to || !messageId) return;
+  try {
+    append(join(home, "guard", "delivery.jsonl"), JSON.stringify({ at: new Date().toISOString(), state, by, to, messageId }));
+  } catch { /* do not turn an accepted send into a retry */ }
+}
+
 /** What a create_agent, update_agent or create_workspace result teaches the guard: the caller's children, each
  * agent's provider, model and thinking, and the workspaces mingwei created. */
 export function remember(ev: any, ctx: Ctx): void {
   const tool = paseoTool(ev?.toolName);
+  if (tool === "list_profiles" && ctx.self) {
+    const profiles = ev.isError ? [] : resultObject(ev)?.profiles;
+    const ready = [];
+    for (const p of Array.isArray(profiles) ? profiles : []) {
+      if (!p?.id || !p.model || !p.thinkingOptionId || ctx.models?.[p.provider]?.[p.model] !== p.thinkingOptionId) continue;
+      ready.push({ id: p.id, provider: `${p.provider}/${p.model}`, settings: { thinkingOptionId: p.thinkingOptionId } });
+    }
+    const dir = join(ctx.home, "guard", "profiles");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${ctx.self}.json`), JSON.stringify(ready));
+    return;
+  }
   if (ev?.isError) return;
+  if (tool === "send_agent_prompt") {
+    const r = resultObject(ev);
+    if (r?.success && r.deliveryStatus === "queued") delivery(ctx.home, "queued", ctx.self, ev.input?.agentId, r.messageId);
+    return;
+  }
   const agents = join(ctx.home, "guard", "agents.jsonl");
   if (tool === "update_agent") {
     const s = ev?.input?.settings ?? {};
@@ -424,7 +630,9 @@ export function remember(ev: any, ctx: Ctx): void {
     if (r?.agentId && ctx.self) append(join(ctx.home, "guard", "children", ctx.self), String(r.agentId));
     else log(ctx.home, { ev: "create_agent result without agentId", role: ctx.role, self: ctx.self, keys: Object.keys(r ?? {}) });
     if (r?.agentId) {
+      const labels = ev?.input?.labels ?? {};
       append(agents, JSON.stringify({ agentId: String(r.agentId), ...splitProvider(ev?.input?.provider),
+        goal: labels["mw.goal"], lane: labels["mw.lane"], round: labels["mw.round"]?.toString(),
         thinking: ev?.input?.settings?.thinkingOptionId ?? null, by: ctx.self, at: new Date().toISOString() }));
     }
   } else if (r?.workspaceId && r?.cwd) {
@@ -453,9 +661,15 @@ export default function (pi: any) {
   const modelsFile = modelsPath();
   const base = { role, home: mwHome(), self: process.env.PASEO_AGENT_ID ?? "", rules: loadRules(rulesFile), rulesFile,
     models: loadModels(modelsFile), modelsFile };
+  pi.on("input", (ev: any) => {
+    if (ev.source !== "rpc" || !base.self) return;
+    const marker = /\n\n<paseo-message kind="agent-message" message-id="([\da-f-]{36})" source-agent-id="([\da-f-]{36})"[^<>\n]*\/>$/.exec(ev.text);
+    if (marker) delivery(base.home, "received", marker[2], base.self, marker[1]);
+  });
   pi.on("tool_call", async (ev: any, ctx: any) => {
     capture("call", ev);
-    const reason = decide(ev.toolName, ev.input ?? {}, { ...base, cwd: ctx?.cwd ?? process.cwd() });
+    const context = { ...base, cwd: ctx?.cwd ?? process.cwd() };
+    const reason = decide(ev.toolName, ev.input ?? {}, context) ?? await lifecycleReason(ev.toolName, ev.input ?? {}, context);
     if (!reason) return undefined;
     log(base.home, { ev: "blocked", role, self: base.self, tool: ev.toolName, reason,
       input: JSON.stringify(ev.input ?? {}).slice(0, 300) });

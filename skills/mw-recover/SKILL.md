@@ -1,6 +1,6 @@
 ---
 name: mw-recover
-description: Use after a compaction or restart, for a silent lane or a missing handback, before replacing a writer, when a model keeps failing, and when the Owner names a goal for you to take over. Rebuilds state from files and git first.
+description: Use after compaction or restart, for silent lanes, missing handbacks, model failures, writer replacement and Owner-directed takeover.
 ---
 
 # Recovering state
@@ -12,17 +12,20 @@ Paseo metadata and labels, then messages.
 ## After a compaction or a restart
 
 Before any side effect:
-1. Re-read the goal or brief named in your first message (or workspace metadata `mw_brief`).
-2. `git status` in your worktree; for a Supervisor, `mw status --goal <id>`.
-3. Each agent of yours by id from the Lanes table (`get_agent_status`). To search wider: `list_agents { cwd: "/",
-   includeArchived: true, sinceHours: 720, limit: 200 }`, then filter labels `mw.goal` and `mw.lane`.
-4. Receipts and handbacks that already exist. Work with a receipt is done: do not redo it.
-5. Services may have died with the daemon: check ports with `list_workspace_scripts` before checks.
+1. Re-read goal and current assignment. Do not resume stopped, waiting, reassigned or uncertain work.
+2. `git status`; Supervisors require `mw check-active --goal <id>` then `mw status --goal <id>`.
+3. Check Lanes or Parts IDs (`get_agent_status`). Match each `workspaceId` to its creation receipt when available, never by directory.
+   To discover children, `list_agents {includeArchived:true, includeBackground:true, limit:100}`.
+   On 0.21.3 add `labels:{"paseo.parent-agent-id":"<parent-id>"}` per parent, including Leads.
+   On 0.20.2 add `cwd:"/", sinceHours:720`; filter parent labels locally.
+   Cross-check `mw.goal` and `mw.lane`. Stop and report missing or conflicting IDs, `hasMore: true`, count mismatches or a full legacy page.
+4. Check receipts and handbacks. Do not repeat verified work.
+5. Check service ports with `list_workspace_scripts` before testing.
 
 ## A silent lane
 
-- Read its activity once (`get_agent_activity`, small `limit`). Do not restart it on a guess.
-- No status line and no handback: ask once for only the handback, same id and round.
+- Read activity once (`get_agent_activity`, small `limit`). `queued` is not delivery. If delivery is uncertain, report the message ID; never resend or start another writer.
+- Only after confirmed completion without a handback, recheck authority and request just the handback once, same ID and round.
 - Never start a second writer while the first may still write. The first has stopped only when it is archived or
   cancelled and shows no new commit, file or process since.
 
@@ -36,11 +39,11 @@ Before any side effect:
 
 ## Taking over a goal (one Supervisor per goal)
 
-Only when the Owner names the goal. A goal whose `supervisor:` is another id is not yours until then.
-1. Write your own agent id into `supervisor:` of the goal file, and one line in `decisions.md`.
-2. Archive the old Supervisor: its heartbeat ends with it. Its lanes sit in other workspaces, so they are detached
-   and keep running.
-3. Create your own heartbeat (skill `mw-goal`) and record its id under `## Ticks`.
+Only on explicit Owner instruction. Read `mw status --goal <id>`.
+1. `mw takeover --goal <id> --from <old-id>`. On failure stop; never retry with a different id or edit
+   `supervisor:` directly. Record success in `decisions.md`.
+2. Before archiving the old Supervisor to end its heartbeat, confirm by workspace ID that continuing lanes are elsewhere. Otherwise stop and report.
+3. Require `mw check-active --goal <id>` before resuming. Set up ticks per skill `mw-goal`.
 4. Send each lane agent one message with behavior `queue`: "Your assigner is now `<your id>`. When you finish,
    repeat your status line as the first line of your final message." The final message of work in progress reaches
    nobody otherwise.

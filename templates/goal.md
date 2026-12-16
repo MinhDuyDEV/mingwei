@@ -17,11 +17,13 @@ branch: mw/G07
 ## Done when (set by whoever gave the goal: the Owner, or a Director's brief; never edited to fit results)
 - D1 <observable> — `<command>` or <where to look>
 - D2 …
-<!-- a D# with a command in backticks is met only with a PASS receipt of exactly that command at the goal branch head (mw check-goal) -->
+<!-- If the assigner requires a behavior check on the merged result, name it here upfront.
+     Each command in backticks after the dash needs its own PASS at the goal branch head (mw check-goal). -->
 ## Not allowed
 P1–P8 outside Granted (default) · <extra>
 ## Granted
 - <P#>: "<the Owner's words, verbatim from the block above or grants.md>" — <scope>, <date> | none
+<!-- Local landing is not P5. For push, quote a complete Owner sentence naming the remote and branch, e.g. "push origin main". -->
 ## Unknowns → check that resolves each
 ## Roadmap (long goals)
 1. <lane outcome> — why first

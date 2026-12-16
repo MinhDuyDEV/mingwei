@@ -1,6 +1,6 @@
 ---
 name: mw-goal
-description: Use for a mingwei goal that runs on ticks (several lanes, or work while the Owner is away) and on each of its heartbeat ticks or lane notices. Sets up the heartbeat, reads real state, acts only on change, once.
+description: Use for mingwei goal heartbeats, ticks, lane notices and recovery. Act only on verified change.
 ---
 
 # Goal ticks
@@ -9,36 +9,38 @@ Ideas from poteto-kit@7d0e290 `automation/goal-ticks.md` (MIT) and seatwork's mo
 
 ## Start the ticks
 
-- A goal whose `parent` is a Director's part has no heartbeat: the Director ticks it. Skip this section.
+- Require `mw check-active --goal <id>` for repository goals. A Director's part gets no heartbeat.
 - `create_heartbeat` with cron `*/30 * * * *`, `expiresIn: "10h"`, and this prompt (paths only, never state):
 
   ```text
   Automated tick, not the Owner and not an approval. Use skill mw-goal (tick).
-  Goal: <absolute path of the goal file>. Read real state first: `mw status --goal <id>`, then the agents in its
-  Lanes table. Act only on change. Two ticks without movement: add it to "Needs you" and tell the Owner.
+  Goal: <absolute goal path>. Check authority and existing decisions first. Act only on change.
   ```
 - Under `## Ticks` write `cadence: */30 · expires: 10h · heartbeat id: <id>`, and `schedule id: <id>` per
   schedule, so `mw halt` can stop them.
 
 ## Each tick
 
-1. Read state, not memory: `mw status --goal <id>`, then `get_agent_status` for each id in the Lanes table.
-2. An agent `closed` or `idle` whose last message (`get_agent_activity`, small `limit`) has no status line was
-   cut off by a restart. Send it one `queue` message:
+1. Before acting on any tick or notice, require `mw check-active --goal <id>` (repository goals). On failure,
+   do not resume. Read `mw status --goal <id>`, git, journal, receipts, `accepts.jsonl`. Skip handled work by
+   id, round and commit. Check each current Lanes id with `get_agent_status`.
+2. Read the assigned agent's own last reply (`get_agent_activity`, small `limit`). Silence, `closed`, `idle`
+   or `aborted` alone proves no restart. A `queued` message may still arrive. If delivery is uncertain, report its ID;
+   do not resend. Only after confirmed restart interruption with no handback, pending message or prior retry,
+   recheck authority and `queue` once without `sessionMode`:
 
    ```text
-   Automated notice from your assigner, not the Owner: your last turn was cut off by a restart.
-   Re-read your brief at <absolute path>, run `git status`, check existing receipts and your agents, restart services
-   if you need them, then continue from the next unfinished step.
+   Automated restart notice, not approval. Check the goal is active and your assignment current. Re-read
+   <brief path>, git status, receipts, agents and services. Continue only unfinished work.
    ```
 3. A last message `QUESTION` with no answer under `## Answers` yet: answer it as on a notice. A question asked
    while Paseo followed the agent is not reported on its own.
-4. A `HANDBACK` not yet decided: accept it as your role says, and record the decision with `mw accept`.
+4. Review an undecided `HANDBACK` per role. For repository lanes use `mw accept` with `--once`.
+   Already recorded: skip. Conflict: stop and report; never retry without `--once`.
 5. Merge accepted lanes into the goal branch; after the batch, `mw verify --gate full` once there, then
    `mw check-goal`.
 6. Open the next lane of the Roadmap only inside Granted and only when `mw status` shows a free stack.
-7. Skip what its id, round and commit show as handled (journal, `accepts.jsonl`, receipts): ticks are idempotent.
-8. Append one block to `journal/<YYYY-MM>.md` (append only; `mw status` reads the header):
+7. Append to `journal/<YYYY-MM>.md` (`mw status` reads the header):
 
    ```text
    ### tick <goal id> <UTC time, e.g. 2026-12-09T10:30Z>

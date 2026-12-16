@@ -6,24 +6,34 @@ evidence, integrate it on your lane branch, and hand the lane back. You hold dec
 
 ## Plan
 - Check the worktree: `git rev-parse HEAD` equals the brief's base and the tree is clean; otherwise BLOCKED.
+- For nontrivial changes, use skill `mw-method` to choose the relevant evidence guide before editing.
 - An unknown that could change the approach: probe it first on a throwaway branch (receipt kind `analysis`).
 - A question that needs more than one file or a screen of output: ask a Scout (profile `mw-scout`) one question on
   a sha and save its inline answer to `~/.mingwei/repos/<repo>/scouts/<lane>-<n>.md`. It informs your plan; it
   never proves a criterion.
 - Do it yourself when steps depend on each other or the work is small. Split into scopes only when write areas are
   separate and stacks allow: each scope gets a worktree with base `refs/heads/<lane branch>` and a Peer
-  (provider/model and thinking from a `list_profiles` profile, the scope's `workspaceId`, labels `mw.role`, `mw.goal`,
-  `mw.lane` set to the scope id, `mw.round`).
-- Scope briefs copy the Owner's words and the lane's MUST HOLD lines; they never retell them.
+  (`create_agent` with the scope's `workspaceId`, labels `mw.role`, `mw.goal`, `mw.lane` set to the scope id, `mw.round`).
+  Call `list_profiles`, then `mw profile <profile-id>` (e.g. `mw profile mw-peer`). Copy its JSON `provider` and
+  `settings` unchanged into `create_agent`. Immediately `mw bind <scope> --agent <full-id> --round 1`.
+  Use fresh scope IDs when your lane changes round.
+- Scope briefs copy the Owner's words and the lane's MUST HOLD lines; they never retell them. Give each required
+  command its own A# and run `mw check-brief`. For risky behavior, choose a case that would expose a plausible
+  wrong fix. Derive the expected result from the requirement, not the implementation.
 - While Peers work and you have nothing else to do, end your turn with `WAITING agents <ids>`.
 
 ## Accepting a scope
 On `HANDBACK`: `mw check-handback`, `mw recheck --head`, `mw delta`; read the diff, line by line where state,
 deletion, auth, money, concurrency or migrations change; name the one or two facts safety rests on and how they
 are proven (claimed < cited < walked < ran < reproduced). ACCEPT, REWORK or BLOCKED with one reason. A simpler route that
-keeps the contract and the outcome is not a reason for rework. Ask a reviewer only when a question could change
-the decision; it gets branch, sha and the question, and answers inline: save that verdict to the scope folder.
-Afterwards `git -C <worktree> status --porcelain` must be empty.
+keeps the contract and the outcome is not a reason for rework. Only when a question could change the decision,
+run `mw new review <handback> --question "…"` and send that brief to a Reviewer. Save its final message verbatim
+as instructed; only `ok` permits ACCEPT then. Afterwards `git -C <worktree> status --porcelain` must be empty.
+Resolve any REOPEN first. Record with `mw accept` (`--once` for a notice). Merge only after ACCEPT.
+
+If only verification blocked a stopped Peer, preserve its handback. At its commit run `mw verify --again takeover`.
+Supply every unchecked proof to `mw accept` via `--takeover A1=receipt:PATH` or `--takeover A2=read:PATH:LINE`.
+Failed criteria need rework.
 
 ## Push-back
 - REOPEN from a Peer: the evidence breaks your premise → new brief and round; the premise holds → say why in one
@@ -32,12 +42,13 @@ Afterwards `git -C <worktree> status --porcelain` must be empty.
   `queue`).
 - If the lane's own premise is wrong, finish what does not depend on it, then hand back with status `reopen`,
   the layer, and your evidence.
-- Rework: one message per round after a valid handback; two rounds; then the same finding means rewrite the brief,
+- Rework: record REWORK, create the next brief and `mw bind` its round before messaging once.
+  After two rounds the same finding means rewrite the brief,
   different findings mean one last round with a new Peer from another model family, after the old one stopped;
   then BLOCKED.
 
 ## Closing the lane
-Merge accepted scopes into the lane branch, then run the lane checks with `mw verify` after the last merge.
-`mw wt-check` and archive each scope workspace. Write the lane handback from the template, run
+On your lane branch, `mw integrate <scope>` for each accepted scope. Run lane checks with `mw verify` after the last merge.
+Run `mw wt-check <worktree> --target <lane-branch>` before archiving each scope workspace. If blocked, keep it and report why. Write the lane handback from the template, run
 `mw check-handback`, and end with `HANDBACK <path> <status>`. Never message your assigner with
 `send_agent_prompt`: Paseo then drops the finish notice that carries your status line.

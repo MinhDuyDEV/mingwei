@@ -1,0 +1,58 @@
+{
+ "type": "tool_result",
+ "toolName": "mcp__paseo__list_agents",
+ "toolCallId": "chatcmpl-tool-x65-supervisor/5",
+ "parentToolCallId": "chatcmpl-tool-x65-supervisor",
+ "input": {
+  "limit": 100,
+  "includeArchived": true,
+  "includeBackground": true,
+  "labels": {
+   "paseo.parent-agent-id": "00000000-0000-4000-8000-000000006502"
+  }
+ },
+ "content": [
+  {
+   "type": "text",
+   "text": "agents_count=1\n\n{\"agents\":[{\"agentId\":\"00000000-0000-4000-8000-000000006503\",\"title\":\"X65-peer\",\"status\":\"idle\",\"provider\":\"mw-peer/cliproxyapi/vibe-deepseek-v4.1-flash\",\"workspaceId\":\"wks_x65_lane\",\"cwd\":\"/tmp/mw-x65/workspace-B\",\"updatedAt\":\"2026-12-15T13:09:05.275Z\",\"background\":true,\"labels\":{\"mw.role\":\"peer\",\"mw.goal\":\"G01\",\"mw.lane\":\"G01-a1\",\"mw.round\":\"1\",\"paseo.parent-server-id\":\"srv_x65\",\"paseo.parent-agent-id\":\"00000000-0000-4000-8000-000000006502\"}}],\"totalCount\":1,\"hasMore\":false,\"serverId\":\"srv_x65\"}"
+  }
+ ],
+ "details": {
+  "server": "paseo",
+  "tool": "list_agents"
+ },
+ "structuredContent": {
+  "content": [
+   {
+    "type": "text",
+    "text": "agents_count=1\n\n{\"agents\":[{\"agentId\":\"00000000-0000-4000-8000-000000006503\",\"title\":\"X65-peer\",\"status\":\"idle\",\"provider\":\"mw-peer/cliproxyapi/vibe-deepseek-v4.1-flash\",\"workspaceId\":\"wks_x65_lane\",\"cwd\":\"/tmp/mw-x65/workspace-B\",\"updatedAt\":\"2026-12-15T13:09:05.275Z\",\"background\":true,\"labels\":{\"mw.role\":\"peer\",\"mw.goal\":\"G01\",\"mw.lane\":\"G01-a1\",\"mw.round\":\"1\",\"paseo.parent-server-id\":\"srv_x65\",\"paseo.parent-agent-id\":\"00000000-0000-4000-8000-000000006502\"}}],\"totalCount\":1,\"hasMore\":false,\"serverId\":\"srv_x65\"}"
+   }
+  ],
+  "structuredContent": {
+   "agents": [
+    {
+     "agentId": "00000000-0000-4000-8000-000000006503",
+     "title": "X65-peer",
+     "status": "idle",
+     "provider": "mw-peer/cliproxyapi/vibe-deepseek-v4.1-flash",
+     "workspaceId": "wks_x65_lane",
+     "cwd": "/tmp/mw-x65/workspace-B",
+     "updatedAt": "2026-12-15T13:09:05.275Z",
+     "background": true,
+     "labels": {
+      "mw.role": "peer",
+      "mw.goal": "G01",
+      "mw.lane": "G01-a1",
+      "mw.round": "1",
+      "paseo.parent-server-id": "srv_x65",
+      "paseo.parent-agent-id": "00000000-0000-4000-8000-000000006502"
+     }
+    }
+   ],
+   "totalCount": 1,
+   "hasMore": false,
+   "serverId": "srv_x65"
+  }
+ },
+ "isError": false
+}

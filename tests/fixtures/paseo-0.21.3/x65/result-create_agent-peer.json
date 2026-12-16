@@ -1,0 +1,52 @@
+{
+ "type": "tool_result",
+ "toolName": "mcp__paseo__create_agent",
+ "toolCallId": "chatcmpl-tool-x65-lead/1",
+ "parentToolCallId": "chatcmpl-tool-x65-lead",
+ "input": {
+  "provider": "mw-peer/cliproxyapi/vibe-deepseek-v4.1-flash",
+  "title": "X65-peer",
+  "settings": {
+   "thinkingOptionId": "low"
+  },
+  "labels": {
+   "mw.role": "peer",
+   "mw.goal": "G01",
+   "mw.lane": "G01-a1",
+   "mw.round": "1"
+  },
+  "initialPrompt": "X65-PEER: confirm this local discovery trial.",
+  "notifyOnFinish": false,
+  "background": true
+ },
+ "content": [
+  {
+   "type": "text",
+   "text": "availableModes_count=0\n\n{\"agentId\":\"00000000-0000-4000-8000-000000006503\",\"type\":\"mw-peer\",\"status\":\"running\",\"cwd\":\"/tmp/mw-x65/workspace-B\",\"workspaceId\":\"wks_x65_lane\",\"currentModeId\":null,\"availableModes\":[],\"guidance\":\"Creation acknowledged. Observe completion using get_agent_status/get_agent_activity or SDK/RPC subscriptions and wait APIs.\",\"serverId\":\"srv_x65\"}"
+  }
+ ],
+ "details": {
+  "server": "paseo",
+  "tool": "create_agent"
+ },
+ "structuredContent": {
+  "content": [
+   {
+    "type": "text",
+    "text": "availableModes_count=0\n\n{\"agentId\":\"00000000-0000-4000-8000-000000006503\",\"type\":\"mw-peer\",\"status\":\"running\",\"cwd\":\"/tmp/mw-x65/workspace-B\",\"workspaceId\":\"wks_x65_lane\",\"currentModeId\":null,\"availableModes\":[],\"guidance\":\"Creation acknowledged. Observe completion using get_agent_status/get_agent_activity or SDK/RPC subscriptions and wait APIs.\",\"serverId\":\"srv_x65\"}"
+   }
+  ],
+  "structuredContent": {
+   "agentId": "00000000-0000-4000-8000-000000006503",
+   "type": "mw-peer",
+   "status": "running",
+   "cwd": "/tmp/mw-x65/workspace-B",
+   "workspaceId": "wks_x65_lane",
+   "currentModeId": null,
+   "availableModes": [],
+   "guidance": "Creation acknowledged. Observe completion using get_agent_status/get_agent_activity or SDK/RPC subscriptions and wait APIs.",
+   "serverId": "srv_x65"
+  }
+ },
+ "isError": false
+}

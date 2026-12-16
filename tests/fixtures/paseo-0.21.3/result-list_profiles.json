@@ -1,0 +1,62 @@
+{
+ "type": "tool_result",
+ "toolName": "mcp__paseo__list_profiles",
+ "toolCallId": "call_04b109dc8a9b49cab22a5661e657dc46/1",
+ "parentToolCallId": "call_04b109dc8a9b49cab22a5661e657dc46",
+ "input": {},
+ "content": [
+  {
+   "type": "text",
+   "text": "profiles_count=4\n\n{\"profiles\":[{\"id\":\"mw-supervisor\",\"name\":\"mw Supervisor\",\"provider\":\"mw-supervisor\",\"model\":\"cliproxyapi/gpt-6.2-sol\",\"thinkingOptionId\":\"low\",\"notes\":\"D57: one isolated supervisor\"},{\"id\":\"mw-lead\",\"name\":\"mw Lead\",\"provider\":\"mw-lead\",\"model\":\"cliproxyapi/claude-opus-5-5\",\"thinkingOptionId\":\"medium\",\"notes\":\"D57: one isolated lead\"},{\"id\":\"mw-reviewer\",\"name\":\"mw Reviewer\",\"provider\":\"mw-reviewer\",\"model\":\"cliproxyapi/gpt-6.2-sol\",\"thinkingOptionId\":\"low\",\"notes\":\"D57: one isolated reviewer\"},{\"id\":\"mw-peer\",\"name\":\"mw Peer\",\"provider\":\"mw-peer\",\"model\":\"cliproxyapi/vibe-deepseek-v4.1-flash\",\"thinkingOptionId\":\"high\",\"notes\":\"D57: one isolated peer\"}]}"
+  }
+ ],
+ "details": {
+  "server": "paseo",
+  "tool": "list_profiles"
+ },
+ "structuredContent": {
+  "content": [
+   {
+    "type": "text",
+    "text": "profiles_count=4\n\n{\"profiles\":[{\"id\":\"mw-supervisor\",\"name\":\"mw Supervisor\",\"provider\":\"mw-supervisor\",\"model\":\"cliproxyapi/gpt-6.2-sol\",\"thinkingOptionId\":\"low\",\"notes\":\"D57: one isolated supervisor\"},{\"id\":\"mw-lead\",\"name\":\"mw Lead\",\"provider\":\"mw-lead\",\"model\":\"cliproxyapi/claude-opus-5-5\",\"thinkingOptionId\":\"medium\",\"notes\":\"D57: one isolated lead\"},{\"id\":\"mw-reviewer\",\"name\":\"mw Reviewer\",\"provider\":\"mw-reviewer\",\"model\":\"cliproxyapi/gpt-6.2-sol\",\"thinkingOptionId\":\"low\",\"notes\":\"D57: one isolated reviewer\"},{\"id\":\"mw-peer\",\"name\":\"mw Peer\",\"provider\":\"mw-peer\",\"model\":\"cliproxyapi/vibe-deepseek-v4.1-flash\",\"thinkingOptionId\":\"high\",\"notes\":\"D57: one isolated peer\"}]}"
+   }
+  ],
+  "structuredContent": {
+   "profiles": [
+    {
+     "id": "mw-supervisor",
+     "name": "mw Supervisor",
+     "provider": "mw-supervisor",
+     "model": "cliproxyapi/gpt-6.2-sol",
+     "thinkingOptionId": "low",
+     "notes": "D57: one isolated supervisor"
+    },
+    {
+     "id": "mw-lead",
+     "name": "mw Lead",
+     "provider": "mw-lead",
+     "model": "cliproxyapi/claude-opus-5-5",
+     "thinkingOptionId": "medium",
+     "notes": "D57: one isolated lead"
+    },
+    {
+     "id": "mw-reviewer",
+     "name": "mw Reviewer",
+     "provider": "mw-reviewer",
+     "model": "cliproxyapi/gpt-6.2-sol",
+     "thinkingOptionId": "low",
+     "notes": "D57: one isolated reviewer"
+    },
+    {
+     "id": "mw-peer",
+     "name": "mw Peer",
+     "provider": "mw-peer",
+     "model": "cliproxyapi/vibe-deepseek-v4.1-flash",
+     "thinkingOptionId": "high",
+     "notes": "D57: one isolated peer"
+    }
+   ]
+  }
+ },
+ "isError": false
+}

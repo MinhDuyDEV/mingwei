@@ -1,0 +1,14 @@
+{
+  "type": "tool_call",
+  "toolName": "mcp__paseo__create_heartbeat",
+  "toolCallId": "call-x59c-4",
+  "parentToolCallId": "parent-x59c-verify",
+  "input": {
+    "name": "X59c-watch",
+    "cron": "10 8 * * *",
+    "timezone": "UTC",
+    "maxRuns": 1,
+    "expiresIn": "35m",
+    "prompt": "X59c-WATCH: expiry notice only. Do not resume any work."
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "type": "tool_call",
+  "toolName": "mcp__paseo__get_agent_status",
+  "toolCallId": "call-x59c-3",
+  "parentToolCallId": "parent-x59c-verify",
+  "input": {
+    "agentId": "00000000-0000-4000-8000-000000000055"
+  }
+}

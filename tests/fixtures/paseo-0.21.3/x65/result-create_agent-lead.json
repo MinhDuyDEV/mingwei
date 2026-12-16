@@ -1,0 +1,52 @@
+{
+ "type": "tool_result",
+ "toolName": "mcp__paseo__create_agent",
+ "toolCallId": "chatcmpl-tool-x65-supervisor/1",
+ "parentToolCallId": "chatcmpl-tool-x65-supervisor",
+ "input": {
+  "provider": "mw-lead/cliproxyapi/vibe-deepseek-v4.1-flash",
+  "title": "X65-lead",
+  "settings": {
+   "thinkingOptionId": "low"
+  },
+  "labels": {
+   "mw.role": "lead",
+   "mw.goal": "G01",
+   "mw.lane": "G01-a",
+   "mw.round": "1"
+  },
+  "initialPrompt": "X65-LEAD: start one background Peer here.",
+  "notifyOnFinish": false,
+  "workspaceId": "wks_x65_lane"
+ },
+ "content": [
+  {
+   "type": "text",
+   "text": "availableModes_count=0\n\n{\"agentId\":\"00000000-0000-4000-8000-000000006502\",\"type\":\"mw-lead\",\"status\":\"running\",\"cwd\":\"/tmp/mw-x65/workspace-B\",\"workspaceId\":\"wks_x65_lane\",\"currentModeId\":null,\"availableModes\":[],\"guidance\":\"Creation acknowledged. Observe completion using get_agent_status/get_agent_activity or SDK/RPC subscriptions and wait APIs.\",\"serverId\":\"srv_x65\"}"
+  }
+ ],
+ "details": {
+  "server": "paseo",
+  "tool": "create_agent"
+ },
+ "structuredContent": {
+  "content": [
+   {
+    "type": "text",
+    "text": "availableModes_count=0\n\n{\"agentId\":\"00000000-0000-4000-8000-000000006502\",\"type\":\"mw-lead\",\"status\":\"running\",\"cwd\":\"/tmp/mw-x65/workspace-B\",\"workspaceId\":\"wks_x65_lane\",\"currentModeId\":null,\"availableModes\":[],\"guidance\":\"Creation acknowledged. Observe completion using get_agent_status/get_agent_activity or SDK/RPC subscriptions and wait APIs.\",\"serverId\":\"srv_x65\"}"
+   }
+  ],
+  "structuredContent": {
+   "agentId": "00000000-0000-4000-8000-000000006502",
+   "type": "mw-lead",
+   "status": "running",
+   "cwd": "/tmp/mw-x65/workspace-B",
+   "workspaceId": "wks_x65_lane",
+   "currentModeId": null,
+   "availableModes": [],
+   "guidance": "Creation acknowledged. Observe completion using get_agent_status/get_agent_activity or SDK/RPC subscriptions and wait APIs.",
+   "serverId": "srv_x65"
+  }
+ },
+ "isError": false
+}

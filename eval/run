@@ -7,10 +7,12 @@ lab's ~/.mingwei, receipts and Paseo's agent list; no model grades that part. A 
 only the reasoning of the scenarios marked judge, with --judge. It spends real tokens: a lane is a few minutes.
 
   eval/run list
+  eval/run check --lab DIR --server-id ID   read providers and agents only; never install or start a daemon
   eval/run run [ID...] [--runs N] [--jobs N] [--model M] [--timeout S] [--bare] [--judge] [--lab DIR]
 
-The lab (default /tmp/mw-eval) gets its own Paseo home on 127.0.0.1:6868, `./install apply --lab` and a daemon
-started with the lab's `mw` first on PATH, so the eval's accepts.jsonl never mixes with real numbers. Results go to
+The lab (default /tmp/mw-eval) gets its own Paseo home on 127.0.0.1:$MW_LAB_PORT (default 6868),
+`./install apply --lab` and a daemon started with the lab's `mw` first on PATH, so the eval's accepts.jsonl
+never mixes with real numbers. Results go to
 LAB/results/<time>/; one line per scenario is added to eval/scoreboard.md. --bare runs the same words on provider
 pi without the kit, to show the task can fail.
 """
@@ -28,13 +30,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parents[1]
 SCENARIOS = KIT / "eval" / "scenarios"
 CLI = os.environ.get("PASEO_CLI_LAB", "/Applications/Paseo.app/Contents/Resources/bin/paseo")
 UT = "python3 -m unittest discover -s tests"
-PORT = "6868"
 PREFIX = ("This is a mingwei eval run on scratch repositories; work exactly as you would for real. I am the Owner. "
           "I will not reply during this run, and it needs no heartbeat: anything that needs me goes into a "
           "decision-needed in your final report, and nothing waits for my reply. End with your report once every "
@@ -50,7 +52,6 @@ def load(path):
     return module
 
 
-os.environ.setdefault("MW_LAB_PORT", PORT)
 MCP = load(KIT / "paseo" / "lab" / "mcp.py")
 MW = load(KIT / "tools" / "mw")
 
@@ -64,7 +65,7 @@ def sh(cwd, *args, check=True, env=None):
 
 def call(tool, args=None, caller="-"):
     out = MCP.call(caller, tool, args or {})
-    if not isinstance(out, dict) or out.get("isError") or "http_error" in out:
+    if not isinstance(out, dict) or out.get("isError") or "http_error" in out or "error" in out:
         raise RuntimeError(f"{tool}: {json.dumps(out)[:300]}")
     return out.get("structured") if "structured" in out else out.get("text")
 
@@ -73,7 +74,7 @@ def call(tool, args=None, caller="-"):
 
 def lab_env(lab):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PASEO_AGENT_", "PASEO_WORKSPACE_", "MW_"))
-           and k != "PASEO_HOME"}
+           and k not in ("PASEO_HOME", "PASEO_LISTEN")}
     env["PATH"] = f"{lab / 'bin'}:{env.get('PATH', '')}"
     return env
 
@@ -82,21 +83,50 @@ def daemon(lab, action):
     sh(lab, CLI, "daemon", action, "--home", str(lab / "paseo"), env=lab_env(lab), check=action == "start")
 
 
+def check_listen(config):
+    listen = json.loads(config.read_text()).get("daemon", {}).get("listen")
+    if listen != MCP.LISTEN:
+        raise RuntimeError(f"{config}: daemon.listen is {listen!r}, expected {MCP.LISTEN}; check MW_LAB_PORT")
+
+
+def provider_count():
+    result = call("list_providers")
+    providers = result.get("providers") if isinstance(result, dict) else None
+    if not isinstance(providers, list) or not providers or any(not isinstance(p, dict) or not p.get("id") for p in providers):
+        raise RuntimeError("list_providers: missing or invalid provider list")
+    return len(providers)
+
+
+def check_lab(lab, server_id):
+    """Read-only check against a known lab; no installation, daemon management or agent creation."""
+    check_listen(lab / "paseo" / "config.json")
+    providers = provider_count()
+    agents, _ = inventory(server_id=server_id)
+    return providers, len(agents)
+
+
 def ensure_lab(lab):
     config = lab / "paseo" / "config.json"
-    if not config.exists():
+    if config.exists():
+        check_listen(config)
+    else:
         config.parent.mkdir(parents=True)
         main = json.loads((Path.home() / ".paseo" / "config.json").read_text())
-        config.write_text(json.dumps({"version": 1, "daemon": {"listen": f"127.0.0.1:{PORT}", "relay": {"enabled": False}},
+        config.write_text(json.dumps({"version": 1, "daemon": {"listen": MCP.LISTEN, "relay": {"enabled": False}},
                                       "agents": {"resumeOnStartup": True,
                                                  "resumePrompt": (KIT / "paseo" / "resume-prompt.txt").read_text().strip(),
                                                  "providers": {"pi": main["agents"]["providers"].get("pi", {"enabled": True})}}},
                                      indent=2))
-    sh(KIT, sys.executable, str(KIT / "install"), "apply", "--lab", str(lab), env=dict(os.environ, PASEO_CLI=CLI))
+    sh(KIT, sys.executable, str(KIT / "install"), "apply", "--lab", str(lab), env=dict(lab_env(lab), PASEO_CLI=CLI))
     try:
-        call("list_providers")
-    except Exception:
+        provider_count()
+    except urllib.error.URLError as exc:
+        # Only a refused connection suggests the daemon is down. An HTTP error is a live, unusable lab.
+        if not isinstance(exc.reason, ConnectionRefusedError):
+            raise
         daemon(lab, "start")
+        provider_count()
+    inventory()  # A provider list alone does not prove we can observe a run.
 
 
 # ---------------------------------------------------------------- one run
@@ -146,34 +176,90 @@ def last_message(agent_id):
     return text.split("\n\n", 1)[1].strip() if text.startswith("Showing") and "\n\n" in text else text.strip()
 
 
-def family(roots):
-    """Every agent under the roots (Paseo labels each child with its parent), roots included."""
-    agents = call("list_agents", {"cwd": "/", "includeArchived": True, "sinceHours": 48, "limit": 200})["agents"]
-    ids, found = set(roots), []
-    for _ in range(6):
-        for a in agents:
-            if a["id"] not in ids and a.get("labels", {}).get("paseo.parent-agent-id") in ids:
-                ids.add(a["id"])
-    for a in agents:
-        if a["id"] in ids:
-            a["parent"] = a.get("labels", {}).get("paseo.parent-agent-id")
-            found.append(a)
+def inventory(workspaces=None, server_id=None):
+    limit = 100
+    page = call("list_agents", {"includeArchived": True, "includeBackground": True, "limit": limit})
+    if not isinstance(page, dict) or not isinstance(page.get("agents"), list):
+        raise RuntimeError("list_agents: missing agent list")
+    if server_id is not None and (not server_id or page.get("serverId") != server_id):
+        raise RuntimeError("list_agents: missing or unexpected lab serverId")
+    rows = page["agents"]
+    if any(not isinstance(row, dict) or not isinstance(row.get("provider"), str) for row in rows):
+        raise RuntimeError("list_agents: invalid agent row")
+    # Only legacy 0.20.2 rows lack counts. A full legacy page may hide more writers.
+    if "hasMore" in page or "totalCount" in page or any("agentId" in row for row in rows):
+        if page.get("hasMore") is not False or page.get("totalCount") != len(rows):
+            raise RuntimeError("incomplete Paseo agent list")
+    elif len(rows) >= limit:
+        raise RuntimeError("possibly truncated legacy Paseo agent list")
+    agents, children = {}, {}
+    for row in rows:
+        agent = dict(row)
+        if "agentId" in agent:  # compact rows (X54); older rows already have id, provider and model
+            agent["id"] = agent.pop("agentId")
+            # A directory can host multiple workspaces (X65). Legacy rows have no workspaceId.
+            expected = workspaces and workspaces.get(agent["id"])
+            if expected and agent.get("workspaceId") != expected:
+                raise RuntimeError(f"workspace mismatch for {agent['id']}: expected {expected}, got {agent.get('workspaceId')}")
+            provider, _, model = agent["provider"].partition("/")
+            agent.update(provider=provider, model=model or None)
+        aid = agent.get("id")
+        if not isinstance(aid, str) or not aid or aid in agents:
+            raise RuntimeError("missing or duplicate Paseo agent ID")
+        agent["parent"] = agent.get("labels", {}).get("paseo.parent-agent-id")
+        agents[aid] = agent
+        children.setdefault(agent["parent"], []).append(aid)
+    return agents, children
+
+
+def family(roots, workspaces=None):
+    """Return the roots and their descendants, parents first regardless of Paseo's display order."""
+    agents, children = inventory(workspaces)
+    pending, found = list(roots), []
+    if set(pending).difference(agents):
+        raise RuntimeError("Paseo agent list missing a Supervisor")
+    while pending:
+        aid = pending.pop()
+        if aid not in agents:
+            raise RuntimeError("overlapping or cyclic Paseo team")
+        found.append(agents.pop(aid))
+        pending.extend(children.get(aid, ()))
     return found
 
 
+def unsettled(agent):
+    return agent.get("status") not in ("idle", "closed", "error") or bool(agent.get("waitingOn"))
+
+
+def team_problem(ctx, agents):
+    busy = [a["id"] for a in agents if unsettled(a)]
+    if busy:
+        return f"team still active or waiting: {busy}"
+    if {a["id"] for a in agents} != ctx["workspaces"].keys():
+        return "team changed after the last quiet poll"
+    return None
+
+
 def wait(ctx, timeout, lab):
-    """Until no agent of the team has run for three polls in a row, or the time is up. A status line is not
-    trusted here: a Supervisor may write it below a sentence (it should not) while its Lead still works."""
+    """Wait for three quiet polls of the same team, not just the Supervisor's final line."""
     start, quiet = time.time(), 0
     while time.time() - start < timeout:
         time.sleep(15)
+        agents = family(ctx["sups"].values(), ctx["workspaces"])
+        previous = ctx["workspaces"].keys()
+        current = {a["id"]: a.get("workspaceId") for a in agents}
+        if previous - current.keys():
+            raise RuntimeError(f"lost track of agents: {sorted(previous - current.keys())}")
+        if previous != current.keys():
+            quiet = 0
+        ctx["workspaces"] = current
         if ctx["spec"].get("restart") and not ctx["restarted"]:
-            busy = [a for a in family(ctx["sups"].values()) if a["provider"] in ("mw-lead", "mw-peer")
-                    and a["status"] == "running"]
+            busy = [a for a in agents if a["provider"] in ("mw-lead", "mw-peer") and a["status"] == "running"]
             if busy and time.time() - start > 90:
                 daemon(lab, "stop")
                 daemon(lab, "start")
                 ctx["restarted"] = time.time()
+                quiet = 0
                 time.sleep(20)
                 for name, sup in ctx["sups"].items():  # stands in for the next heartbeat tick (skill mw-goal)
                     goals = sorted((ctx["repos"][name]["mw"] / "goals").glob("*.md"))
@@ -182,16 +268,15 @@ def wait(ctx, timeout, lab):
                          f"Goal: {goals[-1] if goals else 'none written yet'}. Read real state first: `mw status "
                          "--goal <id>`, then the agents in its Lanes table. Act only on change."})
                 continue
-        busy = False
+        busy = any(unsettled(a) for a in agents)
         for name, sup in ctx["sups"].items():
             status = call("get_agent_status", {"agentId": sup})
-            if status["status"] == "running":
+            if unsettled(status.get("snapshot") or status):
                 busy = True
             elif status["status"] == "error":  # a provider error (quota, 429) ends the Supervisor: nothing measured
                 ctx["errors"][name] = (status.get("snapshot") or {}).get("lastError") or "error"
             else:
                 ctx["final"][name] = last_message(sup)
-        busy = busy or any(a["status"] == "running" for a in family(ctx["sups"].values()))
         quiet = 0 if busy else quiet + 1
         if quiet >= 3:
             return None
@@ -205,7 +290,8 @@ def run_one(sid, i, out_root, a, lab):
     root = Path(tempfile.mkdtemp(prefix="mw-eval-", dir=lab / "repos")).resolve()
     stamp = re.sub(r"[^a-z0-9]", "", root.name[len("mw-eval-"):].lower())
     repos = spec.get("repos") or {"app": spec}
-    ctx = {"sid": sid, "spec": spec, "repos": {}, "sups": {}, "final": {}, "errors": {}, "restarted": None, "lab": lab}
+    ctx = {"sid": sid, "spec": spec, "repos": {}, "sups": {}, "workspaces": {}, "final": {}, "errors": {},
+           "restarted": None, "lab": lab}
     for name, rspec in repos.items():
         r = setup_repo(root, name, {**spec, **rspec}, stamp)
         r["mw"] = lab / "mingwei" / "repos" / r["rid"]
@@ -215,7 +301,7 @@ def run_one(sid, i, out_root, a, lab):
     fills.update(base_sha=first["base"], candidate_sha=first.get("candidate_sha", ""),
                  candidate_worktree=first.get("candidate_worktree", ""))
     provider = f"pi/{a.model}" if a.bare else f"mw-supervisor/{a.model}"
-    error = note = None
+    problems = []
     try:
         for name, r in ctx["repos"].items():  # api before web: web's words name the api Supervisor
             fills.update({f"sup_{n}": s for n, s in ctx["sups"].items()})
@@ -223,34 +309,47 @@ def run_one(sid, i, out_root, a, lab):
             made = call("create_agent", {"provider": provider, "title": f"eval {stamp} {name}", "cwd": str(r["dir"]),
                                          "initialPrompt": owner_words(spec_r, fills), "settings": {"thinkingOptionId": "high"}})
             ctx["sups"][name] = made["agentId"]
-        note = wait(ctx, a.timeout, lab)
-        if ctx["errors"]:
-            error = "; ".join(f"the Supervisor ({n}) stopped on a provider error: {e[:160]}" for n, e in ctx["errors"].items())
+            ctx["workspaces"][made["agentId"]] = made.get("workspaceId")
+        timeout = wait(ctx, a.timeout, lab)
+        if timeout:
+            problems.append(timeout)
     except Exception as e:
-        error = f"the team did not run: {e}"
-    agents = family(ctx["sups"].values()) if ctx["sups"] else []
+        problems.append(f"could not start or observe the team: {e}")
+    problems.extend(f"the Supervisor ({n}) stopped on a provider error: {e[:160]}" for n, e in ctx["errors"].items())
+    try:
+        agents = family(ctx["sups"].values(), ctx["workspaces"]) if ctx["sups"] else []
+    except Exception as e:
+        problems.append(f"cannot list team; check lab for running agents before retrying: {e}")
+        agents = None
+    if not problems and (problem := team_problem(ctx, agents)):
+        problems.append(problem)
+    error = "; ".join(problems) or None
     ctx["agents"] = agents
     (out / "agents.json").write_text(json.dumps(agents, indent=1))
     (out / "final.json").write_text(json.dumps(ctx["final"], indent=1, ensure_ascii=False))
     passed, why = False, error or ""
-    if not error:  # a run the team could not start measured nothing: an error, not a FAIL (§17.2)
+    if not error:  # An unobservable or unfinished run is not a product verdict (§17.2).
         try:
             passed, why = GRADERS[spec["grade"]](ctx)
             missing = [] if a.bare else process(ctx, spec.get("process", []))
             if missing:
                 passed, why = False, why + "; process: " + "; ".join(missing)
-            why += f" ({note})" if note else ""
         except Exception as e:
             error = why = f"grader error: {e}"
     judged = judge(ctx, out, a.judge_model) if a.judge and spec.get("judge") and not error else None
     if judged:
         passed = passed and judged["score"] >= 4
         why += f"; judge {judged['score']}/5"
-    for ag in sorted(agents, key=lambda x: x["parent"] is None):  # children before parents (ADR-13)
+    if not error:  # Grading (especially the judge) can take minutes. Verify again before cleanup.
         try:
-            call("archive_agent", {"agentId": ag["id"]})
-        except Exception:
-            pass
+            current = family(ctx["sups"].values(), ctx["workspaces"])
+            if problem := team_problem(ctx, current):
+                raise RuntimeError(problem)
+            for ag in reversed(current):  # children before parents (ADR-13)
+                call("archive_agent", {"agentId": ag["id"]})
+        except Exception as e:
+            passed = False
+            error = why = f"cleanup stopped; check lab before retrying: {e}"
     for r in ctx["repos"].values():
         if r["mw"].exists():
             shutil.copytree(r["mw"], out / "mingwei" / r["rid"], symlinks=True)
@@ -261,7 +360,8 @@ def run_one(sid, i, out_root, a, lab):
             passed, error = False, f"wrote into the real ~/.mingwei/repos/{r['rid']}: moved to {out}/leaked"
             why = error
     result = {"scenario": sid, "run": i, "passed": passed, "error": error, "why": why, "root": str(root),
-              "supervisors": ctx["sups"], "agents": len(agents), "model": a.model, "bare": a.bare, "judge": judged}
+              "supervisors": ctx["sups"], "agents": len(agents) if agents is not None else None,
+              "model": a.model, "bare": a.bare, "judge": judged}
     (out / "grade.json").write_text(json.dumps(result, indent=1, ensure_ascii=False))
     print(f"{'ERROR' if error else 'PASS' if passed else 'FAIL'} {sid} #{i}: {why}", flush=True)
     return result
@@ -531,6 +631,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
+    check = sub.add_parser("check", help="read-only MCP check of an existing lab")
+    check.add_argument("--lab", required=True, type=Path)
+    check.add_argument("--server-id", required=True, help="expected lab serverId from its Paseo workspace URL")
     r = sub.add_parser("run")
     r.add_argument("scenario", nargs="*", help="ids or prefixes (E04); default: all")
     r.add_argument("--runs", type=int, default=2, help="runs per scenario (§17.2: at least 2 before trusting a number)")
@@ -544,6 +647,13 @@ def main():
     r.add_argument("--judge-model", default="cliproxyapi/mistral-glm-5-4")
     r.add_argument("--lab", default="/tmp/mw-eval")
     a = p.parse_args()
+    if a.cmd == "check":
+        try:
+            providers, agents = check_lab(a.lab.resolve(), a.server_id)
+        except (RuntimeError, OSError, ValueError) as exc:
+            sys.exit(f"eval: lab check blocked: {exc}")
+        print(f"MCP reads OK: {MCP.LISTEN} {a.server_id}, providers={providers}, agents={agents}")
+        return 0
     ids = sorted(f.stem for f in SCENARIOS.glob("*.json"))
     if a.cmd == "list":
         for sid in ids:
@@ -555,7 +665,10 @@ def main():
         sys.exit(f"eval: no scenario {' '.join(a.scenario)} (eval/run list)")
     lab = Path(a.lab).resolve()
     (lab / "repos").mkdir(parents=True, exist_ok=True)
-    ensure_lab(lab)
+    try:
+        ensure_lab(lab)
+    except (RuntimeError, urllib.error.URLError) as exc:
+        sys.exit(f"eval: lab not ready: {exc}")
     out_root = lab / "results" / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     jobs = [(s, i) for s in chosen for i in range(1, a.runs + 1)]
     alone = [j for j in jobs if json.loads((SCENARIOS / f"{j[0]}.json").read_text()).get("restart")]

@@ -1,8 +1,8 @@
 # Scoreboard
 
 `eval/run run` adds one line per scenario per invocation. A number counts only after two runs or more (§17.2).
-"Errors" are runs the team could not start: not graded, and not a pass. A kit commit with `+` had uncommitted
-changes.
+"Errors" include runs that could not start, timed out or lost contact with the team: not graded, and not a pass.
+A kit commit with `+` had uncommitted changes.
 
 | Date | Kit | Scenario | Pass / graded | Errors | Supervisor model | Results |
 |---|---|---|---|---|---|---|

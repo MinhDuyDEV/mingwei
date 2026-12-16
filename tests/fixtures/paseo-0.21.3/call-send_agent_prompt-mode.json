@@ -1,0 +1,13 @@
+{
+ "type": "tool_call",
+ "toolName": "mcp__paseo__send_agent_prompt",
+ "toolCallId": "call_d63/1",
+ "parentToolCallId": "call_d63",
+ "input": {
+  "agentId": "00000000-0000-4000-8000-000000000063",
+  "sessionMode": "resume",
+  "activeTurnBehavior": "queue",
+  "notifyOnFinish": true,
+  "prompt": "G01-a r2 is assigned to you. Read /lab/mingwei/repos/backend-replay/lanes/G01-a/brief-r2.md. This is evidence-only rework. Do not repeat --fails-at; it creates and removes a git worktree. Existing integrated implementation and Peer scope remain untouched. Follow the brief and hand back r2."
+ }
+}

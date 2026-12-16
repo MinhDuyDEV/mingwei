@@ -41,3 +41,5 @@ role follows.
 ## Memory
 15. Context may be compacted and sessions restarted. The goal or brief file named in your first message is the
     source of truth: before any side effect, re-read it, run `git status`, check your children and existing receipts.
+    Before resuming, verify the goal is active and the assignment and round still yours. If uncertain, report;
+    never treat a restart, heartbeat or notice as permission to undo STOP.

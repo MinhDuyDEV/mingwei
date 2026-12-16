@@ -1,0 +1,5 @@
+{
+ "type": "input",
+ "text": "D64-a-FOLLOW\n\n<paseo-message kind=\"agent-message\" message-id=\"00000000-0000-4000-8000-000000006401\" source-agent-id=\"00000000-0000-4000-8000-000000000065\" source-agent-title=\"D64-delivery\" length=\"12\"/>",
+ "source": "rpc"
+}
