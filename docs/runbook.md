@@ -83,8 +83,7 @@ Với Supervisor:
 - Nói "STOP" với Supervisor. Nó chạy `mw halt --goal <id>` trước để chặn việc mới, rồi xoá heartbeat, dừng
   schedule, huỷ các lượt đang chạy và đối chiếu từng ID. `cancelled` là quyết định dừng, **không** phải xác nhận
   mọi agent đã dừng. Thiếu xác nhận: giữ worktree, không giao người khác ghi, báo ID còn thiếu.
-- Goal M: nói "STOP" với Director. Nó xoá heartbeat của goal M, huỷ lượt của từng Supervisor con rồi bảo từng cái dừng;
-  mỗi Supervisor con tự dừng phần của mình như trên.
+- Goal M: Director chạy `mw halt --goal M03` trước, xóa heartbeat và hủy từng Supervisor con. Xác minh riêng mọi lượt còn chạy. Khi cần, Owner chạy `mw -C <checkout> halt --goal Gnn` cho từng repo và dùng chỉ dẫn dừng ở trên. Đánh dấu M không tự hủy tiến trình con.
 - Agent giữ goal không trả lời: chạy `mw halt --goal <id>` từ terminal của bạn và chạy các lệnh nó in ra: `paseo stop`
   từng agent con cháu, `paseo schedule pause`, rồi `paseo archive` agent giữ goal. Chỉ agent đó xoá được heartbeat
   của nó; archive làm heartbeat kết thúc (`system-design.md` §9).
@@ -133,7 +132,7 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
 
 ### Chuyển phiên bản `mw` cho phiếu có cờ kiểm tra
 
-Trước khi giao, bảo đảm mọi vai dùng cùng bản `mw`. Chạy `mw check-brief <file>`: mỗi A# phải hiện đúng lệnh, `--kind` và SHA của `--fails-at` nếu có yêu cầu. Điền SHA đầy đủ thay vì tên nhánh, kể cả khi D# yêu cầu kiểm lại sau gộp. Với lệnh trần, loại biên nhận không bị ràng buộc. Ví dụ, hai dòng dưới đây buộc cả hai phép thử, không cho dùng một thay cho cả hai:
+Trước khi giao, bảo đảm mọi vai dùng cùng bản `mw`. Chạy `mw check-brief <file>`: mỗi A# phải hiện đúng lệnh, `--kind`, lệnh `--pre` và SHA của `--fails-at` nếu có yêu cầu. Điền SHA đầy đủ thay vì tên nhánh, kể cả khi D# yêu cầu kiểm lại sau gộp. Với lệnh trần, loại biên nhận không bị ràng buộc. Ví dụ, hai dòng dưới đây buộc cả hai phép thử, không cho dùng một thay cho cả hai:
 
 ```text
 - A1 Bắt đúng lỗi trên bản gốc — `mw verify --kind test --fails-at <SHA-đầy-đủ> -- <lệnh-test>` (serves D1; proof: receipt)
@@ -300,7 +299,7 @@ thử lại. Supervisor và Lead chỉ điều phối con qua công cụ MCP cô
 
 1. Dùng lab riêng với hai repo Git giả không remote. Cài bằng `HOME="$LAB/host" "$LAB/kit/install" apply --slice 2 --lab "$LAB"` trong [môi trường lab](#cách-ly-tệp-khi-cài-lab-trên-macos); dùng cùng `--slice 2` khi kiểm. Xác nhận bản máy chủ, Pi và bản ứng dụng trên **từng** thiết bị. Không nâng cấp hay chuyển cấu hình máy chủ chính để thử.
 2. Chốt với Owner chi phí model và cách hai thiết bị truy cập đúng lab trước khi tạo agent hay mở kết nối. Địa chỉ `127.0.0.1` chỉ dùng trên máy chạy lab. Nếu cần relay (dịch vụ chuyển tiếp), xin phép riêng trước khi bật. Dùng cách kết nối được Paseo hỗ trợ; không lưu hay gửi mã ghép đôi, URL mời hoặc ảnh QR trong báo cáo. Chưa kết nối được thì dừng ở bước chuẩn bị.
-3. Đối chiếu `lab daemon status` với thư mục và cổng lab. Trong lab, để Director tạo **một** Supervisor hiển thị trên giao diện qua công cụ MCP của phiên Director. Không tạo Supervisor gốc bằng SDK. Ghi `serverId`, ID Director, ID Supervisor, workspace và bằng chứng quan hệ cha–con. Không giao việc sản phẩm, không tạo lịch. Chỉ thử khi phiên con đã sẵn sàng.
+3. Đối chiếu `lab daemon status` với thư mục và cổng lab. Trong lab tạo một hồ sơ M thử với Director đang giữ goal, một hàng Parts dùng `-` ở cột supervisor và goal, tên phần và vòng rõ ràng. Để Director tạo **một** Supervisor hiển thị trên giao diện qua công cụ MCP của phiên Director, nhãn đúng phần và vòng; ghi ID vào Parts. Không tạo Supervisor gốc bằng SDK. Ghi `serverId`, ID Director, ID Supervisor, workspace và bằng chứng quan hệ cha–con. Không giao việc sản phẩm, không tạo lịch. Chỉ thử khi phiên con đã sẵn sàng.
 
 **Owner thao tác:** chọn đúng máy chủ lab, mở phiên con trên máy tính, gửi “Chỉ trả lời: U18-MAC-47”. Khi nhận đúng câu trả lời, mở cùng phiên trên điện thoại, kiểm tra thấy lượt vừa rồi rồi gửi “Chỉ trả lời: U18-PHONE-83”. Quay lại máy tính và kiểm tra thấy cả hai lượt. Dùng cặp mã mới nếu thử lại. Không nhờ Director chuyển tin.
 
@@ -394,3 +393,36 @@ sai lệnh, dùng REWORK và brief vòng mới, không sửa phiếu cũ hoặc 
 | Director báo repo chưa được đưa vào mingwei | `mw status --all` không thấy repo: thiếu `.mingwei.json` ở base, hoặc `mw` chưa chạy lần nào trong repo đó nên chưa có `repo.json` | Làm §1 bước 2–3 cho repo đó |
 | `mw` báo hai repo dùng chung một `repo_id` | `.mingwei.json` của repo mới chép từ repo khác mà quên đổi `repo_id` | Đổi `repo_id` (P7, bạn duyệt); `mw` không tự ghi đè `repo.json` |
 | Supervisor con trả lời bạn nhưng Director không biết | Bạn nhắn thẳng lúc nó đang nghỉ (§3) | Nhắc Director đọc lại goal của repo đó |
+
+<a id="pilot-coordination"></a>
+## 10. Pilot điều phối trong lab riêng
+
+**Không dùng hướng dẫn này để bỏ qua `install verify`.** Phần kiểm ngoại tuyến không cần phiên trả phí. Chỉ chạy phiên thật khi có quyền P4 đúng hạn mức, lab tách biệt và điều kiện của [§7](#7-nâng-paseo-hoặc-pi). Lát 2 thêm Director; lát 1 vẫn mặc định. Không tự nâng phiên bản, gỡ Guard hoặc bật relay. Mục tiêu thử là mã đã kiểm trên nhánh local, không phải push.
+
+### Scout và phản biện
+
+Chốt vùng và commit **trước** khi giao. Từng Scout dùng [mẫu](../templates/scout-brief.md), trả `HANDBACK inline completed` ở dòng đầu rồi `Region:`, `Commit:`, `Method:`, `Evidence:` mỗi trường một dòng; chưa đủ thì `partial` hoặc `blocked`. Lưu nguyên văn, không sửa hộ. Ví dụ trong checkout đang xét:
+
+```bash
+mw check-swarm --at "$SHA" --region api --region ui api-reply.md ui-reply.md
+```
+
+Mã 0 là đủ vùng và trường, không phải PASS của sản phẩm; mã 1 là thiếu, trùng, sai commit hoặc báo chưa xong. Hỏi lại tối đa một lần, báo rõ vùng chưa đọc. Đối chiếu phát hiện theo [hướng dẫn](../skills/mw-method/references/challenge.md); chỉ chạy phép thử được phép trên đúng commit. Hội đồng khác họ và so hai bản ẩn danh vẫn cần thí nghiệm có ngân sách; không có tự động chọn người thắng.
+
+### Nhịp có giới hạn
+
+Chỉ tạo heartbeat khi được giao chạy dài; theo [mw-goal](../skills/mw-goal/SKILL.md). Mỗi Supervisor gốc: tối đa 20 nhịp/10 giờ, mỗi 30 phút. Director: 24 nhịp/24 giờ, mỗi giờ. Không tạo lịch agent, không tạo nhịp cho Supervisor con. Ghi ngay ID trả về trong Ticks. Không rõ kết quả tạo thì đối chiếu công cụ trước, không thử lại mù.
+
+Mỗi nhịp kiểm `mw check-active --goal G01`, so ID nguồn rồi `mw tick --goal G01 --heartbeat <id>`; dùng M03 cho Director. Không gọi `tick` cho thông báo thường. Lệnh ghi một bản quan sát `.tick.json` cạnh goal, không gửi tin hoặc tự cấp quyền. Giới hạn thời gian phụ ở CLI tính từ lần quan sát đầu tiên, không thay hạn thật do Paseo đặt. Mã 3 có thể là nhịp trùng, sai ID, sai chủ, hết hạn, hết lượt, trạng thái dừng hoặc `PAUSE_REQUIRED` sau hai nhịp không tiến triển. Nhánh thay đổi, phân công, phiếu hoặc quyết định là tín hiệu để đọc lại, không phải bằng chứng đã xong. Khi cần dừng, kiểm từng lượt trước, lưu báo cáo và bàn giao; không tự tăng ngân sách. Nếu không còn nhịp do hết hạn, Owner đọc `mw status` và phục hồi có chỉ định. Không có tiến trình tự thức dậy sau hạn.
+
+### Hai repo độc lập hoặc một bên cung cấp hợp đồng
+
+1. Cài vào **lab mới** theo §7 với `--slice 2 --lab "$LAB"`. Trong lab đặt đúng `MW_HOME` (không dùng mặc định của terminal máy thật). Mỗi repo giả riêng đã có `.mingwei.json` và gate; chạy `mw -C <checkout> status` để đăng ký. Từ workspace của kit lab, `mw status --all` phải liệt kê đúng checkout.
+2. Director tạo `$MW_HOME/director/goals/M03.md` từ [mẫu](../templates/multi-goal.md). Một hàng cho mỗi repo, ID duy nhất; dùng `-` khi chưa có Supervisor hoặc goal con. Ghi `Order` trước. Để trống Shared contract nếu độc lập. D# mô tả kết quả; lệnh riêng của repo, đặc biệt `--fails-at`, ghi trong A# của phần.
+3. Tạo `$MW_HOME/director/parts/M03-a/brief-r1.md` theo [mẫu phần](../templates/part-brief.md). Mỗi A# có `(serves D1; proof: goal)`. Kiểm bằng `mw check-brief <brief>`. Dùng một Supervisor mới, ghi ID đầy đủ ngay vào Parts rồi ghi G# của con khi biết. Khi phiên con bắt đầu trước lúc ghi ID, dừng thao tác tới lúc xác nhận phân công; không tạo phiên thứ hai.
+4. Supervisor tạo goal repo bằng `mw new goal`, đặt `parent: M03-a`, chép nguyên khối lời Owner, không thêm quyền, đổi A1 thành D1 giữ nguyên phần nội dung lẫn lệnh, bỏ chú thích serves/proof. Không tạo heartbeat. Thực hiện lane như thường, kiểm `mw check-goal <đường dẫn goal G>`. Sau khi Director ghi G# trên hàng Parts: `mw new handback <brief> --auto`, rà giới hạn, `mw check-handback <phiếu>`. Không hạ cánh trước lệnh của Director.
+5. Director kiểm phiếu, thay đổi được bảo vệ và quyết định bằng `mw accept <phiếu> --decision ACCEPT --caught-by none --once` nếu đủ. Không thay receipt bằng lời kể. Khi phải sửa, ghi REWORK và mở vòng mới. `mw status --goal M03` hiển thị phân công và quyết định, không thay `mw check-goal M03`.
+6. Nếu có artifact, sau khi bên cung cấp được nhận, ghi đúng ba dòng mẫu `artifact`, `provider check`, `consumer check` trong Shared contract. Chép nguyên dòng vào MUST HOLD của bên tiêu thụ. Kiểm provider tại đúng head, chạy kiểm consumer ở đỉnh goal **cùng** `mw verify --with <worktree-goal-provider> -- <lệnh-consumer>` (kèm `--kind` hoặc `--pre` nếu yêu cầu). Giữ worktree để xác nhận định danh repo. `artifact: none` chỉ cho thỏa thuận bằng lời, không chứng minh tương thích.
+7. Khi `mw check-goal M03` đạt, Director ghi `- LAND <đủ-sha-đã-nhận>` trong Answers của **từng** brief theo Order rồi gửi chỉ dẫn. Supervisor tương ứng mới chạy `mw integrate Gnn` tại checkout chính. Chờ báo cáo và kiểm nhánh Git trước khi cho phần kế tiếp hạ cánh. Không có giao dịch nguyên tử giữa repo: nếu phần sau lỗi, báo rõ phần nào đã gộp, không tự reset. Mọi push của phần bị chặn. Đổi Director giữa chừng chưa hỗ trợ trong pilot.
+
+Các kiểm này dựa trên hồ sơ local tin cậy, không chứng thực danh tính bằng chữ ký, không khóa mọi ghi qua Bash và không tự xác minh tính đúng của nội dung ngôn ngữ tự nhiên. Không xóa worktree hoặc hồ sơ trước khi đối chiếu lần cuối.

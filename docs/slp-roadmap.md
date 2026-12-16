@@ -1,5 +1,9 @@
 # Roadmap SLP vNext trên Mingwei và Paseo
 
+[Thiết kế lại sau review pstack](mingwei-redesign.md) tổng hợp hướng triển khai, điều kiện nghiệm thu và các phần còn cần lab. Các kết quả lịch sử bên dưới không chứng nhận những thay đổi mới.
+
+**[D8](experiments.md#d8):** cả hai lát đã cài và rollback trên lab 0.21.5, nhưng `install verify` vẫn bị chặn. Có [kiểm vùng, tick và nghiệm thu nhiều repo](mingwei-redesign.md#d8) dùng trong thử nghiệm. Chưa mở pilot.
+
 **Phát triển ngay trong `mingwei`. Không tạo repo SLP mới.** Mingwei đã có bộ lệnh `mw`, luật vai, cách giao và nhận việc, bộ cài và môi trường thử Paseo. Ta cần cải thiện cách đội giải quyết và chứng minh kết quả, không cần duy trì hai bản của những thành phần này.
 
 **Trạng thái 16/12/2026: [D6.8–D6.12](experiments.md#d68) đã có đối chứng ngoại tuyến, chưa mở pilot.** Đội đã sửa, review và gộp đúng bản đã kiểm trong lab, giữ nguyên phiếu và biên nhận của Peer. Kiểm toán nguồn bằng chứng qua sau một vòng sửa cách ghi lệnh. Đây là một bài lịch sử, không tính vào năm lane thật.

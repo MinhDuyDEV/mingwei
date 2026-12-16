@@ -139,6 +139,20 @@ class MethodLibrary(unittest.TestCase):
             self.assertLessEqual(words, 500, topic)
         self.assertEqual(used, principles)
 
+    def test_deep_references_stay_local_and_source_vocabulary_has_a_translation(self):
+        root = KIT / "skills/mw-method"
+        routes = json.loads((root / "catalog.json").read_text())["routes"]
+        for route in routes.values():
+            if "deep" in route:
+                ref = (root / route["deep"]).resolve(strict=True)
+                self.assertTrue(ref.is_relative_to(root / "references") and ref.is_file(), ref)
+        adapter = (root / "adapter.md").read_text()
+        upstream = r"\b(?:Task|subagent_type|AskQuestion|readonly|cloud_base_branch|agent-transcripts)\b|/loop\b|\.cursor/"
+        for path in root.rglob("*.md"):
+            if path.name != "adapter.md":
+                for term in re.findall(upstream, path.read_text()):
+                    self.assertIn(f"`{term}`", adapter, path)
+
     def test_formal_example_rejects_a_lost_completion_and_checks_all_cut_points(self):
         script = KIT / "skills/mw-formal-verify/examples/handoff.py"
         for mode, code in (("read-first", 1), ("watch-first", 0)):

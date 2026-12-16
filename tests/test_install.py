@@ -100,6 +100,7 @@ class Install(unittest.TestCase):
             off = p.get("paseoTools", {}).get("disabledTools", [])
             if role in ("peer", "reviewer", "scout"):
                 self.assertTrue(set(disabled) <= set(off), role)
+                self.assertTrue({"subscribe_change_request", "unsubscribe_change_request"} <= set(off), role)
             else:
                 self.assertEqual(off, [])
             self.assertEqual("start_workspace_script" in off, role == "scout")
@@ -144,6 +145,30 @@ class Install(unittest.TestCase):
         self.assertIn("nothing to change", self.run_install("apply"))
         self.assertEqual(len(list((self.mw / "backups").iterdir())), 1)
         self.assertIn("verify: ok", self.run_install("verify"))
+
+    def test_slice_two_profiles_and_director_state_are_local_and_reversible(self):
+        self.run_install("apply", "--slice", "2")
+        self.assertTrue((self.mw / "director/parts").is_dir())
+        self.run_install("verify", "--slice", "2")
+        cfg = self.cfg()
+        profiles = cfg["daemon"]["agentProfiles"]
+        director = next(p for p in profiles if p["id"] == "mw-director")
+        models = cfg["agents"]["providers"]["mw-director"]["models"]
+        self.assertEqual(models[0]["id"], director["model"])
+        profiles.remove(director)
+        (self.paseo / "config.json").write_text(json.dumps(cfg))
+        self.assertIn("profile mw-director missing", self.run_install("verify", "--slice", "2", code=1))
+        self.run_install("apply", "--slice", "2")
+        self.run_install("rollback")
+        self.assertEqual(self.cfg(), cfg)
+
+    def test_verify_flags_competing_orchestration_without_changing_skills(self):
+        self.run_install("apply")
+        skill = self.home / ".agents/skills/paseo-committee/SKILL.md"
+        skill.parent.mkdir()
+        skill.write_text("local instructions")
+        self.assertIn("paseo-committee", self.run_install("verify", code=1))
+        self.assertEqual(skill.read_text(), "local instructions")
 
     def test_verify_reports_disabled_paseo_groups(self):
         self.run_install("apply")
@@ -280,6 +305,18 @@ exit 0
                              env=dict(self.env, **provider["env"], OUTSIDE=str(outside)))
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual((lab / "home/prompt").read_bytes(), (lab / "build/supervisor.md").read_bytes())
+
+    def test_lab_runtime_keeps_its_own_generated_pi_files_after_restart(self):
+        lab = self.root / "lab"
+        room = lab / "mingwei/pi-room"
+        self.run_install("apply", "--lab", lab)
+        for name in ("auth.json", "models-store.json"):
+            (self.pi / name).write_text("{}")
+            self.assertFalse((room / name).is_symlink())
+            (room / name).write_text("local")
+        self.run_install("apply", "--lab", lab)
+        self.run_install("verify", "--lab", lab)
+        self.assertEqual((room / "models-store.json").read_text(), "local")
 
     def test_lab_leaves_home_alone(self):
         lab = self.root / "lab"

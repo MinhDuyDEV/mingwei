@@ -1,0 +1,9 @@
+## Coverage and independent challenge
+
+These patterns guide the assigner's synthesis. A Scout or Reviewer answers only the assigned question. No pattern authorizes another agent, model, payment or new verdict format.
+
+**Partitioned reading (swarm).** Before dispatch, list required regions at one full commit. For each use the Scout brief: one bounded question, read method, exclusions and expected source locations. Save each reply separately. The assigner runs `mw check-swarm --at <full-sha> --region api --region ui <reply1> <reply2>` with the original regions, not just the ones that answered. This checks form and coverage, not factual accuracy. Summarize region, commit, method actually used, observation, citations and gaps. Read-only findings belong in Known facts, never proof. Ask once for missing coordinates. A partial, blocked, absent or wrong-revision response leaves the region open. No majority vote.
+
+**Interrogate.** On a consequential uncertainty, independently challenge the same committed behavior. Keep the official issued review intact; advisory readings do not replace it. Compare trigger, expected result, observation and what would disprove each claim. Collapse duplicates by cause. The authorized recipient chooses a safe discriminating check and reproduces in isolation at that commit. Never run pasted commands on trust. Separate reproduced failures, source-backed risks, unknowns and rejected claims with reasons. No findings is valid; do not count correlated models as independent families.
+
+**Arena is a lab design only.** For a hard-to-reverse choice, freeze three to six criteria before comparing two isolated proposals from one base and prompt. Hide scoring criteria and authorship; if the judge can inspect identities or shared history, report an unblinded comparison. Strong disagreement warrants reframing, not averaging. Prove the final combined candidate anew. No deployment or model changes follow from the comparison.

@@ -354,7 +354,7 @@ function modelReason(tool: string, input: any, ctx: Ctx, rules: Rules): string |
   if (schedule && model === null) return null; // Paseo takes the provider's default, the first on the list
   if (!model || !(model in list)) return say(rules, "model_list", { provider, allowed: Object.keys(list).join(", ") });
   if (!schedule && thinking !== list[model]) return say(rules, "model_thinking", { provider, model, thinking: list[model] });
-  return null; // a schedule takes no thinking level: its agent starts at the provider's default
+  return null; // Schedules: only provider/model checked. Verify inherited settings on the target build in the lab.
 }
 
 // ------------------------------------------------------------------ repository lifecycle (§9)
@@ -362,7 +362,7 @@ function modelReason(tool: string, input: any, ctx: Ctx, rules: Rules): string |
 type Binding = { agent: string; round: number; by: string; createdBy?: string; parentRound?: number };
 type Lane = { lane: string; owner: string; round: string; status: string; binding?: Binding | null };
 type Goal = { id: string; supervisor: string; active: boolean; status: string; lanes: Lane[];
-  heartbeat: string | null; schedules: string[] };
+  heartbeat: string | null; schedules: string[]; parent?: string };
 type Control = { repo: string | null; checkout: string | null; goals: Goal[]; rounds: Record<string, string>;
   scopes?: Record<string, Binding | null> };
 const run = promisify(execFile);
@@ -442,6 +442,12 @@ function checkControl(state: Control, tool: string, input: any, ctx: Ctx, rules:
   if (tool === "edit" || tool === "write") {
     const path = realpathDeep(resolve(ctx.cwd, String(input?.path ?? input?.file_path ?? "")));
     const repos = realpathDeep(join(ctx.home, "repos"));
+    const director = realpathDeep(join(ctx.home, "director"));
+    if (inside(path, director)) {
+      // Only the assigned child Supervisor returns a handback; never let it write its own LAND order.
+      const match = /^\/parts\/(M\d+-[a-z]+)\/handback-r[1-9]\d*\.md$/.exec(path.slice(director.length));
+      if (!sup || !match || mine.filter(g => g.active && g.parent === match[1]).length !== 1) return deny;
+    }
     if (inside(path, repos)) {
       const repo = join(repos, state.repo);
       if (!inside(path, repo)) return deny;
@@ -466,6 +472,9 @@ function checkControl(state: Control, tool: string, input: any, ctx: Ctx, rules:
   const candidates = hint ? mine.filter((g) => g.id === hint) : mine;
   if (candidates.length !== 1) return deny;
   const goal = candidates[0];
+  if (tool === "create_heartbeat" && (goal.heartbeat || (goal.parent && goal.parent !== "none"))) {
+    return say(rules, "heartbeat");
+  }
   if (goal.status === "landed" && tool === "archive_workspace") return null; // archiveReason still applies
   return goal.active ? null : deny;
 }
@@ -497,7 +506,26 @@ function workerBinding(state: Control, record: AgentRecord): "pending" | "bound"
 
 async function lifecycleReason(name: string, input: any, ctx: Ctx): Promise<string | null> {
   const tool = paseoTool(name);
-  if (!ctx.rules || ctx.role === "director") return null;
+  if (!ctx.rules) return null;
+  if (ctx.role === "director") {
+    if (!tool || !["create_agent", "send_agent_prompt", "create_heartbeat", "delete_heartbeat"].includes(tool)) return null;
+    try {
+      const { stdout } = await run(join(ctx.home, "kit", "tools", "mw"), ["status", "--control"], {
+        cwd: ctx.home, env: { ...process.env, MW_ROLE: "director", MW_HOME: ctx.home, PASEO_AGENT_ID: ctx.self },
+        timeout: 5000, encoding: "utf8" });
+      const goals: { id: string; active: boolean; heartbeat: string | null; parts: { part: string; supervisor: string; round: string }[] }[] = JSON.parse(stdout).goals;
+      const matches = goals.filter(g => {
+        if (tool === "delete_heartbeat") return input?.id && g.heartbeat === input.id;
+        if (!g.active) return false;
+        if (tool === "create_heartbeat") return !g.heartbeat;
+        if (tool === "send_agent_prompt") return g.parts.some(row => row.supervisor === input.agentId);
+        const labels = input?.labels;
+        return g.id === labels?.["mw.goal"] && (splitProvider(input.provider).provider === "mw-scout" ||
+          g.parts.some(row => row.part === labels["mw.part"] && row.round === String(labels["mw.round"]) && row.supervisor === "-"));
+      });
+      return ctx.self && matches.length === 1 ? null : say(ctx.rules, "director");
+    } catch { return say(ctx.rules, "control_unavailable"); }
+  }
   if (tool ? /^(get_|list_|read_|capture_)/.test(tool) : !["bash", "edit", "write"].includes(name)) return null;
   if (name === "bash" && controlCommand(String(input?.command ?? ""), ctx.role)) return null;
   try {
@@ -574,8 +602,32 @@ export function decide(toolName: string, input: any, ctx: Ctx): string | null {
     const kitLink = join(ctx.home, "kit");
     const kit = existsSync(kitLink) ? realpathDeep(kitLink) : null;
     if (kit && inside(target, kit)) return say(rules, "write_kit");
-    if (!inside(target, home)) return say(rules, "write_outside", { home: ctx.home });
+    const boundary = role === "director" ? join(home, "director") : home;
+    if (!inside(target, boundary)) return say(rules, "write_outside", { home: boundary });
     return null;
+  }
+  if (paseo === "create_heartbeat") {
+    const director = role === "director";
+    const ttl = /^(\d+)(m|h)$/.exec(String(input?.expiresIn ?? ""));
+    const minutes = ttl ? Number(ttl[1]) * (ttl[2] === "h" ? 60 : 1) : 0;
+    if (!ASSIGNERS.includes(role) || !Number.isInteger(input?.maxRuns) || input.maxRuns < 1
+        || input.maxRuns > (director ? 24 : 20) || minutes < 1 || minutes > (director ? 1440 : 600)) {
+      return say(rules, "heartbeat");
+    }
+  }
+  if (role === "director") {
+    if (paseo === "archive_workspace") return archiveReason(input, ctx, rules) ?? say(rules, "director");
+    if (paseo === "create_agent" && !["mw-supervisor", "mw-scout"].includes(splitProvider(input?.provider).provider)) {
+      return say(rules, "director");
+    }
+    if (paseo && ["cancel_agent", "send_agent_prompt", "update_agent", "archive_agent", "kill_agent"].includes(paseo)) {
+      const child = agentRecord(ctx.home, String(input?.agentId ?? ""));
+      if (!ctx.self || !child || child.by !== ctx.self || child.agentId !== input.agentId) return say(rules, "director");
+    }
+    if ((paseo === "create_agent" || paseo === "send_agent_prompt") && input?.notifyOnFinish === false) return say(rules, "finish_notice");
+  }
+  if (paseo === "create_agent" && splitProvider(input?.provider).provider === "mw-director") {
+    return say(rules, "model_provider", { provider: "mw-director", providers: "a child role" });
   }
   if (paseo === "archive_workspace") return archiveReason(input, ctx, rules);
   // Do not opt into a different child lifecycle before its takeover and STOP paths pass in the lab.
@@ -586,6 +638,9 @@ export function decide(toolName: string, input: any, ctx: Ctx): string | null {
   if (paseo && MODEL_TOOLS.includes(paseo)) {
     const reason = modelReason(paseo, input, ctx, rules);
     if (reason) return reason;
+  }
+  if (paseo && ["create_schedule", "resume_schedule", "run_schedule_once", "update_schedule"].includes(paseo)) {
+    return say(rules, "schedule");
   }
   // Pi has no selectable session modes. Paseo can acknowledge the queue before the mode change fails.
   if (paseo === "send_agent_prompt" && input?.sessionMode !== undefined) return say(rules, "session_mode");

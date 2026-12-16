@@ -161,7 +161,10 @@ def plan(p, slice_n):
         if not dest.exists() or dest.read_text() != build_text(role):
             out.append(("write", dest, "COMMON + role + turn-end"))
     lab_dirs = (p.room / "sessions",) if p.lab else ()  # a lab's pi sessions stay in the lab
-    for d in (p.mw / "repos", p.mw / "guard" / "children", p.mw / "guard" / "wt-check", p.backups, p.room) + lab_dirs:
+    dirs = (p.mw / "repos", p.mw / "guard" / "children", p.mw / "guard" / "wt-check", p.backups, p.room)
+    if "director" in specs:
+        dirs += tuple(p.mw / "director" / name for name in ("goals", "parts", "scouts", "journal", "reports"))
+    for d in dirs + lab_dirs:
         if not d.is_dir():
             out.append(("dir", d, ""))
     links = {p.mw / "kit": KIT, p.bin / "mw": KIT / "tools" / "mw", p.ext / "mw-guard.ts": KIT / "extensions" / "mw-guard.ts"}
@@ -171,7 +174,9 @@ def plan(p, slice_n):
         links[p.agent_home / ".mingwei"] = p.mw
         if (Path.home() / ".gitconfig").exists():
             links[p.agent_home / ".gitconfig"] = Path.home() / ".gitconfig"
-    room_special = {"pi-utils.json"} | ({"skills", "extensions", "sessions"} if p.lab else set())
+    # Pi creates independent runtime stores at discovery, including after a daemon restart.
+    room_special = {"pi-utils.json"} | ({"skills", "extensions", "sessions", "auth.json", "models-store.json"}
+                                       if p.lab else set())
     if p.pi_dir.is_dir():
         for entry in sorted(p.pi_dir.iterdir()):
             if entry.name not in room_special:
@@ -333,6 +338,10 @@ def cmd_apply(a, p):
 
 def cmd_verify(a, p):
     problems = []
+    for name in ("paseo", "paseo-advisor", "paseo-committee", "paseo-handoff"):
+        skill = p.skills / name / "SKILL.md"
+        if skill.is_file():
+            problems.append(f"competing Paseo orchestration skill: {skill}; review in Paseo settings")
     left = [c for c in plan(p, a.slice) if c[0] != "note"]
     previous, last = newest_backup(p)
     if last.get("state") in ("applying", "rolling_back"):

@@ -838,6 +838,8 @@ Dựa trên [K] `automation/goal-ticks.md` và [S] `monitoring.md`.
 
 ### 8.10 Director: goal nhiều repo
 
+> **Phạm vi đã triển khai trong lab:** xem [sổ tay](runbook.md#pilot-coordination). Phần dưới là thiết kế đích. Bản thử chỉ hạ cánh cục bộ với `LAND <sha>` sau khi kiểm toàn chương trình. Chưa hỗ trợ push của phần, đổi Director giữa chừng hoặc nhập goal đang chạy. Tạo lịch agent đang bị chặn; heartbeat giới hạn riêng. Không coi mã đã có là kết quả U18.
+
 Bạn nhắn Director hay Supervisor tuỳ việc. Việc của một repo thì nói với Supervisor của repo đó: ít hơn một chặng và
 một agent Opus. Việc trải nhiều repo, hoặc khi bạn muốn một chỗ để giao và hỏi (ví dụ trên điện thoại), thì nói với
 Director. Luật của vai nằm ở `roles/director.md`; mục này giải thích và nêu bằng chứng.
@@ -1061,8 +1063,8 @@ tới `~/.mingwei/director/`.
 
 | Lệnh | Làm gì | Mức |
 |---|---|---|
-| `mw method [topic]` | Đọc mục lục của kit theo `MW_ROLE` hoặc một phương pháp; không thực thi lệnh sản phẩm. Bốn đường tự động hóa không được ánh xạ sang hành động | Must |
-| `mw verify-plan [--at COMMIT] [--draft verify\|formal]` | Kiểm kê Git tree và gate đã commit, kể cả trước đăng ký. Không ghi file. `mw new goal` chỉ ghi gợi ý vào hồ sơ ngoài repo; [chi tiết](methods.md) | Should |
+| `mw method [topic [--deep]]` | Đọc mục lục của kit theo `MW_ROLE` hoặc một phương pháp; không thực thi lệnh sản phẩm. Bốn đường tự động hóa không được ánh xạ sang hành động | Must |
+| `mw verify-plan [--at COMMIT] [--draft verify\|formal \| --draft-feature SLUG]` | Kiểm kê Git tree và gate đã commit, kể cả trước đăng ký. Không ghi file. `mw new goal` chỉ ghi gợi ý vào hồ sơ ngoài repo; [chi tiết](methods.md) | Should |
 | `mw verify [--name] [--kind test\|runtime\|analysis] [--scope full\|partial] [--input] [--artifact] [--unverified] [--timeout] [--pre <lệnh>] [--fails-at <base>] [--with <repo>] [--again <lý do>] (--gate quick\|full \| -- <lệnh>)` | Chạy argv trực tiếp, không qua shell, process group riêng. Băm HEAD + diff + file untracked trước và sau; khác nhau → `STALE`. Cần pipe thì gọi tường minh `-- bash -o pipefail -c '<lệnh>'`, vì pipe trả mã thoát của lệnh cuối ([T]). `--gate` lấy lệnh từ `.mingwei.json` **ở commit base** và ghi tên gate vào receipt, nên agent không thay gate bằng lệnh hẹp hơn được. In đường dẫn receipt ra stdout | Must |
 | `mw recheck <receipt> --head <sha> [--rerun]` | Từ chối nếu không PASS, sai commit, `clean: false` lúc chạy, `log_sha256` hoặc hash artifact không khớp file ([L] `litter.py:165-167`, `:181-185`). `--rerun` chạy lại đúng argv trong worktree của receipt và ghi receipt mới; receipt viết tay hay gate bị thay sẽ lộ ở đây | Must |
 | `mw delta BASE..HEAD [--protected]` | Đếm file/dòng; marker `TEMPORARY:`; đường bảo vệ bị chạm. `.mingwei.json` đọc **từ commit base** ([T] D74). Cảnh báo test bị làm yếu: thêm `.skip` / `.only` / `xit` / `@Disabled`, xoá file test, số assertion giảm (P7; cảm biến 0 token của [A]). Đếm và in `path: dòng` của mỗi dòng tắt lint/type thêm vào: `eslint-disable`, `oxlint-disable`, `biome-ignore`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `as any`, `# type: ignore`, `# noqa`, `//nolint`… ([L] `3f71037`, thêm `oxlint-disable` vì backend và center dùng oxlint). Đếm cả dòng thêm vào file khai trong `allowlists` (§15.2) | Must |
@@ -1176,7 +1178,8 @@ Riêng `mw accept`: lane chạm đường bảo vệ ở base, hoặc lane/scope
    một check nhẹ hơn (ít ca hơn, filter hẹp hơn, script khác) không thay được ([L] `a7fdf46`: 25 cặp, không từ chối oan lần nào).
    Ở A# và D#, lệnh trần chỉ ràng buộc argv. `mw verify --kind runtime -- <lệnh>` còn buộc đúng `kind`;
    `mw verify --kind test --fails-at <SHA> -- <lệnh>` buộc cả loại test, commit gốc và kết quả trượt assertion
-   (`fails_at.outcome: behaviour`, vẫn phải đọc log). Hai cờ độc lập, mỗi cờ tối đa một lần. Cờ khác trước `--`
+   (`fails_at.outcome: behaviour`, vẫn phải đọc log). `--pre 'make doctor'` buộc đúng lệnh kiểm môi trường trước
+   lệnh chính, mã thoát 0 và log còn nguyên. Ba cờ độc lập, mỗi cờ tối đa một lần. Cờ khác trước `--`
    không được dùng trong tiêu chí; `mw verify --gate quick` hoặc `full` là dạng riêng. Chữ ngoài lệnh không được so.
    Khi giao mới, `--fails-at` trong A# và D# cần SHA commit đầy đủ. Lệnh `verify` chạy tay vẫn nhận tên nhánh.
    Đọc ACCEPT cũ giữ cách giải tên từ checkout; mốc đổi hoặc lệnh từng bị bỏ sót thì xét lại, không sửa lịch sử.
@@ -1235,9 +1238,9 @@ Prompt viết bằng tiếng Anh (đồng bộ với SYSTEM.md và nguồn). Bá
 |---|---|---|
 | `contract/COMMON.md` | 600 | 586 |
 | `contract/turn-end.md` | 150 | 145 |
-| `roles/supervisor.md` | 900 | 894 |
-| `roles/director.md` | 600 | 599 |
-| `roles/lead.md` | 700 | 692 |
+| `roles/supervisor.md` | 900 | 895 |
+| `roles/director.md` | 600 | 464 |
+| `roles/lead.md` | 700 | 690 |
 | `roles/peer.md` | 500 | 345 |
 | `roles/reviewer.md` | 300 | 285 |
 | `roles/scout.md` | 300 | 291 |
@@ -1503,7 +1506,7 @@ Nếu một chỉ số xấu đi sau khi nới quyền thì **lùi một bậc**
 | `mw-goal` | Goal dài; mỗi tick của Supervisor, và của Director cho goal M (đọc bảng Parts thay bảng Lanes; trả lời `QUESTION` đang mở, §8.11) | [K] goal-ticks (MIT); [S] monitoring | Must |
 | `mw-recover` | Compaction, restart, lane im lặng, thiếu handback, thay writer; nhận lại goal (Supervisor) hoặc goal M (Director) theo ADR-29 | [E] seat-recovery (ý); [T] renewal; [S] | Must |
 | `mw-split-lanes` | Chia goal thành lane, lane thành scope, hoặc goal M thành phần và Order | [T] split-lanes (Apache); [P] khoá đường nối | Should |
-| `mw-method` | `mw method` liệt kê theo vai; `mw method <topic>` đọc một hướng dẫn và 1–3 nguyên tắc. Không nạp cả thư viện, không tự chạy hành động | [Bản đồ pstack](research/pstack-slp.md), [vòng đời](methods.md) | Must |
+| `mw-method` | `mw method` liệt kê theo vai; `mw method <topic>` đọc một hướng dẫn và 1–3 nguyên tắc; `--deep` thêm bảng chuyển đổi và tham chiếu nếu có. Không nạp cả thư viện, không tự chạy hành động | [Bản đồ pstack](research/pstack-slp.md), [vòng đời](methods.md) | Must |
 | `mw-verify` | Tiếp nhận repo, chọn hoặc bảo trì cách kiểm hành vi. `mw verify-plan` chỉ đọc commit, `--draft verify` chỉ in nháp | [Hướng dẫn](methods.md) | Must |
 | `mw-formal-verify` | Thuộc tính trạng thái khó bao phủ bằng ví dụ, hoặc có yêu cầu cụ thể. `--draft formal` không tự sinh chứng minh hay đổi gate | [Ví dụ hữu hạn](methods.md#3-thử-mô-hình-hữu-hạn-không-cần-cài-công-cụ) | Should |
 | `mw-test-audit` | Nghi ngờ test | [A] test-audit (ý; gốc pstack MIT) | Should |
@@ -1695,7 +1698,7 @@ system prompt. Không chép câu chữ của [E][A] (đã dò chuỗi từ 8 ch�
 | `mw-peer` | `cliproxyapi/vibe-deepseek-v4.1-flash` · high; `hive/hive-deepseek-v4.1-flash` · high (dự phòng); `cliproxyapi/claude-sonnet-5-5` · high | `mw-peer` (DeepSeek, scope rõ) và `mw-peer-strong` (Sonnet: UI, scope khó, hoặc model rẻ đã lỗi 2 lần) |
 | `mw-reviewer` | `cliproxyapi/mistral-glm-5-4` · max; `cliproxyapi/vibe-glm-5.3` · max (dự phòng) | `mw-reviewer`. GLM khác họ với mọi người viết (Opus, DeepSeek, Sonnet) |
 | `mw-scout` | `cliproxyapi/claude-haiku-5-5` · high; `cliproxyapi/vibe-deepseek-v4.1-flash` · low (dự phòng) | `mw-scout` |
-| `mw-director` | chưa có danh sách (lát 2) | `mw-director`: `cliproxyapi/claude-opus-5-5` · high, dự phòng `cliproxyapi/claude-sonnet-5-5`. Cài ở lát 2 (§19.3) |
+| `mw-director` | `cliproxyapi/claude-opus-5-5` · high; `cliproxyapi/claude-sonnet-5-5` · high (lát 2) | `mw-director`: `cliproxyapi/claude-opus-5-5` · high, dự phòng `cliproxyapi/claude-sonnet-5-5`. Cài ở lát 2 (§19.3) |
 
 - Danh sách nằm ở `paseo/providers.json` (`models`, P7). Installer ghi nó thành danh sách model của provider trong
   config Paseo (app chỉ hiện các model này và đúng một mức thinking cho mỗi model), và đặt lại model, thinking và
@@ -1819,7 +1822,7 @@ Paseo tự cập nhật và tự khởi động lại daemon (máy gốc lên 0.
 0.20.0 lúc 15:49 UTC ngày 2026-12-07, và bản đó chặn chuỗi provider theo vai, X33). App cập nhật theo đợt:
 `rolloutHours` 18 giờ, hai lần cách nhau ít nhất 24 giờ (X39).
 - `mw doctor` so `daemonVersion` và bản pi với danh sách đã kiểm (`paseo/tested-versions.json`); lệch thì exit 3,
-  và Supervisor không mở lane mới cho tới khi chạy lại bộ kiểm.
+  và Supervisor không mở lane mới cho tới khi chạy lại bộ kiểm. `lab_tested` chỉ ghi phạm vi thử nghiệm của từng cặp phiên bản; không thay danh sách `paseo` và `pi` đã được duyệt.
 - Bộ kiểm khi nâng Paseo, pi hoặc `pi-utils`: X3, X11, X16, X18, X19, X21, X22, X23, X24, X28–X32, X33–X37, X40–X42,
   cùng U12, U17, U18. Chạy trên daemon lab (`experiments.md` §3.1, §6.1), ghi kết quả bên dưới mục cũ.
 - Trước khi kiểm bản mới, sao lưu `Paseo.app` đang dùng (như X39), để cài lại bản đã kiểm nếu bản mới hỏng.

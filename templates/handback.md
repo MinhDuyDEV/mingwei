@@ -17,7 +17,8 @@ goal: none          # a Director's part: absolute path of your repository goal
 - <path> (one line per changed path, as `git diff --name-only base..head` lists it; globs allowed)
 outside expected area: <paths> | none
 ## Verified
-<!-- For a regression, identify the base log and the expected vs observed failure. Note any unverified surface. -->
+<!-- For a regression, identify the base log and the expected vs observed failure. Note any unverified surface.
+     If a method changed a decision, name the principle and the change. A method name is not evidence. -->
 ## Untested
 ## Failed
 ## Unknown

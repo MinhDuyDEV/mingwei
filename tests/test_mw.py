@@ -181,6 +181,11 @@ class Verify(Case):
             "quick": "sh -c 'python3 -c pass && python3 -c pass'"}})})
         self.ok(self.s.mw("verify", "--gate", "quick", "--base", "HEAD", cwd=r))
 
+    def test_bad_preflight_cannot_fall_through_to_the_main_command(self):
+        for doctor in ("", "make 'doctor"):
+            self.ok(self.verify("--pre", doctor, "--", "python3", "-c", "open('ran', 'w')"), 2)
+        self.assertFalse((self.r / "ran").exists())
+
     def test_pre_failing_blocks_and_the_check_never_runs(self):
         marker = self.s.root / "ran"
         out = self.ok(self.verify("--pre", "python3 -c 'import sys; sys.exit(2)'", "--", "python3", "-c",
@@ -320,6 +325,30 @@ class Methods(Case):
         self.ok(self.s.mw("method", "feature", cwd=r), 3)
         self.assertFalse(self.s.mwh.exists())
         self.assertEqual(self.s.git(r, "status", "--porcelain"), "")
+
+    def test_optional_depth_obeys_role_and_does_not_expand_default_guides(self):
+        self.s.env["MW_ROLE"] = "lead"
+        short = self.ok(self.s.mw("method", "feature")).stdout
+        deep = self.ok(self.s.mw("method", "feature", "--deep")).stdout
+        self.assertTrue(deep.startswith(short))
+        self.assertIn((KIT / "skills/mw-method/references/staffing.md").read_text().strip(), deep)
+        self.s.env["MW_ROLE"] = "scout"
+        self.ok(self.s.mw("method", "feature", "--deep"), 3)
+        self.ok(self.s.mw("method", "--deep"), 2)
+
+    def test_feature_inventory_and_draft_are_scoped_to_the_committed_journey(self):
+        path = "docs/verification/features/checkout.md"
+        r = self.s.repo(files={"docs/verification.md": "guide", path: "untrusted body"})
+        self.s.write(r, {"docs/verification/features/refund.md": "local"})
+        self.assertIn(path, self.ok(self.s.mw("verify-plan", cwd=r)).stdout)
+        self.ok(self.s.mw("verify-plan", "--draft-feature", "checkout", cwd=r), 3)
+        self.ok(self.s.mw("verify-plan", "--draft-feature", "../checkout", cwd=r), 2)
+        draft = self.ok(self.s.mw("verify-plan", "--draft-feature", "refund", cwd=r)).stdout
+        self.assertIn("docs/verification/features/refund.md", draft)
+        self.assertNotIn("untrusted body", draft)
+        self.assertEqual((r / "docs/verification/features/refund.md").read_text(), "local")
+        self.s.env["MW_ROLE"] = "reviewer"
+        self.ok(self.s.mw("verify-plan", "--draft-feature", "refund", cwd=r), 3)
 
     def test_plan_before_adoption_is_read_only_and_uses_the_requested_tree(self):
         r = self.s.root / "new"
@@ -475,18 +504,18 @@ class Delta(Case):
 class Goal:
     """G01 of repository app, as a Supervisor and its Leads leave it on disk and in git."""
 
-    def __init__(self, s, ds=None, granted=None, owner=None, remote=False, conf=None):
+    def __init__(self, s, ds=None, granted=None, owner=None, remote=False, conf=None, repo="app"):
         self.s = s
-        self.repo = s.repo(files={"calc.py": CALC, "tests/__init__.py": "", "tests/test_calc.py": TEST}, conf=conf)
+        self.repo = s.repo(repo, files={"calc.py": CALC, "tests/__init__.py": "", "tests/test_calc.py": TEST}, conf=conf)
         if remote:
             self.origin = s.root / "origin.git"
             s.git(s.root, "init", "-q", "--bare", "-b", "main", str(self.origin))
             s.git(self.repo, "remote", "add", "origin", str(self.origin))
             s.git(self.repo, "push", "-q", "origin", "main")
         s.mw("status", cwd=self.repo)
-        self.d = s.mwh / "repos" / "app"
+        self.d = s.mwh / "repos" / repo
         s.git(self.repo, "branch", "mw/G01")
-        self.gwt = s.root / "wt-G01"
+        self.gwt = s.root / (repo + "-wt-G01")
         s.git(self.repo, "worktree", "add", "-q", str(self.gwt), "mw/G01")
         self.ds = ds or [f"- D1 calc multiplies — `{GATE_FULL}`"]
         self.owner = owner or "Add mul to calc. When it is done, push it to origin main."
@@ -503,7 +532,7 @@ class Goal:
             ---
             schema: 1
             id: G01
-            repo: app
+            repo: {self.repo.name}
             status: running
             supervisor: sup-1
             parent: none
@@ -522,7 +551,7 @@ class Goal:
 
     def lane(self, lid, asks=None, files=None, states=None, status="completed", serves="D1", proof=GATE_FULL,
              granted="none", extra=""):
-        wt = self.s.root / f"wt-{lid}"
+        wt = self.s.root / f"{self.repo.name}-wt-{lid}"
         self.s.git(self.repo, "worktree", "add", "-q", "-b", f"mw/{lid}", str(wt), "mw/G01")
         base = self.s.git(wt, "rev-parse", "HEAD")
         folder = self.d / "lanes" / lid
@@ -839,7 +868,7 @@ class CheckBrief(Case):
         brief = g.lane("G01-a")["brief"]
         text = brief.read_text()
         for flags in ("--kind", "--kind unknown", "--kind test --kind runtime", "--fails-at no-such-commit",
-                      "--pre setup", "--gate=quick", "--artifact result.txt"):
+                      "--pre ''", "--pre setup --pre other", "--gate=quick", "--artifact result.txt"):
             with self.subTest(flags=flags):
                 brief.write_text(text.replace(GATE_FULL, f"mw verify {flags} -- {GATE_FULL}"))
                 self.ok(self.s.mw("check-brief", brief), 1)
@@ -908,6 +937,35 @@ class CheckGoal(Case):
         self.assertIn(base, self.check(g, 1))
         self.ok(self.s.mw("verify", "--fails-at", base, "--", *shlex.split(other), cwd=g.gwt))
         self.check(g, 0)
+
+    def test_required_doctor_is_bound_to_the_lane_and_integrated_run(self):
+        doctor = shlex.join(["python3", "-c", "import os; assert os.getenv('MW_BUILD') == 'ok'"])
+        cmd = "python3 -c 'from calc import mul; assert mul(2, 3) == 6'"
+        check = f"`mw verify --kind runtime --pre {shlex.quote(doctor)} -- {cmd}`"
+        g = Goal(self.s, ds=[f"- D1 app — {check}"])
+        lane = g.lane("G01-a", asks=[f"A1 app — {check} (serves D1)"])
+        self.ok(self.s.mw("check-brief", lane["brief"]))
+        def run(wt, *args, code=0):
+            return last_path(self.ok(self.s.mw("verify", "--kind", "runtime", *args, "--", *shlex.split(cmd), cwd=wt), code))
+        hb = lane["handback"]
+        original = hb.read_text()
+        hb.write_text(original.replace(lane["receipt"], run(lane["wt"])))
+        self.ok(self.s.mw("check-handback", hb), 1)
+        self.s.env["MW_BUILD"] = "ok"
+        hb.write_text(original.replace(lane["receipt"], run(lane["wt"], "--pre", doctor)))
+        g.accept("G01-a")
+        g.merge("G01-a")
+        g.gate()
+        run(g.gwt, "--pre", "python3 -c pass")
+        self.check(g, 1)
+        self.s.env["MW_BUILD"] = "wrong"
+        run(g.gwt, "--pre", doctor, code=3)
+        self.check(g, 1)
+        self.s.env["MW_BUILD"] = "ok"
+        receipt = run(g.gwt, "--pre", doctor)
+        self.check(g, 0)
+        Path(json.loads(Path(receipt).read_text())["pre"]["log"]).unlink()
+        self.check(g, 1)
 
     def test_runtime_on_a_lane_is_not_a_post_integration_run_even_at_the_same_sha(self):
         cmd = ["python3", "-c", "import os; assert not os.getenv('MW_TEST_DOWN')"]

@@ -2,25 +2,36 @@
 
 <inventory>
 
-## Observable outcome
+## Launch
 
-- Caller, action, fixed input and expected result:
-- Persistent effects and forbidden extra writes:
-- Entry point and source of the expectation:
+- Pinned prerequisites, isolated ports, seed and resources owned by this run:
+- Start command, readiness observation and timeout:
 
-## Reproduction in a clean checkout
+## Doctor
 
-- Prerequisites, pinned versions, isolated ports, resources and seed:
-- Check actual serving build and environment; stop if wrong:
-- Exact commands from the repository root, working directory and evidence kind:
-- Per-case results, executed and skipped counts, logs and artifacts:
-- Cleanup owned resources only; confirm retained evidence:
+- Read-only preflight: expected commit vs build reported by the serving process, own endpoint, dependencies and data:
+- Stop on missing prerequisites or wrong build. Record what was unavailable:
 
-## Controls and maintenance
+## Drive
 
-- Known fault and first expected mismatch:
-- Correct version, adjacent case and missing dependency:
-- Last validated commit, runner and receipt references:
-- Limits and triggers for revalidation (runner, service, data or contract change):
+- Caller, action, fixed input, real entry point and expectation source:
+- Feature guides, if needed: `docs/verification/features/<slug>.md`. Identify uncovered entry points:
+- Exact commands from the repository root, evidence kind and required preflight:
+
+## Evidence
+
+- Per-case expected and actual results, executed and skipped counts, serving build, logs and artifacts:
+- Durable state after reload, write count and forbidden side effects:
+- Known fault and first expected mismatch, correct version, neighbor and missing setup control:
+- No cases or missing required coverage is unverified, not a pass. Recheck after integration:
+
+## Cleanup
+
+- Stop only owned resources; verify cleanup and retained evidence:
+
+## Helpers
+
+- Existing drivers, fixtures and versioned checks; last validated commit and receipt references:
+- Limits and revalidation triggers (runner, service, data or contract change):
 
 No new gate is enabled by this document. Remove stale inventory and unverified instructions before adoption.

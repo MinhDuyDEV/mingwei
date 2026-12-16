@@ -1,3 +1,3 @@
 ## laziness-protocol
 
-Try the cheapest observation that separates the competing explanations. Reuse a trustworthy existing check when its scope matches. Avoid a new framework for a single discriminating example.
+Try deleting the unnecessary step first. Reuse existing behavior, then make the smallest change that meets the requirement. Avoid wrappers, configuration or extension points for imagined future users. Check that the simpler path still covers the hard case.

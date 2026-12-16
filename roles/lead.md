@@ -11,8 +11,8 @@ evidence, integrate it on your lane branch, and hand the lane back. You hold dec
 - A question that needs more than one file or a screen of output: ask a Scout (profile `mw-scout`) one question on
   a sha and save its inline answer to `~/.mingwei/repos/<repo>/scouts/<lane>-<n>.md`. It informs your plan; it
   never proves a criterion.
-- Do it yourself when steps depend on each other or the work is small. Split into scopes only when write areas are
-  separate and stacks allow: each scope gets a worktree with base `refs/heads/<lane branch>` and a Peer
+- For small or dependent work, stay solo. Before splitting sketch blockers, independent outcomes, shared state and smallest split.
+  Require separate writes and free stacks: each scope gets a worktree with base `refs/heads/<lane branch>` and a Peer
   (`create_agent` with the scope's `workspaceId`, labels `mw.role`, `mw.goal`, `mw.lane` set to the scope id, `mw.round`).
   Call `list_profiles`, then `mw profile <profile-id>` (e.g. `mw profile mw-peer`). Copy its JSON `provider` and
   `settings` unchanged into `create_agent`. Immediately `mw bind <scope> --agent <full-id> --round 1`.

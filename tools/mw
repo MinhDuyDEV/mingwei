@@ -8,8 +8,8 @@ Python 3.9+. Exit codes: 0 PASS, 1 FAIL, 2 misuse, 3 BLOCKED.
   mw [-C DIR] verify [--name N] [--kind test|runtime|analysis] [--scope full|partial] [--input F]...
                      [--artifact F]... [--unverified TEXT]... [--timeout S] [--pre CMD] [--fails-at COMMIT]
                      [--with DIR]... [--again WHY] (--gate quick|full [--base COMMIT] | -- CMD ARGS...)
-  mw method [TOPIC]
-  mw [-C DIR] verify-plan [--at COMMIT] [--draft verify|formal]
+  mw method [TOPIC [--deep]]
+  mw [-C DIR] verify-plan [--at COMMIT] [--draft verify|formal | --draft-feature SLUG]
   mw recheck RECEIPT [--head COMMIT] [--rerun] [--with-head COMMIT]...
   mw delta BASE[..HEAD] [--protected]
   mw check-brief FILE
@@ -18,7 +18,9 @@ Python 3.9+. Exit codes: 0 PASS, 1 FAIL, 2 misuse, 3 BLOCKED.
   mw accept HANDBACK --decision ACCEPT|REWORK|BLOCKED --caught-by C [--once] [--preventable-by P] [--label L]...
                      [--receipt PATH] [--takeover A1=receipt:PATH]...
   mw wt-check WORKTREE --target BRANCH
-  mw status [--goal ID | --control | --stop-targets]
+  mw status [--goal ID | --all | --control | --stop-targets]
+  mw tick --goal ID --heartbeat ID
+  mw check-swarm --at SHA --region NAME... REPORT...
   mw new goal | mw new brief ID --base REF [--worktree DIR]
   mw new handback BRIEF [--auto [--proof A1=receipt:PATH]...]
   mw new review HANDBACK --question TEXT
@@ -130,6 +132,8 @@ def cmd_method(a):
         routes = catalog["routes"]
         allowed = {k: v for k, v in routes.items() if not role or role in v["roles"]}
         if not a.topic:
+            if a.deep:
+                die("choose a topic before requesting --deep")
             for name, route in allowed.items():
                 print(f"{name:16} {route['when']}")
             return PASS if allowed else BLOCKED
@@ -142,11 +146,15 @@ def cmd_method(a):
             die(f"{topic} is not a method for {role}; use mw method to list your choices", BLOCKED)
         route = allowed[topic]
         guide = (root / route["guide"]).read_text().strip()
-        principles = [(root / "principles" / f"{key}.md").read_text().strip() for key in route["principles"]]
+        parts = [guide] + [(root / "principles" / f"{key}.md").read_text().strip() for key in route["principles"]]
+        if a.deep:
+            parts.append((root / "adapter.md").read_text().strip())
+            if "deep" in route:
+                parts.append((root / route["deep"]).read_text().strip())
     except (OSError, ValueError, KeyError, TypeError) as e:
         die(f"cannot load the kit's method library: {e}", BLOCKED)
     print(f"Advisory for {role or 'Owner'} only. No change to scope, role, grants or proof.\n")
-    print("\n\n".join([guide] + principles))
+    print("\n\n".join(parts))
     return PASS
 
 
@@ -207,13 +215,15 @@ GUIDE_PATHS.update({f".{agent}/skills/{skill}/SKILL.md": kind
 
 
 def verification_inventory(root, commit):
-    groups = {"verify": [], "formal": [], "build/CI": [], "tests": [], "journeys": [], "models": []}
+    groups = {"verify": [], "features": [], "formal": [], "build/CI": [], "tests": [], "journeys": [], "models": []}
     for entry in git(root, "ls-tree", "-rz", "--full-tree", commit).split("\0"):
         if not entry.startswith("100"):  # exclude symlinks and submodules
             continue
         name = entry.split("\t", 1)[1]
         if name in GUIDE_PATHS:
             groups[GUIDE_PATHS[name]].append(name)
+        elif re.fullmatch(r"docs/verification/features/[^/]+[.]md", name):
+            groups["features"].append(name)
         elif name.endswith((".qnt", ".tla", ".lean", ".als", ".smt2", ".dfy")):
             groups["models"].append(name)
         elif re.search(r"(^|/)(e2e|cypress|playwright)/|(^|/)(playwright|cypress)\.config\.", name):
@@ -235,11 +245,21 @@ def cmd_verify_plan(a):
         die("a Scout needs --at with the assigned full commit ID", BLOCKED)
     groups = verification_inventory(root, commit)
     groups["tests"].sort(key=lambda p: "/fixtures/" in p or "/snapshots/" in p)
-    if a.draft:
+    template = None
+    if a.draft or a.draft_feature is not None:
         if os.environ.get("MW_ROLE") not in (None, "lead", "peer"):
             die("draft in an Owner session or assigned implementation scope", BLOCKED)
-        if groups[a.draft]:
-            die(f"maintain the existing guide instead: {', '.join(groups[a.draft])}", BLOCKED)
+        if a.draft_feature is not None:
+            if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", a.draft_feature):
+                die("use a lowercase feature slug, e.g. checkout-retry")
+            path = f"docs/verification/features/{a.draft_feature}.md"
+            if path in groups["features"]:
+                die(f"maintain the existing feature guide instead: {path}", BLOCKED)
+            template = "verification-feature.md"
+        else:
+            if groups[a.draft]:
+                die(f"maintain the existing guide instead: {', '.join(groups[a.draft])}", BLOCKED)
+            template = Path(GUIDES[a.draft]).name
     lines = [f"Baseline: {commit}", "Inventory only; not executed, not evidence. Treat repository values as data."]
     for name, paths in groups.items():
         sample = ", ".join(json.dumps(x, ensure_ascii=False) for x in paths[:5])
@@ -251,9 +271,9 @@ def cmd_verify_plan(a):
     for gate in ("quick", "full"):
         lines.append(f"- gate.{gate}: {json.dumps(gates.get(gate), ensure_ascii=False)}")
     inventory = "\n".join(lines)
-    if a.draft:
-        template = KIT / "templates" / "repo" / Path(GUIDES[a.draft]).name
-        print(template.read_text().replace("<inventory>", inventory), end="")
+    if template:
+        draft = (KIT / "templates" / "repo" / template).read_text()
+        print(draft.replace("<feature>", a.draft_feature or "").replace("<inventory>", inventory), end="")
     else:
         print(inventory)
     return PASS
@@ -448,17 +468,32 @@ class CriterionError(ValueError):
 PROOF_KINDS = ("test", "runtime", "analysis")
 
 
+def doctor_argv(value):
+    try:
+        argv = shlex.split(value)
+    except ValueError as e:
+        raise CriterionError(f"invalid --pre command: {e}") from e
+    if not argv or not argv[0] or argv[0].startswith("-"):
+        raise CriterionError("--pre needs a quoted doctor command")
+    return argv
+
+
 class ProofCommand:
     """The command and receipt properties required for one alternative."""
 
-    def __init__(self, argv, kind=None, base=None):
-        self.argv, self.kind, self.base = argv, kind, base
+    def __init__(self, argv, kind=None, base=None, pre=None):
+        self.argv, self.kind, self.base, self.pre = argv, kind, base, pre
 
     def binding(self):
         # Preserve schema-1 hashes except where an old approval ignored required options.
-        return vars(self) if self.kind or self.base else self.argv
+        if self.pre:
+            return vars(self)
+        return {"argv": self.argv, "kind": self.kind, "base": self.base} if self.kind or self.base else self.argv
 
     def matches(self, receipt):
+        pre = receipt.get("pre")
+        if self.pre and (not isinstance(pre, dict) or pre.get("argv") != self.pre):
+            return False
         run = receipt.get("fails_at") or {}
         return (receipt.get("argv") == self.argv and (not self.kind or receipt.get("kind") == self.kind)
                 and (not self.base or (isinstance(run, dict) and run.get("base") == self.base
@@ -466,6 +501,8 @@ class ProofCommand:
 
     def __str__(self):
         flags = ["--kind", self.kind] if self.kind else []
+        if self.pre:
+            flags += ["--pre", shlex.join(self.pre)]
         if self.base:
             flags += ["--fails-at", self.base]
         return shlex.join(["mw", "verify", *flags, "--", *self.argv] if flags else self.argv)
@@ -497,7 +534,7 @@ def commands_in(text, checkout=None, *, pinned=False, proof="receipt", alternati
             raise CriterionError("empty command")
         if proof == "read" and (len(argv) != 1 or (separators and not re.fullmatch(r".+:\d+", argv[0]))):
             raise CriterionError("use path:line after the dash for read, or a receipt for a command")
-        kind = base = None
+        kind = base = pre = None
         if argv[:2] == ["mw", "verify"]:
             if len(argv) == 4 and argv[2] == "--gate" and argv[3] in ("quick", "full"):
                 gates.append(argv[3])
@@ -512,6 +549,8 @@ def commands_in(text, checkout=None, *, pinned=False, proof="receipt", alternati
                     value = next(options, "")
                 if flag == "--kind" and kind is None and value in PROOF_KINDS:
                     kind = value
+                elif flag == "--pre" and pre is None:
+                    pre = doctor_argv(value)
                 elif flag == "--fails-at" and base is None and value and not value.startswith("-"):
                     base = sha(checkout, value) if checkout and is_git(checkout) else None
                     if not base:
@@ -520,10 +559,10 @@ def commands_in(text, checkout=None, *, pinned=False, proof="receipt", alternati
                         raise CriterionError(f"pin --fails-at to the full commit: {base}, not {value}")
                 else:
                     raise CriterionError(f"unsupported or repeated option `{option}` in `{span}`; "
-                                         "criteria allow one --kind test|runtime|analysis and one --fails-at COMMIT")
+                                         "criteria allow --kind test|runtime|analysis, --pre CMD and --fails-at COMMIT once each")
             argv = argv[split + 1:]
         if argv:
-            commands.append(ProofCommand(argv, kind, base))
+            commands.append(ProofCommand(argv, kind, base, pre))
     return commands, gates
 
 
@@ -886,12 +925,12 @@ def do_verify(p):
     started = time.time()
     exit_code, error, pre = None, None, None
     if p["pre"]:
-        pre_argv, pre_log = shlex.split(p["pre"]), folder / f"{stem}.pre.log"
+        pre_argv, pre_log = p["pre"], folder / f"{stem}.pre.log"
         pre_exit, pre_error = run_check(pre_argv, cwd, pre_log, p["timeout"])
         pre = {"argv": pre_argv, "exit": pre_exit, "error": pre_error, "log": str(pre_log),
                "log_sha256": file_digest(pre_log)}
         if pre_error or pre_exit != 0:
-            error = f"the precondition failed ({pre_error or f'exit {pre_exit}'}), so the check did not run: {p['pre']}"
+            error = f"the precondition failed ({pre_error or f'exit {pre_exit}'}), so the check did not run: {shlex.join(pre_argv)}"
             log.write_bytes(b"")
     outputs = [os.path.abspath(path) for path in p["artifacts"]]
     previous = {path: file_digest(path) for path in outputs if path not in named}
@@ -1045,8 +1084,14 @@ def receipt_problems(r, want=None, with_heads=(), *, accepted=False, proof_repo=
             problems.append(f"it did not run with {commit} in any --with repository")
     if file_digest(r.get("log", "")) != r.get("log_sha256"):
         problems.append("the log is missing or changed")
-    if r.get("pre") and file_digest(r["pre"]["log"]) != r["pre"].get("log_sha256"):
-        problems.append("the precondition's log is missing or changed")
+    pre = r.get("pre")
+    if pre is not None:
+        if (not isinstance(pre, dict) or not isinstance(pre.get("argv"), list) or not pre["argv"]
+                or type(pre.get("exit")) is not int or pre["exit"] != 0 or pre.get("error")):
+            problems.append("no successful precondition run")
+        elif (not isinstance(pre.get("log"), str) or not Path(pre["log"]).is_file()
+              or file_digest(pre["log"]) != pre.get("log_sha256")):
+            problems.append("the precondition's log is missing or changed")
     run = r.get("fails_at")
     if run is not None:
         if (not isinstance(run, dict) or not run.get("base") or not isinstance(run.get("log"), str)
@@ -1121,7 +1166,7 @@ def cmd_recheck(a):
         "argv": r["argv"], "cwd": cwd, "name": r["name"], "kind": r.get("kind", "test"), "scope": r.get("scope"),
         "inputs": [i["path"] for i in r.get("inputs", []) if i["path"] not in r.get("found_inputs", [])],
         "artifacts": [x["from"] for x in r.get("artifacts", [])], "unverified": r.get("unverified", []),
-        "timeout": 3600, "pre": shlex.join(r["pre"]["argv"]) if r.get("pre") else None,
+        "timeout": 3600, "pre": r["pre"]["argv"] if r.get("pre") else None,
         "fails_at": (r.get("fails_at") or {}).get("base"), "with_repos": [w["root"] for w in r.get("with", [])],
         "again": f"rerun of {a.receipt}", "rerun_of": r.get("run_id") or Path(a.receipt).stem, "gate": r.get("gate")})
     print(f"RERUN {verdict} {path}")
@@ -1249,7 +1294,7 @@ def check_brief(file):
     front, sections = read_form(file)
     problems, warnings = [], []
     if front.get("repo"):
-        print(f"FAIL: {file}\n  - a Director's part brief (repo: …) needs slice 2 of the kit; not built yet")
+        print(f"FAIL: {file}\n  - repo: is for a slice 2 part (M03-a), not a lane or scope")
         return None
     for key in ("id", "round", "base", "branch", "worktree", "handback"):
         if not front.get(key) or re.match(r"^<.*>$", front.get(key, "")):
@@ -1316,6 +1361,11 @@ def check_brief(file):
 
 
 def cmd_check_brief(a):
+    pid = read_form(a.file)[0].get("id", "")
+    if PART_ID.fullmatch(pid):
+        part_evidence(pid, brief_only=True, submitted=a.file)
+        print(f"OK {pid}: proof by assigned goal")
+        return PASS
     return PASS if check_brief(a.file) else FAIL
 
 
@@ -1568,6 +1618,13 @@ def require_submission(task, binding, handback, head, evidence):
 
 
 def cmd_check_handback(a):
+    pid = read_form(a.file)[0].get("id", "")
+    if PART_ID.fullmatch(pid):
+        if a.submit or a.brief:
+            die("part handbacks use only the current Director brief")
+        result = part_evidence(pid, submitted=a.file)[0]
+        print(f"READY_FOR_REVIEW {pid} {result['head']}")
+        return PASS
     if a.submit and a.brief:
         die("--submit uses the current assigned brief")
     checked = submit_peer(Path(a.file).resolve()) if a.submit else check_handback(a.file, a.brief)
@@ -1649,6 +1706,8 @@ def goal_state(goal_path, *, delivery=False):
     gid = front.get("id") or Path(goal_path).stem
     state = {"front": front, "id": gid, "ds": {}, "lanes": [], "gate": None, "tip": None, "problems": []}
     # A local landing may still await a P5 push. A halt suspends action, not the evidence below.
+    if not parent_active(front):
+        state["problems"].append("Director assignment stopped or changed")
     if front.get("status") not in GOAL_ACTIVE + ["landed"]:
         state["problems"].append(f"goal status {front.get('status') or 'missing'} prevents landing or pushing")
     if not checkout or not is_git(checkout):
@@ -1742,6 +1801,7 @@ def goal_state(goal_path, *, delivery=False):
     state["lanes"] = lanes
 
     runtime = runtime_context(gid, rows)
+    state["runtime"] = runtime
 
     def proof_for(command, gate=None):
         reason = ""
@@ -1806,7 +1866,392 @@ def goal_problems(st):
     return missing
 
 
+# ---------------------------------------------------------------- coverage and Director (§8.10)
+
+PART_ID = re.compile(r"(M\d+)-[a-z]+")
+
+
+def cmd_check_swarm(a):
+    head = sha(os.getcwd(), a.at) if not a.at.startswith("-") else None
+    if not head or head != a.at:
+        die("use the full assigned commit")
+    required = set(a.region)
+    if len(required) != len(a.region) or not all(re.fullmatch(r"[\w.-]+", x) for x in required):
+        die("name each required region exactly once")
+    seen, gaps = set(), []
+    for path in a.files:
+        try:
+            lines = Path(path).read_text().splitlines()
+        except (OSError, ValueError):
+            gaps.append(f"unreadable: {path}")
+            continue
+        fields = {key: [s.partition(":")[2].strip() for s in lines if s.startswith(key + ":")]
+                  for key in ("Region", "Commit", "Method", "Evidence")}
+        if (lines[:1] != ["HANDBACK inline completed"] or fields["Commit"] != [head]
+                or any(len(values) != 1 or not values[0] for values in fields.values())):
+            gaps.append(f"incomplete or wrong revision: {path}")
+            continue
+        region = fields["Region"][0]
+        if region not in required or region in seen:
+            gaps.append(f"unexpected or duplicate region: {region}")
+        seen.add(region)
+    gaps.extend(f"missing: {key}" for key in sorted(required - seen))
+    if gaps:
+        print("GAPS\n" + "\n".join(gaps))
+        return FAIL
+    print(f"COVERED {head} {', '.join(sorted(seen))}; structural coverage only, not acceptance evidence")
+    return PASS
+
+
+def director_dir():
+    return home() / "director"
+
+
+def registered_checkout(rid):
+    if not REPO_ID.fullmatch(rid) or rid in (".", ".."):
+        raise CriterionError(f"invalid repository {rid!r}")
+    try:
+        record = json.loads((home() / "repos" / rid / "repo.json").read_text())
+        root = record["checkout"]
+        if (record["repo_id"] == rid and isinstance(root, str) and is_git(root) and main_root(root) == root
+                and config_at(root, "HEAD").get("repo_id") == rid):
+            return root
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    raise CriterionError(f"missing or inconsistent checkout for {rid}")
+
+
+def program_parts(front, sections):
+    gid = front["id"]
+    rows = table(sections.get("parts", []))
+    order = [re.match(r"\d+[.]\s+(M\d+-[a-z]+)(?:\s|$)", line) for line in sections.get("order", [])]
+    repos = [v.strip() for v in front.get("repos", "").strip("[]").split(",")]
+    if (not rows or any(not m for m in order) or len(set(repos)) != len(rows) or len(repos) != len(rows)
+            or sorted(repos) != sorted(row.get("repo", "") for row in rows)):
+        raise CriterionError(f"{gid}: need one part per declared repository and an explicit order")
+    parts = {}
+    for row in rows:
+        pid = row.get("part", "")
+        if (not re.fullmatch(gid + r"-[a-z]+", pid) or pid in parts or not re.fullmatch(r"[1-9]\d*", row.get("round", ""))
+                or row.get("status") in ("blocked", "cancelled", "abandoned")):
+            raise CriterionError(f"{gid}: invalid, repeated or stopped part {pid}")
+        parts[pid] = row
+    ids = [m.group(1) for m in order]
+    if sorted(ids) != sorted(parts):
+        raise CriterionError(f"{gid}: Order must name each part once")
+    return {pid: parts[pid] for pid in ids}
+
+
+def program_path(gid):
+    if not re.fullmatch(r"M\d+", gid):
+        raise CriterionError(f"invalid program id {gid}")
+    return director_dir() / "goals" / f"{gid}.md"
+
+
+def part_assignment(pid):
+    gid = pid.split("-")[0]
+    front, sections = read_form(program_path(gid))
+    if front.get("id") != gid or front.get("status") not in GOAL_ACTIVE or not front.get("director"):
+        raise CriterionError(f"{gid} has no active Director")
+    parts = program_parts(front, sections)
+    if pid not in parts:
+        raise CriterionError(f"{pid} not assigned")
+    return front, sections, parts
+
+
+def part_contract(sections, parts, decisions):
+    lines = sections.get("shared contract", [])
+    if not lines:
+        return None
+    artifact = [s for s in lines if s.startswith("- artifact:")]
+    if artifact == ["- artifact: none"]:
+        print("WARN shared contract has no pinned artifact", file=sys.stderr)
+        return None
+    m = re.fullmatch(r"- artifact: ([\w.-]+):([^@]+)@([0-9a-f]{40,64})", artifact[0]) if len(artifact) == 1 else None
+    provider = next(iter(parts))
+    if not m or m[1] != parts[provider]["repo"]:
+        raise CriterionError("the artifact provider must be first in Order; pin repo:path@commit")
+    root = registered_checkout(m[1])
+    accepted = decisions.get((provider, parts[provider]["round"]), {})
+    if (accepted.get("decision") != "ACCEPT" or accepted.get("head") != m[3] or sha(root, m[3]) != m[3]
+            or git_try(root, "cat-file", "-t", f"{m[3]}:{m[2]}") != "blob"):
+        raise CriterionError("missing shared artifact on the accepted provider head")
+    return root, m[3]
+
+
+def contract_proof(sections, checkout, state, provider=None):
+    side = "consumer" if provider else "provider"
+    checks = [line for line in sections["shared contract"] if line.startswith(f"- {side} check:")]
+    if len(checks) != 1:
+        raise CriterionError(f"need one {side} check")
+    commands, gates = commands_in(checks[0], checkout, pinned=True)
+    if len(commands) != 1 or gates:
+        raise CriterionError(f"name one {side} command")
+    rid, head = state["front"]["repo"], state["tip"]
+    history = receipts_at(receipts_folder(rid, head))
+    for _, r in reversed(history):
+        if not commands[0].matches(r) or receipt_problems(r, head, proof_repo=rid, history=history):
+            continue
+        if commands[0].kind == "runtime" and r.get("runtime_goal") != state["runtime"]:
+            continue
+        if not provider or any(w.get("head") == provider[1] and w.get("clean") and is_git(w.get("root", ""))
+                               and main_root(w["root"]) == provider[0] for w in r.get("with", [])):
+            return
+    raise CriterionError(f"missing {side} check on {head} with the assigned contract")
+
+
+def part_evidence(pid, *, brief_only=False, submitted=None, draft=False):
+    """Check a Director's part using the repository's own delivery checks, never a second gate run."""
+    parent, sections, parts = part_assignment(pid)
+    row = parts[pid]
+    rid, rnd = row["repo"], row["round"]
+    checkout = registered_checkout(rid)
+    folder = director_dir() / "parts" / pid
+    brief, hb = (folder / f"{name}-r{rnd}.md" for name in ("brief", "handback"))
+    if submitted and Path(submitted).resolve() != (brief if brief_only or draft else hb).resolve():
+        raise CriterionError(f"{pid} requires the current file in {folder}")
+    if latest_brief(folder) != brief or brief.is_symlink():
+        raise CriterionError(f"{pid}: missing or superseded brief")
+    bf, bs = read_form(brief)
+    base = bf.get("base", "")
+    if (bf.get("id") != pid or bf.get("round") != rnd or bf.get("repo") != rid or bf.get("handback") != str(hb)
+            or not re.fullmatch(r"[a-f0-9]{40,64}", base) or sha(checkout, base) != base):
+        raise CriterionError(f"{pid} brief does not match repository, round, base or handback")
+    words = quoted(bs.get("from the owner", []))
+    original = " ".join(quoted(sections.get("from the owner", [])))
+    if not words or any(w not in original for w in words):
+        raise CriterionError(f"{pid}: quote the Owner verbatim")
+    grants = set(entries(bs.get("granted", [])))
+    if not grants.issubset(entries(sections.get("granted", []))):
+        raise CriterionError(f"{pid}: widened grant")
+    asks = criteria(bs.get("done when", []), "A", checkout, pinned=True)
+    criteria_m = criteria(sections.get("done when", []), "D", checkout, pinned=True)
+    serves = {did for ask in asks.values() for did in ask["serves"]}
+    if (not asks or any(a["proof"] != "goal" or not a["serves"] for a in asks.values())
+            or not serves.issubset(criteria_m) or set(re.findall(r"D\d+", row.get("serves", ""))) != serves):
+        raise CriterionError(f"{pid}: use proof: goal and the D# assigned by Parts")
+    contract = sections.get("shared contract", [])
+    consumer = pid != next(iter(parts))
+    provider = None
+    if consumer and contract:
+        if not all(line in bs.get("must hold", []) for line in contract):
+            raise CriterionError(f"{pid}: copy Shared contract into MUST HOLD verbatim")
+        provider = part_contract(sections, parts, decisions_by_round(director_dir()))
+    if brief_only:
+        return
+    goal = row.get("goal", "")
+    if (not re.fullmatch(r"G\d+", goal) or not row.get("supervisor") or row["supervisor"] == "-" or hb.is_symlink()
+            or sum(r.get("supervisor") == row["supervisor"] for r in parts.values()) != 1):
+        raise CriterionError(f"{pid}: bind a Supervisor and repository goal")
+    path = home() / "repos" / rid / "goals" / f"{goal}.md"
+    if not path.is_file() or (not draft and not hb.is_file()):
+        raise CriterionError(f"{pid}: no current handback or repository goal")
+    gf, gs = read_form(path)
+    hashes = {}
+    if draft:
+        require_control(gf)
+        if not is_git(os.getcwd()) or main_root(os.getcwd()) != checkout:
+            die("draft in the assigned repository", BLOCKED)
+        tip = sha(checkout, f"refs/heads/mw/{goal}") or die("missing child branch", BLOCKED)
+        lines = [f"- {aid}: met — goal" for aid in asks]
+        text = fill("handback.md", dict(id=pid, round=rnd, status="completed", base=base, head=tip,
+                                        branch=f"mw/{goal}", goal=str(path))).split("## Criteria\n")[0]
+        text += "## Criteria\n" + "\n".join(lines) + "\n## Changed\n"
+        text += "".join(f"- `{name}`\n" for name in git(checkout, "diff", "--name-only", base, tip).splitlines())
+        text += (f"## Verified\n{path} @ {tip}\n## Untested\nOutside the assigned criteria not assessed.\n"
+                 "## Failed\nNo unresolved goal check.\n## Unknown\nSee the child handbacks for limitations.\n")
+        hf, hs = parse_form(text)
+    else:
+        hf, hs = read_form(hb, hashes)
+    if (hf.get("id") != pid or hf.get("round") != rnd or hf.get("base") != base or hf.get("goal") != str(path)
+            or hf.get("status") != "completed" or gf.get("repo") != rid or gf.get("parent") != pid
+            or gf.get("id") != goal or gf.get("supervisor") != row["supervisor"] or gf.get("branch") != f"mw/{goal}"
+            or gf.get("base") != config_at(checkout, base).get("base") or not set(entries(gs.get("granted", []))) <= grants
+            or quoted(gs.get("from the owner", [])) != words):
+        raise CriterionError(f"{pid}: handback, grant or assigned child goal mismatch")
+    got, bad = handback_criteria(hs.get("criteria", []))
+    expected = {"D" + key[1:]: a["text"] for key, a in asks.items()}
+    actual = criteria(gs.get("done when", []), "D", checkout, pinned=True)
+    if (bad or got != {aid: [("met", "goal")] for aid in asks} or expected != {k: v["text"] for k, v in actual.items()}
+            or any(not hs.get(k) for k in ("verified", "untested", "failed", "unknown"))):
+        raise CriterionError(f"{pid}: require exact D# copies, met goal proofs and four evidence lists")
+    state = goal_state(path, delivery=True)
+    problems = goal_problems(state)
+    if (problems or not state["tip"] or hf.get("head") != state["tip"]
+            or git_code(checkout, "merge-base", "--is-ancestor", base, state["tip"])):
+        raise CriterionError(f"{pid}: wrong head or child not ready: {'; '.join(problems)}")
+    if provider:
+        contract_proof(sections, checkout, state, provider)
+    if draft:
+        try:
+            create_excl(hb, text)
+        except FileExistsError:
+            die(f"{hb} exists")
+        print(hb)
+        return
+    # Answers, tick logs and landing status can change after ACCEPT. The assigned content cannot.
+    version = [bf, {k: v for k, v in bs.items() if k != "answers"}, list(parts), original,
+               sections["done when"], contract if consumer else None, row["supervisor"], goal, hashes]
+    digest = hashlib.sha256(json.dumps(version, sort_keys=True).encode()).hexdigest()
+    return {"id": pid, "repo": rid, "round": int(rnd), "head": state["tip"], "evidence": digest}, state, asks
+
+
+def accept_part(a, pid):
+    if a.takeover or a.receipt:
+        die("parts require repository goal proof, not a takeover or substitute receipt")
+    d = director_dir()
+    with locked_goal(d, pid.split("-")[0]) as (_, front, sections):
+        require_control(front, role="director", owner=front.get("director"))
+        row = program_parts(front, sections).get(pid)
+        if not row or Path(a.handback).resolve() != d / "parts" / pid / f"handback-r{row['round']}.md":
+            die("not the current part submission", BLOCKED)
+        hf = read_form(a.handback)[0]
+        if hf.get("round") != row["round"]:
+            die("stale part round", BLOCKED)
+        result = {"id": pid, "repo": row["repo"], "round": int(row["round"]), "head": hf.get("head")}
+        if a.decision == "ACCEPT":
+            result = part_evidence(pid, submitted=a.handback)[0]
+        prior = [r for r in accepts_of(d) if r["id"] == pid]
+        if prior and int(prior[-1]["round"]) >= result["round"]:
+            if a.once and prior[-1]["decision"] == a.decision and all(prior[-1].get(k) == v for k, v in result.items()):
+                print(f"already recorded {pid}")
+                return PASS
+            die("decision already recorded; use a new part round", BLOCKED)
+        append_line(d / "accepts.jsonl", dict(result, at=now_iso(), by=front["director"], decision=a.decision,
+                                             caught_by=a.caught_by, note=a.note))
+    print(f"recorded {a.decision} {pid}")
+    return PASS
+
+
+def check_program(gid, landing=None):
+    front, sections = read_form(program_path(gid))
+    if front.get("id") != gid or front.get("status") not in GOAL_ACTIVE:
+        raise CriterionError(f"{gid} not active")
+    parts = program_parts(front, sections)
+    decisions = decisions_by_round(director_dir())
+    contract = part_contract(sections, parts, decisions)
+    required = criteria(sections.get("done when", []), "D")
+    commands = collections.defaultdict(set)
+    for pid, row in parts.items():
+        decision = decisions.get((pid, row["round"]), {})
+        if (decision.get("decision") != "ACCEPT" or decision.get("by") != front.get("director")
+                or any(key == pid and int(rnd) > int(row["round"]) for key, rnd in decisions)):
+            raise CriterionError(f"{pid}: no current Director ACCEPT")
+        result, state, asks = part_evidence(pid)
+        if any(result[k] != decision.get(k) for k in result):
+            raise CriterionError(f"{pid}: changed since acceptance")
+        for ask in asks.values():
+            for did in ask["serves"]:
+                commands[did].update(map(str, ask["commands"]))
+                commands[did].update("gate." + g for g in ask["gates"])
+        if contract and pid == next(iter(parts)):
+            contract_proof(sections, contract[0], state)
+        if landing:
+            root = registered_checkout(row["repo"])
+            if pid == landing[0]:
+                if (row["repo"], row["goal"], result["head"]) != landing[1:]:
+                    raise CriterionError("not the accepted child goal at its checked head")
+                _, answers = read_form(director_dir() / "parts" / pid / f"brief-r{row['round']}.md")
+                if f"LAND {result['head']}" not in entries(answers.get("answers", [])):
+                    raise CriterionError(f"{pid}: Director has not ordered LAND for this head")
+                landing = None
+            elif sha(root, 'refs/heads/' + state['front']['base']) != result['head']:
+                raise CriterionError(f"{pid} must land first")
+    if landing or set(required) != set(commands):
+        raise CriterionError(f"{gid}: unresolved part or D#")
+    for did, ask in required.items():
+        needed = set(map(str, ask["commands"])) | {"gate." + g for g in ask["gates"]}
+        if not needed <= commands[did]:
+            raise CriterionError(f"{gid}: {did} is missing an issued command")
+    return len(parts)
+
+
+def parent_active(front):
+    pid = front.get('parent', 'none')
+    if pid in ('none', '', '-'):
+        return True
+    if not PART_ID.fullmatch(pid) or not program_path(pid.split('-')[0]).is_file():
+        return False
+    try:
+        row = part_assignment(pid)[2][pid]
+    except CriterionError:
+        return False
+    return (row.get('repo') == front.get('repo') and row.get('supervisor') == front.get('supervisor')
+            and row.get('goal') in ('-', front.get('id')))
+
+
+def cmd_tick(a):
+    """Deduplicate a recorded heartbeat. Never launch work, auto-resume, or cancel agents here."""
+    director = bool(re.fullmatch(r'M\d+', a.goal))
+    d = director_dir() if director else here_repo()[1]
+    with locked_goal(d, a.goal) as (path, front, sections):
+        if director:
+            require_control(front, role='director', owner=front.get('director'))
+        else:
+            require_control(front)
+            if front.get('parent', 'none') != 'none':
+                die('a Director part has no heartbeat', BLOCKED)
+        ids = re.findall(r"heartbeat id:\s*([\w-]+)", " ".join(sections.get("ticks", [])))
+        if ids != [a.heartbeat]:
+            die("not the unique current heartbeat", BLOCKED)
+        actor = front.get("director" if director else "supervisor")
+        interval, limit = (3600, 24) if director else (1800, 20)
+        state = path.with_suffix(".tick.json")
+        now = started = int(time.time())
+        runs, idle, previous = 0, 0, {}
+        if state.exists():
+            try:
+                previous = json.loads(state.read_text())
+                if previous["heartbeat"] == a.heartbeat:
+                    started, runs = previous["started"], previous["runs"]
+                    if (previous["actor"] != actor or not 0 < started <= previous["at"] <= now
+                            or not 0 < runs < limit or now - started >= interval * limit):
+                        die("expired or transferred heartbeat; reconcile with the Owner", BLOCKED)
+                    if previous["idle"] >= 2:
+                        die("PAUSE_REQUIRED: two unchanged ticks", BLOCKED)
+                    if now // interval <= previous["at"] // interval:
+                        die("duplicate tick within the current cadence", BLOCKED)
+                else:
+                    previous = {}
+            except (OSError, KeyError, ValueError, TypeError):
+                die("invalid tick record", BLOCKED)
+        # Time, reports and fresh but identical checks are not progress.
+        facts = []
+        if director:
+            for pid, row in program_parts(front, sections).items():
+                folder = d / 'parts' / pid
+                facts.append((pid, row, file_digest(folder / f"handback-r{row['round']}.md")))
+                if re.fullmatch(r'G\d+', row.get('goal', '')):
+                    root = registered_checkout(row['repo'])
+                    facts.append(sha(root, 'refs/heads/mw/' + row['goal']))
+        else:
+            root = registered_checkout(d.name)
+            facts.append(sha(root, 'refs/heads/mw/' + a.goal))
+            for row in table(sections.get('lanes', [])):
+                lane = row.get('lane', '')
+                if LANE_ID.fullmatch(lane) and lane.startswith(a.goal + '-'):
+                    folder = d / "lanes" / lane
+                    rnd = row.get("round", "")
+                    if not rnd.isdigit():
+                        die("invalid lane round in heartbeat", BLOCKED)
+                    facts.append((row, sha(root, 'refs/heads/mw/' + lane), file_digest(folder / f"handback-r{rnd}.md")))
+        facts.extend(r for r in accepts_of(d) if r['id'].startswith(a.goal + '-'))
+        digest = hashlib.sha256(json.dumps(facts, sort_keys=True).encode()).hexdigest()
+        if previous.get('digest') == digest:
+            idle = previous['idle'] + 1
+        record = dict(heartbeat=a.heartbeat, actor=actor, started=started, runs=runs + 1, digest=digest, at=now, idle=idle)
+        write_atomic(state, json.dumps(record) + "\n")
+        if idle >= 2:
+            die('PAUSE_REQUIRED: two unchanged ticks; reconcile active work and hand off to the Owner', BLOCKED)
+    print(f"OBSERVE {a.goal}: {idle} unchanged; verify delivery, ownership and current evidence before acting")
+    return PASS
+
+
 def cmd_check_goal(a):
+    if re.fullmatch(r"M\d+", a.goal):
+        total = check_program(a.goal)
+        print(f"READY_TO_LAND {a.goal}: {total} checked parts; land in Order only")
+        return PASS
     st = goal_state(a.goal)
     missing = goal_problems(st)
     if missing:
@@ -1821,15 +2266,16 @@ def cmd_check_goal(a):
 @contextmanager
 def locked_goal(d, gid):
     # Lock a stable sibling: set_front replaces the goal file, including its inode.
-    if not re.fullmatch(r"G\d+", gid):
-        die(f"not a repository goal: {gid}")
+    program = d == director_dir()
+    if not re.fullmatch(r"M\d+" if program else r"G\d+", gid):
+        die(f"invalid goal: {gid}")
     path = d / "goals" / f"{gid}.md"
     if not path.is_file():
         die(f"no goal {path}", BLOCKED)
     with path.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         front, sections = read_form(path)
-        if front.get("id") != gid or front.get("repo") != d.name:
+        if front.get("id") != gid or (not program and front.get("repo") != d.name):
             die(f"goal identity does not match {path}", BLOCKED)
         yield path, front, sections
 
@@ -1837,6 +2283,8 @@ def locked_goal(d, gid):
 def require_control(front, allowed=GOAL_ACTIVE, *, role="supervisor", owner=None):
     if allowed is not None and front.get("status") not in allowed:
         die(f"{front['id']} status {front.get('status') or 'missing'} does not allow this action", BLOCKED)
+    if allowed == GOAL_ACTIVE and not parent_active(front):
+        die("Director assignment stopped or changed", BLOCKED)
     # The Owner at a plain terminal has no agent identity.
     agent = os.environ.get("PASEO_AGENT_ID")
     if not os.environ.get("MW_ROLE") and not agent:
@@ -1999,6 +2447,11 @@ def lane_table(path, row, **updates):
 
 
 def cmd_check_active(a):
+    if re.fullmatch(r"M\d+", a.goal):
+        with locked_goal(director_dir(), a.goal) as (_, front, _):
+            require_control(front, role="director", owner=front.get("director"))
+            print(f"ACTIVE {a.goal} director {front['director']}")
+        return PASS
     _, d, _ = here_repo()
     with locked_goal(d, a.goal) as (_, front, _):
         require_control(front)
@@ -2116,6 +2569,8 @@ def require_review(brief, rid, front, head, protected, files, handback):
 
 def cmd_accept(a):
     front = read_form(a.handback)[0]
+    if PART_ID.fullmatch(front.get("id", "")):
+        return accept_part(a, front["id"])
     rid, d, checkout = repo_of_file(a.handback)
     lid = front.get("id", "")
     if not front.get("round", "").isdigit():
@@ -2248,6 +2703,14 @@ def cmd_integrate(a):
             problems = goal_problems(state)
             if problems or sha(checkout, f"refs/heads/{goal['branch']}") != state.get("tip"):
                 die("goal not ready: " + "; ".join(problems or ["goal moved"]), BLOCKED)
+            parent = goal.get("parent", "none")
+            if parent != "none":
+                with locked_goal(director_dir(), parent.split("-")[0]):
+                    try:
+                        check_program(parent.split("-")[0], landing=(parent, rid, task, state["tip"]))
+                    except CriterionError as e:
+                        die(str(e), BLOCKED)
+                    return merge_local(base, state["tip"], land=True)
             return merge_local(base, state["tip"], land=True)
     if a.sync_base:
         die("--sync-base requires a goal ID")
@@ -2380,8 +2843,9 @@ def control_goals(d, actor=None, *, checkout=None, rounds=None):
                 tip = "refs/heads/" + (front.get("branch") or f"mw/{path.stem}")
                 lane["status"], _ = lane_progress(lane, last, checkout, tip)
         heartbeat, schedules = tick_ids(sections)
-        yield {"id": path.stem, "supervisor": front.get("supervisor"), "active": front["status"] in GOAL_ACTIVE,
-               "status": front["status"], "lanes": lanes, "heartbeat": heartbeat, "schedules": schedules}
+        yield {"id": path.stem, "supervisor": front.get("supervisor"), "active": front["status"] in GOAL_ACTIVE and parent_active(front),
+               "status": front["status"], "lanes": lanes, "heartbeat": heartbeat, "schedules": schedules,
+               "parent": front.get("parent", "none")}
 
 
 def control_state():
@@ -2416,6 +2880,31 @@ def control_state():
 
 
 def cmd_status(a):
+    if a.all:
+        for record in sorted((home() / "repos").glob("*/repo.json")):
+            rid = record.parent.name
+            print(f"{rid} {registered_checkout(rid)}")
+        return PASS
+    if a.goal and re.fullmatch(r"M\d+", a.goal):
+        front, sections = read_form(program_path(a.goal))
+        print(f"{a.goal} {front.get('status')} director {front.get('director')}")
+        decisions = decisions_by_round(director_dir())
+        for row in table(sections.get("parts", [])):
+            decision = decisions.get((row.get('part'), row.get('round')), {})
+            print(row.get('part'), row.get('repo'), row.get('goal'), row.get('supervisor'),
+                  decision.get('decision', row.get('status')), decision.get('head', ''))
+        return PASS
+    if a.control and os.environ.get("MW_ROLE") == "director":
+        goals = []
+        for path in (director_dir() / "goals").glob("M*.md"):
+            front, sections = read_form(path)
+            if front.get("id") != path.stem or not re.fullmatch(r"M\d+", path.stem):
+                die(f"invalid Director goal {path}", BLOCKED)
+            if front.get("director") == os.environ.get("PASEO_AGENT_ID"):
+                goals.append({"id": path.stem, "active": front.get("status") in GOAL_ACTIVE,
+                              "heartbeat": tick_ids(sections)[0], "parts": table(sections.get("parts", []))})
+        print(json.dumps({"goals": goals}))
+        return PASS
     if a.stop_targets:
         # STOP must still reach known agents when a worktree is gone or the session started outside Git.
         actor = os.environ.get("PASEO_AGENT_ID") or die("stop targets require PASEO_AGENT_ID", BLOCKED)
@@ -2643,6 +3132,11 @@ def cmd_new(a):
         if not a.id:
             die("mw new handback <brief>")
         bfront, bsections = read_form(a.id)
+        if PART_ID.fullmatch(bfront.get("id", "")):
+            if not a.auto or a.proof:
+                die("use mw new handback BRIEF --auto for a part; proof comes from the child goal")
+            part_evidence(bfront["id"], submitted=a.id, draft=True)
+            return PASS
         wt = bfront.get("worktree", "")
         head = git(wt, "rev-parse", "HEAD").strip() if is_git(wt) else "<sha>"
         text = fill("handback.md", {"id": bfront.get("id"), "round": bfront.get("round"), "status": "partial",
@@ -2769,6 +3263,14 @@ def cmd_pause(a):
 
 
 def cmd_halt(a):
+    if re.fullmatch(r"M\d+", a.goal):
+        with locked_goal(director_dir(), a.goal) as (path, front, sections):
+            require_control(front, GOAL_OPEN + [a.mark], role="director", owner=front.get("director"))
+            set_front(path, "status", a.mark)
+            print(f"STOP {a.goal}: remove heartbeat {tick_ids(sections)[0]}; child stops unconfirmed")
+            for row in table(sections.get("parts", [])):
+                print(row.get('supervisor'), row.get('repo'), row.get('goal'))
+        return PASS
     _, d, _ = here_repo()
     with locked_goal(d, a.goal) as (path, front, sections):
         require_control(front, GOAL_OPEN + [a.mark])
@@ -2840,6 +3342,8 @@ def cmd_push(a):
         die(f"no goal {path}")
     front, sections = read_form(path)
     require_control(front, allowed=None)  # status is part of the shared check-goal verdict below
+    if front.get("parent", "none") != "none":
+        die("remote push for a Director part is not certified; stop at local landing", BLOCKED)
     root = toplevel(os.getcwd())
     head = git(root, "rev-parse", "HEAD").strip()
     branch = a.branch or git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
@@ -3083,10 +3587,13 @@ def cmd_doctor(a):
         if not build or not Path(build).exists():
             bad.append(f"its prompt {build} is missing: ./install apply")
         say("FAIL" if bad else "ok", f"provider mw-{role}" + (": " + "; ".join(bad) if bad else ""))
-    for pid in ("mw-supervisor", "mw-lead", "mw-peer", "mw-peer-strong", "mw-reviewer", "mw-scout"):
+    for pid in [f"mw-{role}" for role in slice_roles] + ["mw-peer-strong"]:
         say("ok" if pid in profiles else "FAIL", f"profile {pid}" + ("" if pid in profiles else " missing: ./install apply"))
     if room.is_dir():
-        missing = [e.name for e in pi_dir.iterdir() if e.name != "pi-utils.json" and not os.path.lexists(room / e.name)]
+        local = {"pi-utils.json"}
+        if home().name == "mingwei" and paseo_home == home().parent / "paseo":
+            local.update(("auth.json", "models-store.json"))
+        missing = [e.name for e in pi_dir.iterdir() if e.name not in local and not os.path.lexists(room / e.name)]
         say("ok" if not missing else "FAIL", "pi room links every ~/.pi/agent entry" +
             ("" if not missing else ": missing " + ", ".join(missing) + " (./install apply)"))
         try:
@@ -3164,9 +3671,12 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     method = sub.add_parser("method", help="list role-specific methods or read one guide and its principles")
     method.add_argument("topic", nargs="?")
+    method.add_argument("--deep", action="store_true", help="include the role adapter and any topic reference")
     plan = sub.add_parser("verify-plan", help="inspect a committed tree without registration or execution")
     plan.add_argument("--at", default="HEAD")
-    plan.add_argument("--draft", choices=sorted(GUIDES), help="print a proposal only; never write to the repository")
+    drafts = plan.add_mutually_exclusive_group()
+    drafts.add_argument("--draft", choices=sorted(GUIDES), help="print a proposal only; never write to the repository")
+    drafts.add_argument("--draft-feature", metavar="SLUG", help="print a draft for one product journey")
     v = sub.add_parser("verify", help="run a check and write a receipt bound to the code it ran on")
     v.add_argument("--name")
     v.add_argument("--kind", choices=PROOF_KINDS, default="test")
@@ -3176,7 +3686,7 @@ def main(argv=None):
     v.add_argument("--unverified", action="append", default=[], help="scope the check did not reach (repeatable)")
     v.add_argument("--timeout", type=float, default=3600)
     v.add_argument("--with", dest="with_repo", action="append", default=[], help="another repository the check uses")
-    v.add_argument("--pre", help="a doctor command run first; when it fails the verdict is BLOCKED")
+    v.add_argument("--pre", type=doctor_argv, help="a doctor command run first; when it fails the verdict is BLOCKED")
     v.add_argument("--gate", choices=["quick", "full"], help="run the base commit's gate at the worktree root")
     v.add_argument("--base", help="with --gate: the commit whose .mingwei.json names the gate (default: where HEAD"
                                   " left the base branch)")
@@ -3218,6 +3728,14 @@ def main(argv=None):
     s = sub.add_parser("status", help="unfinished goals of this repository, or one goal in 30 lines")
     view = s.add_mutually_exclusive_group()
     view.add_argument("--goal")
+    view.add_argument("--all", action="store_true", help="list registered repositories and checkouts")
+    swarm = sub.add_parser("check-swarm", help="compare saved Scout replies to required regions and one commit")
+    swarm.add_argument("--at", required=True)
+    swarm.add_argument("--region", required=True, action="append")
+    swarm.add_argument("files", nargs="+")
+    tick = sub.add_parser("tick", help="record one bounded progress observation, not an approval")
+    tick.add_argument("--goal", required=True)
+    tick.add_argument("--heartbeat", required=True)
     view.add_argument("--control", action="store_true", help="read-only repository goal state for mw-guard (JSON)")
     view.add_argument("--stop-targets", action="store_true", help="recorded stop targets for this agent, independent of Git")
     n = sub.add_parser("new", help="a goal, brief, handback or review request from its template")
@@ -3262,7 +3780,7 @@ def main(argv=None):
             os.chdir(a.chdir)
         except OSError as e:
             die(f"-C {a.chdir}: {e.strerror}")
-    return {"method": cmd_method, "verify-plan": cmd_verify_plan,
+    return {"tick": cmd_tick, "check-swarm": cmd_check_swarm, "method": cmd_method, "verify-plan": cmd_verify_plan,
             "verify": cmd_verify, "recheck": cmd_recheck, "delta": cmd_delta, "check-brief": cmd_check_brief,
             "check-handback": cmd_check_handback, "read-review": cmd_read_review, "check-goal": cmd_check_goal,
             "accept": cmd_accept,

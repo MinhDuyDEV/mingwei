@@ -749,7 +749,8 @@ def assignment_problems(issued, written, checkout):
         got = actual[key]
         for cmd in requirement["commands"]:
             if not any(other.argv == cmd.argv and (not cmd.kind or cmd.kind == other.kind)
-                       and (not cmd.base or cmd.base == other.base) for other in got["commands"]):
+                       and (not cmd.base or cmd.base == other.base) and (not cmd.pre or cmd.pre == other.pre)
+                       for other in got["commands"]):
                 missing.append(f"{key}: missing issued `{cmd}`")
         for gate in requirement["gates"]:
             if gate not in got["gates"]:

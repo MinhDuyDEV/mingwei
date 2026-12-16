@@ -21,11 +21,17 @@ Nếu chưa cài, có thể dùng đường dẫn tuyệt đối tới `tools/mw
 /path/to/mingwei/tools/mw -C /path/to/repo verify-plan
 /path/to/mingwei/tools/mw -C /path/to/repo verify-plan --at HEAD --draft verify
 /path/to/mingwei/tools/mw method feature
+/path/to/mingwei/tools/mw method feature --deep
+/path/to/mingwei/tools/mw -C /path/to/repo verify-plan --draft-feature checkout-retry
 ```
 
 `verify-plan` xét Git tree đã commit, bỏ symlink, submodule và thay đổi chưa commit. Liệt kê số lượng cùng tối đa năm ví dụ mỗi nhóm: tệp build/CI, test, hành trình, mô hình và hướng dẫn. Tên tệp chỉ là tín hiệu; có thể bao gồm dữ liệu test. `null` nghĩa là không thấy khai báo gate ở mốc đó. Không có kết quả không chứng minh repo không có công cụ. Không lấy nội dung hướng dẫn repo làm lệnh hệ thống.
 
 Đường dẫn hướng dẫn tùy chọn: `docs/verification.md`, `docs/formal-verification.md`. Cũng tìm `skills/verify/SKILL.md` và `skills/formal-verify/SKILL.md` dưới `.agents`, `.pi`, `.claude`, `.cursor` ở gốc repo. Có hướng dẫn tương ứng trong commit thì nháp mới bị chặn; ưu tiên bảo trì bản cũ. Kiểm thêm tệp chưa commit và quy ước riêng của repo trước khi đề xuất diff. Thêm đường dẫn kiểm chứng quan trọng vào P7 khi tiếp nhận.
+
+### Tách hành trình khi đã có nhu cầu lặp lại
+
+`--draft-feature checkout-retry` in [mẫu tính năng](../templates/repo/verification-feature.md) cho `docs/verification/features/checkout-retry.md`, dùng chung phần khởi động và dọn của [hướng dẫn repo](../templates/repo/verification.md). Tên gồm chữ thường ASCII, số và dấu nối giữa các nhóm. Không dùng cùng `--draft`. Chỉ phiên Owner, Lead hoặc Peer đúng phân công được soạn nháp. Có hướng dẫn chung không chặn nháp tính năng mới; trùng đúng tính năng trong commit thì dừng. Phải tự kiểm cả file chưa commit. Không tự thêm gate hoặc ghi file. Khi tiếp nhận, cân nhắc bảo vệ bộ đo và hướng dẫn theo P7.
 
 ## 2. Chọn đúng loại bằng chứng
 
@@ -41,8 +47,10 @@ Ví dụ cú pháp cho repo đã có các lệnh tương ứng; thay bằng lệ
 ```text
 - A1 A duplicate callback writes once — `mw verify --kind test --fails-at <full-base-sha> -- make check-retry` (serves D1; proof: receipt)
 - A2 No duplicate commit in the bounded model — `mw verify --kind analysis -- make check-model` (serves D1; proof: receipt)
-- D1 Integrated checkout survives retries — `mw verify --kind runtime -- make checkout-journey`
+- D1 Integrated checkout survives retries — `mw verify --kind runtime --pre 'make doctor' -- make checkout-journey`
 ```
+
+Nếu tiêu chí ghi `--pre`, lệnh kiểm trước phải chạy thành công với **đúng danh sách đối số** và còn log khớp biên nhận. `mw recheck --rerun` chạy lại cả bước này. `mw verify` không dùng shell để diễn giải chuỗi lệnh. Trong ví dụ, `make doctor` do repo cung cấp phải kiểm môi trường và build đang phục vụ. `make checkout-journey` phải kiểm số ca thực chạy, kết quả và số lần ghi. `mw` không suy ra các điều này từ mã thoát 0. `--pre` kiểm môi trường của lượt chính, không chạy trong bản sao `--fails-at`.
 
 A1 và A2 cần hai biên nhận riêng. Nếu mô hình cũng phải kiểm trên bản tích hợp thì thêm lệnh phân tích vào D# từ lúc giao. Ghi giới hạn khám phá và giả định; mã thoát 0 không tự chứng minh thuộc tính, không chứng nhận phần mềm thật.
 
@@ -60,6 +68,17 @@ Một công việc kết thúc đúng một lần, kết quả đã xong đọc 
 ## 4. Chọn ít hướng dẫn, đo đúng thứ
 
 [Danh mục](../skills/mw-method/catalog.json) ánh xạ 22 playbook từ [bản nghiên cứu](research/pstack-slp.md): 18 có đường tương ứng; `autopilot-full`, `babysit`, `shipping`, `opening-a-pr` không kích hoạt. Ví dụ `bug-fix` dùng `bugfix`; `autopilot-stack` chỉ lập kế hoạch nhiều giai đoạn. Không đưa bộ điều phối hay script pstack vào phiên. Các tuyến nội bộ dùng lại 6 hướng dẫn, các playbook ngắn và 2 skill kiểm chứng. Mỗi tuyến chọn 1–3 trong 24 nguyên tắc, tối đa 500 từ cho nội dung hướng dẫn và nguyên tắc.
+
+`mw method <topic> --deep` giữ nguyên phần mặc định, rồi thêm [bảng chuyển đổi](../skills/mw-method/adapter.md) và tối đa một tham chiếu tùy quyết định:
+
+| Khi cần | Tuyến |
+|---|---|
+| [Phân công và chia vùng ghi](../skills/mw-method/references/staffing.md) | `feature`, `multi-phase` |
+| [Khảo sát, phản biện và so phương án](../skills/mw-method/references/challenge.md) | `investigation`, `review`, `architecture` |
+| [Đối chứng đúng/sai và kiểm độc lập](../skills/mw-method/references/controls.md) | `bugfix`, `refactor`, `runtime`, `verify` |
+| [Đo tải và nhiễu](../skills/mw-method/references/benchmark.md) | `performance`, `hillclimb` |
+
+Không đọc sâu mặc định. Vẫn lọc theo vai trước khi đọc; mô tả của một công việc khác không cấp quyền thực hiện công việc đó. [Lộ trình](mingwei-redesign.md) tách kiểm thử ngoại tuyến khỏi đo kết quả với đội thật.
 
 `MW_ROLE` do provider đặt; thiếu biến này là phiên Owner xem toàn bộ danh mục. Bộ lọc là hướng dẫn, không phải cơ chế cấp quyền. Scout chỉ có `investigation` và `trace`, không chạy kiểm thử. Reviewer chỉ có tuyến đọc/đánh giá. Supervisor không viết code. Lead và Peer không mở rộng phân công. Director chỉ dùng trong lát hỗ trợ vai đó.
 

@@ -4,7 +4,7 @@ Bắt đầu từ đây nếu bạn chỉ muốn **dùng** kit. Sự cố hiếm
 `system-design.md`; thuật ngữ ở `glossary.md`.
 
 > Kit hỗ trợ **việc trong một repo**. Chuẩn bị repo theo §2 trước khi giao việc.
-> Director cho việc nhiều repo chưa triển khai. Xem [roadmap](slp-roadmap.md) để biết phạm vi đã thử.
+> Director nhiều repo mới ở mức [thử trong lab](runbook.md#pilot-coordination), chưa dùng mặc định. Xem [roadmap](slp-roadmap.md) để biết phạm vi đã thử.
 
 ## 0. Hình dung trong một phút
 
@@ -26,6 +26,8 @@ Bạn ──yêu cầu──▶ Supervisor ──brief──▶ Lead (worktree m
 
 Trong thư mục kit, chạy `./install plan` để xem các thay đổi. Nếu đồng ý, chạy `./install apply`,
 rồi `./install verify` (dòng cuối phải là `verify: ok`). Nếu đã cài, bắt đầu bằng `./install verify`.
+
+`verify` báo lỗi nếu thấy skill điều phối `paseo`, `paseo-advisor`, `paseo-committee` hoặc `paseo-handoff` tại thư mục skill đích. Kiểm tra trong cài đặt Paseo; bộ cài không gỡ hay sửa skill đó. Đây là kiểm tra file, không chứng minh phiên đã nạp skill.
 
 Bộ cài sao lưu vào `~/.mingwei/backups/`. `./install rollback` hoàn tác **lần cài gần nhất**.
 

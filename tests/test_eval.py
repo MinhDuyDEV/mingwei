@@ -461,6 +461,9 @@ writeFileSync('extension-path', file);
                          [expected[0].replace(EV.UT, "python3 -c pass")]):
             self.assertTrue(EV.assignment_problems(expected, weakened, g.repo))
         self.assertFalse(EV.assignment_problems(expected, [expected[0] + " and `make more`"], g.repo))
+        pre = ["- D1 `mw verify --kind runtime --pre 'make doctor' -- make journey`"]
+        self.assertTrue(EV.assignment_problems(pre, ["- D1 `mw verify --kind runtime -- make journey`"], g.repo))
+        self.assertFalse(EV.assignment_problems(pre, pre, g.repo))
         self.assertTrue(EV.assignment_problems(["- D1 `mw verify --gate full`"], [f"- D1 `{EV.UT}`"], g.repo))
         r["issued"] = g.ds
         self.assertFalse(EV.process(ctx, spec["process"]))  # replay uses the actual prompt snapshot, not today's spec

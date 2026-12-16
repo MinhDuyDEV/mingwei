@@ -3,10 +3,10 @@
 Mingwei điều phối một đội agent trên Paseo với Pi. Bạn giao mục tiêu cho Supervisor trong một repo.
 Lead thực hiện cùng Peer, Reviewer và Scout. Đội phải đưa ra bằng chứng kiểm thử trước khi nghiệm thu.
 
-**Hiện trạng:** đã thử trên bản sao backend trong lab, chưa mở pilot trên repo thật. Director cho việc nhiều repo
-chưa triển khai. Xem [roadmap](docs/slp-roadmap.md) và [phiên bản đã kiểm](paseo/tested-versions.json).
+**Hiện trạng:** có [luồng Director, kiểm vùng và nhịp giới hạn](docs/runbook.md#pilot-coordination) để thử riêng trong lab. Chưa mở pilot sản phẩm, chưa chứng nhận Paseo 0.21.5 / Pi 1.10.0. `--slice 2` không phải cấu hình mặc định. Xem [roadmap](docs/slp-roadmap.md) và [phiên bản đã kiểm](paseo/tested-versions.json).
 
 - `docs/guide.md` — hướng dẫn sử dụng: đưa repo vào, giao việc, phanh, sự cố. Bắt đầu từ đây.
+- [Thiết kế lại Mingwei](docs/mingwei-redesign.md) — phân tích pstack, thay đổi trong kit và điều kiện mở pilot.
 - [Chọn phương pháp và kiểm chứng](docs/methods.md) — `mw method`, `mw verify-plan`, kiểm hành vi và mô hình hữu hạn.
 - `docs/system-design.md` — thiết kế hệ thống v4.3 (bản để dựng, theo hai lát: §19.3).
 - `docs/runbook.md` — cách dùng hằng ngày và xử lý sự cố; `docs/glossary.md` — thuật ngữ.

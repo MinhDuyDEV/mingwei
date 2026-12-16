@@ -22,6 +22,7 @@ branch: mw/G07
      Each command in backticks after the dash needs its own PASS at the goal branch head (mw check-goal).
      A raw command matches any kind. To require more, use `mw verify --kind runtime -- <command>` or
      `mw verify --kind test --fails-at <full-base-sha> -- <command>`. Replace placeholders; full commit IDs only.
+     If setup must be checked, include --pre 'make doctor' before the command separator, using the real check.
      Keep commands together after one dash. Rerun runtime checks on the goal branch after the last integration,
      even when the lane and goal have the same SHA. Confirm the actual serving build and executed cases.
      One active line per D#. Move replaced lines to History; review affected lanes in a new round. -->

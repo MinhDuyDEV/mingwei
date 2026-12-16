@@ -1,3 +1,3 @@
 ## encode-lessons-in-structure
 
-After a repeat failure, prefer a small test, type or invariant at the point of creation to another reminder. Demonstrate both a caught error and an accepted valid case.
+When the same correction recurs, look first at ownership and data shape, then types, static checks and tests before adding prose. Prove the change catches the old failure and accepts a valid case. Propose changes to the kit or acceptance bar for review; do not self-approve.

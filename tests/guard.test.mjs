@@ -96,9 +96,9 @@ test("Supervisor and Director write only under ~/.mingwei, never into the kit", 
       assert.match(write(join(s.root, "repo", "src", "a.ts")), /You write only under/);
       assert.match(write(join(s.home, "kit", "roles", "lead.md")), /kit is the Owner's/);
       assert.match(write(join(s.kit, "roles", "lead.md")), /kit is the Owner's/);
-      assert.equal(write(join(s.home, "repos", "app", "goals", "G01.md")), null);
+      assert.equal(write(join(s.home, "repos", "app", "goals", "G01.md")) === null, role === "supervisor");
       assert.equal(write(join(s.home, "director", "goals", "M01.md")), null);
-      assert.equal(decide("edit", { path: "goals/G01.md" }, ctx(role, s, { cwd: join(s.home, "repos", "app") })), null);
+      assert.equal(decide("edit", { path: "goals/G01.md" }, ctx(role, s, { cwd: join(s.home, "repos", "app") })) === null, role === "supervisor");
     }
     assert.equal(decide("write", { path: join(s.root, "repo", "a.ts") }, ctx("lead", s)), null);
   } finally {
@@ -200,7 +200,7 @@ test("archive_workspace: never with force; otherwise only a known workspace with
 test("the model lists load from paseo/providers.json next to the extension", () => {
   assert.equal(modelsPath(), MODELS_FILE);
   assert.equal(models["mw-supervisor"]["cliproxyapi/claude-opus-5-5"], "high");
-  assert.equal(models["mw-director"], undefined);
+  assert.equal(models["mw-director"]["cliproxyapi/claude-opus-5-5"], "high");
   assert.equal(loadModels("/gone/providers.json"), null);
 });
 
@@ -261,18 +261,18 @@ test("update_agent keeps an agent mingwei created on its provider's list at its 
   }
 });
 
-test("a schedule runs on a listed provider and model; it takes no thinking level", () => {
+test("uncertified agent schedules stay blocked even with a listed provider and model", () => {
   const created = fixture("result-create_agent");
   for (const name of ["create_schedule", "update_schedule"]) {
     const call = (input) => decide(created.toolName.replace("create_agent", name), input, ctx("supervisor"));
-    assert.equal(call({ prompt: "x" }), null, name);
-    assert.equal(call({ provider: "mw-peer" }), null, name);
-    assert.equal(call({ provider: "mw-peer/hive/hive-deepseek-v4.1-flash" }), null, name);
+    assert.match(call({ prompt: "x" }), /not certified/, name);
+    assert.match(call({ provider: "mw-peer" }), /not certified/, name);
+    assert.match(call({ provider: "mw-peer/hive/hive-deepseek-v4.1-flash" }), /not certified/, name);
     assert.match(call({ provider: "mw-peer/cliproxyapi/claude-opus-5-5" }), /mw-peer runs only/, name);
     assert.match(call({ provider: "codex/gpt-5.4" }), /not on codex\./, name);
   }
   const update = (input) => decide(created.toolName.replace("create_agent", "update_schedule"), input, ctx("supervisor"));
-  assert.equal(update({ id: "s1", provider: "mw-peer", model: "cliproxyapi/claude-sonnet-5-5" }), null);
+  assert.match(update({ id: "s1", provider: "mw-peer", model: "cliproxyapi/claude-sonnet-5-5" }), /not certified/);
   assert.match(update({ id: "s1", provider: "mw-peer", model: "cliproxyapi/claude-opus-5-5" }), /mw-peer runs only/);
   assert.match(update({ id: "s1", model: "cliproxyapi/claude-opus-5-5" }), /Pass `provider` with `model`/);
 });
@@ -408,6 +408,88 @@ test("goal status distinguishes a queue receipt from matching input at the assig
     await lead({ ...input, text: delayed });
     assert.ok(after().includes(`previous send received ${pending}`));
     assert.ok(!readFileSync(join(s.home, "guard", "delivery.jsonl"), "utf8").includes(send.input.prompt));
+  } finally { s.done(); }
+});
+
+test("only a root assigner can request a bounded heartbeat; never a second one", async () => {
+  const s = controlRoom();
+  try {
+    const ev = s.call("call-create_heartbeat");
+    const check = (overrides, role = "supervisor") => decide(ev.toolName, { ...ev.input, ...overrides }, ctx(role, s));
+    assert.equal(check({}), null);
+    for (const limits of [{ maxRuns: undefined }, { maxRuns: 21 }, { expiresIn: "24h" }, { expiresIn: undefined }]) {
+      assert.ok(check(limits));
+    }
+    assert.ok(check({}, "lead"));
+    assert.equal(check({ maxRuns: 24, expiresIn: "24h" }, "director"), null);
+    const sup = s.session("supervisor", "sup-1");
+    assert.ok((await sup(ev))?.block);
+    writeFileSync(s.goal, readFileSync(s.goal, "utf8").replace(s.remove.input.id, "…"));
+    assert.equal(await sup(ev), undefined);
+    writeFileSync(s.goal, readFileSync(s.goal, "utf8").replace("parent: none", "parent: M01-a"));
+    assert.ok((await sup(ev))?.block);
+  } finally { s.done(); }
+});
+
+test("Director only staffs Supervisors or Scouts, and messages its own exact child ID", () => {
+  const s = sandbox();
+  try {
+    const dir = ctx("director", s, { self: "dir-1" });
+    const ev = structuredClone(fixture("result-create_agent"));
+    ev.input.settings = { thinkingOptionId: "high" };
+    ev.input.provider = "mw-lead/cliproxyapi/claude-opus-5-5";
+    assert.ok(decide(ev.toolName, ev.input, dir));
+    ev.input.provider = "mw-supervisor/cliproxyapi/claude-opus-5-5";
+    assert.ok(decide(ev.toolName, { ...ev.input, notifyOnFinish: false }, dir));
+    ev.input.notifyOnFinish = true;
+    assert.equal(decide(ev.toolName, ev.input, dir), null);
+    remember(ev, dir);
+    const send = (id) => decide(ev.toolName.replace("create_agent", "send_agent_prompt"),
+      { agentId: id, activeTurnBehavior: "queue" }, dir);
+    const id = ev.structuredContent.structuredContent.agentId;
+    assert.equal(send(id), null);
+    assert.ok(send(id.slice(0, 8)));
+    assert.ok(send("other"));
+  } finally { s.done(); }
+});
+
+test("the current Director assigns a pending part; its Supervisor writes the handback but not the land order", async () => {
+  const s = controlRoom();
+  try {
+    const goals = join(s.home, "director", "goals");
+    mkdirSync(goals, { recursive: true });
+    const program = join(goals, "M01.md");
+    const form = `---
+id: M01
+repos: [app]
+status: running
+director: dir-1
+---
+## Order
+1. M01-a
+## Parts
+| part | repo | supervisor | goal | round | serves | status |
+| M01-a | app | - | G01 | 1 | D1 | working |
+`;
+    writeFileSync(program, form);
+    const dir = s.session("director", "dir-1", s.kit);
+    const create = s.call("result-create_agent");
+    create.input.provider = "mw-supervisor/cliproxyapi/claude-opus-5-5";
+    create.input.settings = { thinkingOptionId: "high" };
+    create.input.labels = { "mw.role": "supervisor", "mw.goal": "M01", "mw.part": "M01-a", "mw.round": "1" };
+    assert.equal(await dir(create), undefined);
+    assert.ok((await s.session("director", "old", s.kit)(create))?.block);
+    const assigned = form.replace("app | - |", "app | sup-1 |");
+    writeFileSync(program, assigned);
+    assert.ok((await dir(create))?.block);
+    writeFileSync(s.goal, readFileSync(s.goal, "utf8").replace("parent: none", "parent: M01-a"));
+    const sup = s.session("supervisor", "sup-1");
+    const write = file => sup({ toolName: "write", input: { path: join(s.home, "director/parts/M01-a", file) } });
+    assert.equal(await write("handback-r1.md"), undefined);
+    assert.ok((await write("brief-r1.md"))?.block);
+    writeFileSync(program, assigned.replace("status: running", "status: cancelled"));
+    assert.ok((await write("handback-r1.md"))?.block);
+    assert.ok((await dir(create))?.block);
   } finally { s.done(); }
 });
 

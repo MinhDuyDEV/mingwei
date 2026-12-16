@@ -2,32 +2,38 @@
 schema: 1
 id: M03
 repos: [<repo_id>, <repo_id>]
-status: open            # open | running | waiting_owner | landed | cancelled | abandoned
-director: <agent id>    # the one Director that acts on this goal; a new one rewrites it on takeover
+status: running         # open | running | waiting_owner | landed | cancelled | abandoned
+director: <agent id>
 ---
 # M03 · <YYYY-MM-DD>
 ## From the Owner (verbatim)
 > …
 ## Goal
-<one sentence: the smallest useful outcome; the rest goes under Not now>
+<observable outcome>
 ## Why / Not now
-## Done when (Owner-owned; never edited to fit results)
-- D1 <observable> — `<command>` or <where to look>
-- D2 …
+## Done when
+- D1 <observable outcome across repositories>
+<!-- Put repository-specific commands in part A# entries. A command here must also be required by a serving part. -->
 ## Not allowed
-P1–P8 outside Granted (default) · <extra>
+P1–P8 outside Granted. No remote delivery of Director parts.
 ## Granted
-<verbatim grant, scope, date> | none
-## Shared contract (copied word for word into the MUST HOLD of every part that uses it)
-- artifact: <repo>:<path>@<sha> | none   # a committed, machine-readable file (a schema); sha = the provider part's accepted head
+none
+## Shared contract
+<!-- Leave empty if independent. For a dependency put the provider first in Order. After its ACCEPT, use:
+- artifact: <repo>:<path>@<full-accepted-head>
 - provider check: `<command>`
-- consumer check: `<command>` (run with `mw verify --with <provider checkout>`)
-<the shape in words, only while artifact is none; mw check-brief warns>
+- consumer check: `<command>`
+Use `- artifact: none` plus explicit prose only when no machine-readable contract exists.
+Consumers copy all lines verbatim to MUST HOLD and run their integrated check with --with <provider worktree>. -->
 ## Order
-1. <part> — why first (for example: it provides the shared contract)
+1. M03-a — provider first
+2. M03-b — consumer
 ## Unknowns → check that resolves each
 ## Ticks
 cadence: 0 * * * * · expires: 24h · heartbeat id: …
 ## Parts
 | part | repo | supervisor | goal | round | serves | status |
+|---|---|---|---|---|---|---|
+| M03-a | <repo_id> | - | - | 1 | D1 | planned |
+| M03-b | <repo_id> | - | - | 1 | D1 | planned |
 ## Last human dependency
