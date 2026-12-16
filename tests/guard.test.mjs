@@ -625,6 +625,20 @@ test("a Scout follows its creator's specific goal; a Lead from a previous round 
   } finally { s.done(); }
 });
 
+test("goal writes cannot skip pause, including edits of just the status value", async () => {
+  const s = controlRoom();
+  try {
+    const sup = s.session("supervisor", "sup-1");
+    const content = readFileSync(s.goal, "utf8");
+    const write = (text) => sup({ toolName: "write", input: { path: s.goal, content: text } });
+    assert.equal(await write(content + "\nExplain waiting_owner in the report.\n"), undefined);
+    assert.ok((await write(content.replace("status: open", "status: waiting_owner")))?.block);
+    assert.ok((await sup({ toolName: "edit", input: { path: s.goal,
+      edits: [{ oldText: "open", newText: "waiting_owner" }] } }))?.block);
+    assert.equal(await sup({ toolName: "bash", input: { command: "mw pause --goal G01" } }), undefined);
+  } finally { s.done(); }
+});
+
 test("the Supervisor must finish handoff files before waiting for the Owner", async () => {
   const s = controlRoom();
   try {

@@ -218,6 +218,7 @@ Chạy trong repo (hoặc `mw -C <thư mục> …`). Mã thoát: `0` PASS, `1` F
 | `mw status` / `mw status --goal G03` | Goal chưa xong / chi tiết một goal |
 | `mw verify --gate quick` | Chạy gate nhanh và ghi receipt cho commit hiện tại |
 | `mw wt-check <dir> --target <nhánh>` | Worktree xoá được chưa mà không mất gì |
+| `mw pause --goal G03` | Supervisor kiểm hồ sơ và chuyển sang chờ bạn; không phải STOP |
 | `mw halt --goal G03` | Các bước dừng khẩn một goal |
 | `mw push --goal G03` | Push có kiểm P5 (agent dùng; bạn tự push thì không cần) |
 | `mw stats` | Số đo của repo: rework mỗi handback, quyết định đầu và cuối của lane và scope, lỗi lọt sau nghiệm thu, lane thiếu bản ghi, thời gian check |

@@ -2,5 +2,14 @@
 # Paseo CLI against a lab daemon, never the main one (docs/experiments.md §3.1).
 # The PASEO_AGENT_* variables are dropped: from inside an agent the CLI would otherwise attach to that agent's
 # workspace on the main daemon. MW_LAB_HOME defaults to /tmp/mw-lab/home.
-exec env -u PASEO_AGENT_ID -u PASEO_WORKSPACE_ID -u PASEO_AGENT_CWD -u PASEO_HOME \
-  /Applications/Paseo.app/Contents/Resources/bin/paseo --home "${MW_LAB_HOME:-/tmp/mw-lab/home}" "$@"
+set -eu
+home=${MW_LAB_HOME:-/tmp/mw-lab/home}
+if [[ ${1:-} == daemon && ( ${2:-} == start || ${2:-} == restart ) ]]; then
+  # Paseo writes Pi's extension before launching Pi. Its daemon, not just Pi, needs lab-local temp files.
+  [[ ! -L "$home" ]] || { echo 'Refusing a redirected lab home' >&2; exit 1; }
+  (umask 077; mkdir -p "$home")
+  TMPDIR=$(cd -P "$home" && mktemp -d "$PWD/tmp.XXXXXX")
+  export TMPDIR
+fi
+exec env -u PASEO_AGENT_ID -u PASEO_WORKSPACE_ID -u PASEO_AGENT_CWD -u PASEO_HOME -u PASEO_LISTEN \
+  "${PASEO_CLI_LAB:-/Applications/Paseo.app/Contents/Resources/bin/paseo}" --home "$home" "$@"

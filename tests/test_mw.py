@@ -1635,6 +1635,43 @@ class Lifecycle(Case):
         self.assertFalse((self.g.d / "accepts.jsonl").exists())
 
 
+class Pause(Case):
+    def test_pause_requires_the_assigned_supervisor_and_all_four_goal_records(self):
+        g = Goal(self.s)
+        self.s.env.update(MW_ROLE="supervisor", PASEO_AGENT_ID="sup-1")
+        original = g.path.read_bytes()
+        month = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m")
+        journal = f"journal/{month}.md"
+        self.s.write(g.d, {"reports/G01.md": "  \n", journal: "G010 waiting for review\n",
+                           "decisions.md": "G02 await approval\n"})
+        args = ("pause", "--goal", "G01")
+        error = self.ok(self.s.mw(*args, cwd=g.repo), 3).stderr
+        for name in ("reports/G01.md", "reports/G01-decision-needed.md", journal, "decisions.md"):
+            self.assertIn(name, error)
+        self.assertEqual(g.path.read_bytes(), original)
+        self.s.write(g.d, {"reports/G01.md": "Waiting on schema approval", journal: "G01 no migration yet\n",
+                           "decisions.md": "G01 ask before adding a column\n"})
+        request = g.d / "reports/G01-decision-needed.md"
+        request.symlink_to(g.d / "reports/G01.md")
+        self.ok(self.s.mw(*args, cwd=g.repo), 3)
+        request.unlink()
+        request.write_text("May I add a column?")
+        self.s.env["PASEO_AGENT_ID"] = "sup-2"
+        self.ok(self.s.mw(*args, cwd=g.repo), 3)
+        self.assertEqual(g.path.read_bytes(), original)
+        self.s.env["PASEO_AGENT_ID"] = "sup-1"
+        self.ok(self.s.mw(*args, cwd=g.repo))
+        self.assertIn("status: waiting_owner", g.path.read_text())
+        self.ok(self.s.mw("check-active", "--goal", "G01", cwd=g.repo), 3)
+        status = ("status", "--goal", "G01")
+        self.assertIn("handoff: verified", self.ok(self.s.mw(*status, cwd=g.repo)).stdout)
+        request.unlink()
+        self.assertIn("handoff: unverified", self.ok(self.s.mw(*status, cwd=g.repo)).stdout)
+        self.ok(self.s.mw("halt", "--goal", "G01", cwd=g.repo))
+        self.ok(self.s.mw(*args, cwd=g.repo), 3)
+        self.assertIn("status: cancelled", g.path.read_text())
+
+
 class Halt(Case):
     def test_halt_prints_both_routes_and_marks_the_goal(self):
         g = Goal(self.s)

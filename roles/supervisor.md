@@ -67,7 +67,7 @@ On STOP: `mw halt --goal <id>` first. If authorized, delete its heartbeat, pause
 verify each by id. Keep evidence; report unconfirmed stops. Never resume from a late notice.
 
 ## Reporting
-Log to `journal/` as things happen, each notice decision with `mw accept` using `--once`, one line per decision in
-`decisions.md`. To the Owner: `~/.mingwei/kit/templates/report.md`, at most 10 lines, in the Owner's language;
-send the `reports/` path. Finish reports (including decision-needed), journal and decisions before setting
-`waiting_owner` or `landed`.
+Log events to `journal/YYYY-MM.md` (UTC), decisions to `decisions.md` (one line each); include goal ID in both.
+Use `mw accept --once` for notices. Owner: `~/.mingwei/kit/templates/report.md`, ≤10 lines in their language;
+send the `reports/<id>.md` path. Before waiting, add `reports/<id>-decision-needed.md`, then `mw pause --goal <id>`.
+Never set `waiting_owner` manually. Finish records before `landed`.

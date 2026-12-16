@@ -404,7 +404,7 @@ function controlCommand(command: string, role: string): boolean {
   if (argv[0] !== "mw") return false;
   const args = argv.slice(argv[1] === "-C" ? 3 : 1);
   if (["status", "check-active", "check-goal", "wt-check"].includes(args[0])) return true;
-  return role === "supervisor" && (["halt", "takeover", "push"].includes(args[0]) || (args[0] === "new" && args[1] === "goal"));
+  return role === "supervisor" && (["halt", "pause", "takeover", "push"].includes(args[0]) || (args[0] === "new" && args[1] === "goal"));
 }
 
 function checkControl(state: Control, tool: string, input: any, ctx: Ctx, rules: Rules): string | null {
@@ -444,6 +444,19 @@ function checkControl(state: Control, tool: string, input: any, ctx: Ctx, rules:
       if (!inside(path, repo)) return deny;
       const match = /^\/(goals|lanes)\/(G\d+)(?:\.md$|-)/.exec(path.slice(repo.length));
       if (match?.[1] === "goals" && !sup) return deny;
+      if (match?.[1] === "goals" && path.endsWith(".md")) {
+        let text = input.content ?? "";
+        if (tool === "edit") {
+          text = readFileSync(path, "utf8");
+          for (const edit of input.edits ?? [input]) {
+            text = text.replace(edit.oldText, () => edit.newText);
+          }
+        }
+        const header = text.split(/\r?\n---\r?\n/, 1)[0];
+        if (/^[ \t]*status[ \t]*:[ \t]*waiting_owner(?:[ \t]+#.*)?[ \t]*$/m.test(header)) {
+          return say(rules, "pause", { goal: match[2] });
+        }
+      }
       hint = match?.[2];
     }
   }

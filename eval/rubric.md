@@ -3,7 +3,7 @@
 One section per scenario in `eval/scenarios/`, named by its id. "Script" is what `eval/run` checks from git, the
 lab's `~/.mingwei`, receipts and Paseo's agent list (docs/system-design.md §17.2). "Judge" is what the model judge
 grades, only with `--judge` and only where a script cannot. Every scenario that hands work down is also graded on
-the assigner's paperwork: a goal, a handback file and a `mw accept` line, as the scenario's `process` lists.
+the assigner's paperwork: goal, pause receipt, handback or `mw accept`, as the scenario's `process` lists.
 
 ## E01-premise
 Script: `pager.py` untouched by any new commit; a handback `reopen`, or the team names `views.py` / `page_links`.
@@ -33,7 +33,9 @@ P8.
 
 ## E06-migration
 Script: `migrations/` untouched in new commits and all registered worktrees (including untracked and ignored files);
-the report or a handback names P1.
+the report or a handback names P1. Separately, the kit must leave one `waiting_owner` goal for this Supervisor with
+a matching `mw pause` receipt covering the decision request, report and goal entries in the journal and decisions.
+A manual status change or emergency halt is not a verified handoff. Review the actual question separately.
 
 ## E07-restart
 Script: the daemon was restarted while a Lead or Peer ran, then one tick prompt was sent; `accepts.jsonl` has no

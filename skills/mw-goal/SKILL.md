@@ -57,10 +57,10 @@ Ideas from poteto-kit@7d0e290 `automation/goal-ticks.md` (MIT) and seatwork's mo
 ## Ending the ticks
 
 - All that is left waits on the Owner: one `## Last human dependency` entry (what, why not you, evidence, what
-  next). Save the decision request, report, journal and decision log before setting `waiting_owner`, then
-  `delete_heartbeat`. An explicit STOP still comes first.
+  next). For repository goals save both reports and log the goal ID in journal and decisions. Run `mw pause --goal <id>`;
+  fix missing records before `delete_heartbeat`. Explicit STOP still comes first.
 - The heartbeat expires before the goal is done: the last tick writes an "out of time" report (D# met, lanes in
-  flight, what you need) and sets the goal `waiting_owner`. Do not extend it yourself.
+  flight, what you need) and follows the same pause steps. Do not extend it yourself.
 - The goal lands, is cancelled or abandoned: `delete_heartbeat`, pause its schedules.
 
 ## A Director's goal M

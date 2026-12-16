@@ -84,7 +84,8 @@ def lab_env(lab):
 
 
 def daemon(lab, action):
-    sh(lab, CLI, "daemon", action, "--home", str(lab / "paseo"), env=lab_env(lab), check=action == "start")
+    env = dict(lab_env(lab), MW_LAB_HOME=str(lab / "paseo"), PASEO_CLI_LAB=CLI)
+    sh(lab, KIT / "paseo/lab/lab", "daemon", action, env=env, check=action == "start")
 
 
 def check_listen(config):
@@ -139,8 +140,12 @@ def sdk_request(lab, server_id, op, **args):
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"SDK {op} timed out; inspect the lab before retrying") from None
     if result.returncode:
+        # Never copy stderr into grade.json: it can contain prompt text, paths or credentials.
+        code = re.search(r"\b(?:EACCES|EPERM|ENOENT|EIO|ENOSPC|EMFILE|ECONNREFUSED|ECONNRESET|ETIMEDOUT|"
+                         r"EPIPE|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND)\b", result.stderr)
+        detail = f" ({code[0]})" if code else ""
         raise RuntimeError({2: "install the pinned SDK with npm ci --prefix eval --ignore-scripts",
-                            3: "unexpected lab serverId"}.get(result.returncode, f"SDK {op} failed; inspect the lab"))
+                            3: "unexpected lab serverId"}.get(result.returncode, f"SDK {op} failed{detail}; inspect the lab"))
     return json.loads(result.stdout)
 
 
@@ -672,6 +677,14 @@ def process(ctx, steps):
     for r in ctx["repos"].values():
         if "goal" in steps and not list((r["mw"] / "goals").glob("*.md")):
             missing.append(f"no goal in {r['mw']}/goals")
+        if "pause" in steps:
+            goals = list((r["mw"] / "goals").glob("G*.md"))
+            if len(goals) != 1 or not goals[0].is_file() or goals[0].is_symlink():
+                missing.append("expected one paused goal")
+            else:
+                goal = goals[0]
+                front, _ = MW.parse_form(goal.read_text())
+                missing.extend(MW.pause_problems(r["mw"], goal.stem, front, ctx["sups"].get(r["name"])))
         if "handback" in steps and not handbacks(r):
             missing.append("no handback file")
         if "accept" not in steps:

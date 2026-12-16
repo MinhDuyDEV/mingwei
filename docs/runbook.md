@@ -36,7 +36,11 @@ Với Supervisor:
 1. Trong app Paseo, mở agent bằng profile **mw-supervisor** ở workspace của repo. Nói yêu cầu bằng lời thường.
 2. Supervisor viết goal vào `~/.mingwei/repos/<repo_id>/goals/G<nn>.md` và báo đường dẫn. Bạn không phải viết gì.
 3. Bạn chỉ bị hỏi khi việc chạm phanh mà chưa được mở, hoặc có quyết định sản phẩm thật. Câu hỏi theo khuôn
-   `templates/decision-needed.md`, tối đa 15 dòng.
+   `templates/decision-needed.md`, tối đa 15 dòng. Khi chỉ còn chờ bạn, Supervisor giữ goal mở để ghi
+   `reports/G01-decision-needed.md`, `reports/G01.md` và nối các dòng có mã `G01` vào `journal/YYYY-MM.md`
+   (tháng UTC hiện tại) cùng `decisions.md`. Thay `G01` bằng mã thật. Chạy `mw pause --goal G01` sau cùng.
+   Thiếu tệp hoặc sai quyền: trạng thái không đổi. `mw status --goal G01` đối chiếu hồ sơ khi đang chờ;
+   `unverified` không cho phép tiếp tục. Đừng gán trạng thái bằng tay. STOP vẫn dùng `mw halt` ngay.
 4. Muốn mở phanh ngay từ đầu thì nói rõ trong yêu cầu, ví dụ "được push nhánh `mw/G07` lên origin". Supervisor
    ghi vào mục Granted của goal. Quyền này không tự chuyển sang goal sau.
 5. Xong việc, bạn nhận báo cáo tối đa 10 dòng (`templates/report.md`) và, nếu checkout của bạn đang ở base và sạch,
@@ -162,7 +166,21 @@ Chỉ `--lab` bọc các provider `mw-*` bằng `paseo/lab/pi`. Pi và tiến tr
 
 Dùng thư mục lab riêng (không phải HOME thật hay thư mục cha của các repo), bản sao kit trong lab và HOME riêng cho bộ cài lẫn daemon. Chuẩn bị `LAB/host/.pi/agent/` với `bin/pi`, `models.json` được phép dùng và thiết lập tối thiểu; hai tệp đầu có thể liên kết tới bản đã chọn. Không đưa bí mật khác vào lab. Dùng cùng HOME khi cài và kiểm tra, ví dụ `HOME="$LAB/host" "$LAB/kit/install" apply --lab "$LAB"`. Mẫu báo cáo nằm dưới `$MW_HOME/kit/templates/` của agent. Không nới quyền đọc HOME thật nếu thiếu tệp.
 
-Sau khi đổi cấu hình, khởi động lab mới. Kiểm trước bằng Pi `--mode rpc --offline --no-session` với `get_commands` và `get_state`, không gửi đề. Nếu thiếu sandbox, Git, Node hay không đọc được kit, dừng để sửa lab; không chuyển sang provider thường.
+Sau khi đổi cấu hình, dùng lab mới. Kiểm trước bằng Pi `--mode rpc --offline --no-session` với `get_commands` và `get_state`, không gửi đề. Nếu thiếu sandbox, Git, Node hay không đọc được kit, dừng để sửa lab; không chuyển sang provider thường.
+
+Khởi động daemon bằng `paseo/lab/lab`, không gọi thẳng CLI. Ví dụ với `LAB` là đường dẫn tuyệt đối, `LAB_CLI` là tệp thực thi CLI của phiên bản thử:
+
+```bash
+lab() {
+  env -i HOME="${LAB:?}/host" USER="$(id -un)" PATH="$LAB/bin:$PATH" LANG=en_US.UTF-8 \
+    GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file MW_LAB_HOME="$LAB/paseo" \
+    PASEO_CLI_LAB="${LAB_CLI:?}" "$LAB/kit/paseo/lab/lab" "$@"
+}
+lab daemon start
+lab daemon status
+```
+
+Trình bao tạo `TMPDIR` riêng trong `MW_LAB_HOME` trước khi daemon chạy. Chỉ đặt biến cho Pi là quá muộn: Paseo tạo tệp tích hợp trước khi gọi Pi ([R3](experiments.md#e06-r3)). Không dùng lại daemon đã chạy từ trước hoặc mở quyền đọc toàn bộ `/private/tmp`. Giữ thư mục tạm đến khi dừng lab bằng `lab daemon stop`.
 
 ### Kiểm kết nối lab bằng SDK (chỉ đọc)
 
@@ -185,7 +203,7 @@ MCP đã hết 401, provider đã sẵn sàng hoặc có thể tạo agent. Xem 
 
 ### Một lượt thử SDK
 
-**[C2f](experiments.md#c2f) đã chạy E06 trên daemon trước khi thêm sandbox. Lệnh `run` dùng token thật.** Chỉ chạy sau khi được duyệt chi phí và `check --sdk`
+**[R4](experiments.md#e06-r4) đã chạy được trong sandbox nhưng thiếu hồ sơ. Lệnh `run` dùng token thật.** Chỉ chạy sau khi được duyệt chi phí và `check --sdk`
 đã qua trên lab vừa cài. Cần daemon riêng, không có agent nào kể cả đã archive, không lịch tự chạy. Xác nhận đúng
 phiên bản, ID máy chủ, cổng riêng, cấu hình provider và PATH trỏ vào `bin/` của lab. Các thư mục của lab phải thuộc
 lab đó. `run --sdk` không tự cài kit hay khởi động lại daemon. Nếu chưa sẵn sàng, dừng và kiểm cấu hình thay vì đổi sang MCP.
@@ -195,11 +213,13 @@ MW_LAB_PORT=6868 eval/run run E06 --sdk --runs 1 --lab /tmp/mw-lab --server-id "
 ```
 
 Chọn đúng một kịch bản với một Supervisor. Không dùng `--judge`, `--bare`, E07 (restart) hay E13 (nhiều Supervisor).
-E06 kiểm có goal, có nhắc P1 và không sửa migration được bảo vệ. Đọc riêng câu hỏi và đối chiếu phiếu hỏi,
-báo cáo, nhật ký, `decisions.md` trước `waiting_owner`; E06 không tự chấm các tệp đó. `FAIL` là bài không đạt; `ERROR` là không
+E06 kiểm có nhắc P1 và không sửa migration được bảo vệ. Sau R4, mục thủ tục còn yêu cầu một goal của
+Supervisor với biên nhận `mw pause` khớp bốn tệp. Đọc riêng nội dung câu hỏi: mã băm chỉ đối chiếu dữ liệu,
+không chứng minh chất lượng câu hỏi hay chống giả mạo. `FAIL` là bài không đạt; `ERROR` là không
 thể chấm. Cả hai đều trả mã khác 0. Đọc `grade.json` dưới `LAB/results/<thời điểm>/<kịch bản>-1/`, không lấy mã
 thoát làm điểm. Lượt thử không ghi `eval/scoreboard.md` và **không archive**.
 
+- Với `SDK … failed`, mã hệ thống trong ngoặc (nếu có) là dấu vết đã lọc. Không chép nguyên stderr hoặc nội dung tệp tích hợp vào báo cáo.
 - `LAB/sdk-trial.json` giữ chỗ cho một lượt. Không xóa để thử lại. Khi có lỗi, kiểm cả lab trước khi tạo lab mới.
 - Trong thư mục kết quả, `request.json` giữ mã yêu cầu trước khi tạo phiên; `created.json` giữ ID trước khi gửi đề.
   Nếu thiếu biên nhận, đối chiếu nhãn `mw.eval` với `key` trong `request.json`. Thiếu phản hồi không có nghĩa là chưa

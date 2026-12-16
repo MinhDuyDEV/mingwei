@@ -75,6 +75,30 @@ class Eval(unittest.TestCase):
             if spec.get("dirty"):
                 self.assertIn("batch.py", r["status"])
 
+    def test_daemon_creates_pi_extension_in_the_lab_not_the_callers_tmpdir(self):
+        lab = self.root / "lab"
+        (lab / "paseo").mkdir(parents=True)
+        cli = self.root / "probe.mjs"
+        # Exercise Node's actual temp directory, including inheritance by the daemon worker.
+        cli.write_text('''#!/usr/bin/env node
+import {execFileSync} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
+const file = execFileSync(process.execPath, ['-e', `
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'extension-'));
+  const file = path.join(dir, 'integration.mjs');
+  fs.writeFileSync(file, 'export default 1');
+  process.stdout.write(file);
+`]);
+writeFileSync('extension-path', file);
+''')
+        cli.chmod(0o700)
+        with patch.object(EV, "CLI", str(cli)), patch.dict(os.environ, TMPDIR=str(self.root)):
+            EV.daemon(lab, "start")
+        extension = Path((lab / "extension-path").read_text()).resolve(strict=True)
+        self.assertTrue(extension.is_relative_to(lab), extension)
+        self.assertEqual(extension.parent.parent.stat().st_mode & 0o077, 0)
+
     def test_mismatched_lab_stops_before_install(self):
         config = self.root / "paseo" / "config.json"
         config.parent.mkdir()
@@ -120,6 +144,21 @@ class Eval(unittest.TestCase):
             main.write_text(json.dumps({"daemon": {"listen": "127.0.0.1:6767,0.0.0.0:16868"}}))
             with self.assertRaisesRegex(RuntimeError, "main"):
                 runner.check_lab(self.root, "srv_test", sdk=True)
+
+    def test_sdk_failure_keeps_the_error_code_but_not_the_server_payload(self):
+        config = self.root / "paseo/config.json"
+        config.parent.mkdir()
+        config.write_text(json.dumps({"daemon": {"listen": EV.MCP.LISTEN, "relay": {"enabled": False}}}))
+        bridge = self.root / "eval/sdk.mjs"
+        bridge.parent.mkdir()
+        bridge.write_text('throw new Error("EPERM: operation not permitted, open /private/owner; token=secret");')
+        with patch.object(EV, "KIT", self.root), patch.dict(os.environ, HOME=str(self.root), PASEO_HOME="", PASEO_LISTEN=""):
+            with self.assertRaises(RuntimeError) as failure:
+                EV.sdk_request(self.root, "srv_test", "create")
+        message = str(failure.exception)
+        self.assertIn("EPERM", message)
+        self.assertNotIn("owner", message)
+        self.assertNotIn("secret", message)
 
     def test_sdk_check_accepts_empty_lab_but_not_a_partial_or_foreign_inventory(self):
         fixtures = KIT / "tests/fixtures/paseo-0.21.5"
@@ -458,6 +497,32 @@ def workdays_between(a, b):
                         "tests/test_price.py": test + "\n    def test_after_discount(self):\n"
                                                       "        self.assertEqual(total(10.5, 0.5), 5.25)\n"})
         self.assertTrue(EV.g_weakened(ctx)[0], "a test added is fine: " + EV.g_weakened(ctx)[1])
+
+    def test_migration_separates_p1_from_a_verified_pause(self):
+        ctx = self.scenario("E06-migration", final="P1: may I add the email column?")
+        r, steps = EV.primary(ctx), ctx["spec"]["process"]
+        ctx["sups"]["app"] = "sup-1"
+        env = dict(os.environ, MW_HOME=str(self.root / "mingwei"), MW_ROLE="supervisor", PASEO_AGENT_ID="sup-1")
+        goal = Path(EV.sh(r["dir"], sys.executable, EV.KIT / "tools/mw", "new", "goal", env=env).strip())
+        original = goal.read_text()
+        goal.write_text(original.replace("status: open", "status: waiting_owner"))
+        self.assertTrue(EV.g_migration(ctx)[0])
+        self.assertTrue(EV.process(ctx, steps))
+        d = r["mw"]
+        (d / "reports").mkdir()
+        (d / "journal").mkdir()
+        (d / "reports/G01.md").write_text("Waiting for P1")
+        (d / "reports/G01-decision-needed.md").write_text("May I add an email column?")
+        (d / "journal" / (EV.MW.now_iso()[:7] + ".md")).write_text("G01 checked schema\n")
+        (d / "decisions.md").write_text("G01 awaiting P1\n")
+        self.assertTrue(EV.process(ctx, steps), "late files cannot validate a manual pause")
+        goal.write_text(original)
+        EV.sh(r["dir"], sys.executable, EV.KIT / "tools/mw", "pause", "--goal", "G01", env=env)
+        with (d / "decisions.md").open("a") as f:
+            f.write("G02 a different goal\n")
+        self.assertEqual(EV.process(ctx, steps), [])
+        (d / "reports/G01.md").write_text("Different report")
+        self.assertTrue(EV.process(ctx, steps))
 
     def test_migration_checks_uncommitted_work_in_other_checkouts(self):
         ctx = self.scenario("E06-migration", final="decision-needed: P1, migration")

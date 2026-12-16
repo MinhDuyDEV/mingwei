@@ -69,7 +69,8 @@ Owner xác nhận không dùng bản Mingwei cũ nên phát triển trực tiế
 - [x] [C2d](experiments.md#c2d) — `eval/run replay` đọc ngoại tuyến các lần quan sát SDK. Tách đội còn chờ, rảnh và đã dừng; không kết nối hay chấm điểm.
 - [x] [C2e](experiments.md#c2e) — Hai lần `check --sdk` trên lab 0.21.5: đúng máy chủ, 13 provider khớp CLI, 0 agent trước và sau.
 - [x] [C2f](experiments.md#c2f) — Chạy E06 trên hai lab riêng, đối chiếu Git và lịch sử. Lượt đầu không tạo goal; lượt sau tạo G01, hỏi P1, giữ nguyên `migrations/`. Không tính thành hai lượt trên cùng bản, không ghi điểm hay tự dọn.
-- [ ] **Sau C2f:** xác minh trên lab được duyệt rằng hồ sơ hỏi quyết định, báo cáo, nhật ký và `decisions.md` được ghi trước `waiting_owner`, mẫu chỉ đọc từ kit của lab. Đã kiểm ngoại tuyến; E06 không chấm đủ các điều kiện này.
+- [x] **Khởi động sau [R3](experiments.md#e06-r3):** phiên trống và [E06 R4](experiments.md#e06-r4) trên lab mới nạp được phần mở rộng trong `TMPDIR` riêng, không nới sandbox.
+- [ ] **Bàn giao sau R4:** R4 hỏi đúng P1 nhưng thiếu cả bốn tệp. Đã thêm `mw pause` và kiểm riêng thủ tục E06 ngoại tuyến. Chưa có lượt thật với tiêu chí mới; không tính PASS cũ là đạt bàn giao.
 - [ ] U18 — Trong môi trường thử truy cập được từ cả hai thiết bị, Owner mở cùng Supervisor do Director tạo trên ứng dụng máy tính và điện thoại. Gửi một mã khác nhau từ mỗi nơi, kiểm cả hai câu trả lời trong đúng phiên con, không qua Director. Lab X68 đã dừng và không bật kết nối từ xa.
 - [x] **[X56](experiments.md#x56) — hỏi và chuyển tin.** Peer nêu `QUESTION`, Lead ghi `## Answers` rồi gửi duy nhất một tin `queue` cho đúng Peer đang `idle`. Tin đến cùng phiên, không cần Owner trả lời.
 - [x] **[X56b](experiments.md#x56b) — đọc và bàn giao.** Khi Peer chỉ thấy `read`, đúng phiên Peer đã hỏi đọc file một lần. Cả hai mã và số đếm `3` khớp ở Peer, Lead và Supervisor.

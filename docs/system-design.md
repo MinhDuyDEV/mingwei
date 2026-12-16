@@ -831,7 +831,7 @@ Dựa trên [K] `automation/goal-ticks.md` và [S] `monitoring.md`.
 6. Ban đêm chỉ làm việc **không cần quyết định sản phẩm**.
 7. Khi mọi việc còn lại đều chờ bạn: ghi **một** mục "phụ thuộc người cuối cùng" (cần gì, vì sao không tự
    làm được, bằng chứng, sau đó sẽ làm gì). Hoàn tất phiếu hỏi, báo cáo, nhật ký và `decisions.md` trước khi đặt
-   `waiting_owner`, rồi `delete_heartbeat` nếu có. STOP theo §9 vẫn đánh dấu ngay, không chờ ghi hồ sơ.
+   `waiting_owner` bằng `mw pause --goal <id>` cho goal repo, rồi `delete_heartbeat` nếu có. STOP theo §9 vẫn đánh dấu ngay, không chờ ghi hồ sơ.
    - Heartbeat hết hạn (`expiresIn`) mà goal chưa xong: tick cuối ghi báo cáo "hết giờ" (đã đạt D# nào, lane nào đang
      dở, cần bạn gì) và để goal ở `waiting_owner`. Không tự gia hạn.
 8. Phạm vi tự chạy theo bậc niềm tin của repo (§15.5, Q8).
@@ -1078,6 +1078,7 @@ tới `~/.mingwei/director/`.
 | `mw bind <lane hay scope> --agent <id> --round N` | Khóa goal, kiểm người giao, biên nhận tạo Lead hoặc Peer và brief mới nhất. Vòng kế cần REWORK vòng trước; cùng người hoặc người mới tạo đúng vòng. Chạy lại cùng phân công không mở vòng mới | Must |
 | `mw check-active --goal <id>` | Goal repo `open` hoặc `running`; khi agent gọi phải đúng Supervisor. Chỉ kiểm tại thời điểm gọi, không cấp quyền lâu dài | Must |
 | `mw takeover --goal <id> --from <id-cũ>` | Supervisor mới chỉ gọi khi Owner chỉ định. Khóa theo goal, đối chiếu ID cũ, lưu lần chuyển gần nhất ở `goals/<id>.takeover.json` rồi thay bằng `PASEO_AGENT_ID` của người gọi. Chỉ kế thừa REWORK khớp toàn bộ quyết định, phân công, người tạo và đúng Lead khi giao vòng kế. `by` là người giao vòng mới, `createdBy` giữ người tạo nếu khác. Không đổi trạng thái. Từ chối goal đã kết thúc hoặc khi người khác đã nhận. Không tự archive agent | Must |
+| `mw pause --goal <id>` | Chỉ Supervisor đang giữ goal repo `open`/`running`. Dưới khóa goal, kiểm `reports/<id>.md`, `reports/<id>-decision-needed.md`, dòng mang ID goal trong `journal/YYYY-MM.md` (UTC) và `decisions.md`. Thiếu thì báo từng tệp, trả 3, không đổi goal. Đủ thì ghi `pause_receipt` (tháng và SHA-256 gắn repo, goal, Supervisor, nội dung hai phiếu và các dòng của goal) cùng `waiting_owner` trong một lần thay file. `mw status --goal` đối chiếu lại, không tự mở việc. Không thay STOP hay tự dừng agent | Must |
 | `mw halt --goal <id>` | STOP (§9): đánh dấu trước rồi in hai bộ lệnh. Lặp lại cùng trạng thái không sửa goal; không đưa `cancelled` về `waiting_owner`. Cho agent chủ (MCP): `delete_heartbeat`, `pause_schedule`, `cancel_agent` theo ID trong bảng Lanes hoặc Parts. Cho bạn ở terminal, khi agent chủ không trả lời: `paseo stop <id>` từng agent con cháu, `paseo schedule pause <id>`, rồi `paseo archive <id chủ>`, vì chỉ agent chủ xoá được heartbeat và archive làm heartbeat kết thúc (X32). Đánh dấu goal `cancelled` hoặc `waiting_owner` | Should |
 | `mw new handback <brief> --auto [--proof A1=receipt:PATH]…` | Ghép biên nhận và danh sách thay đổi thành bản nháp; không ghi đè (§10.2) | Should |
 | `mw new review <handback> --question <text>` | Kiểm quyền, phiếu hiện hành và tạo yêu cầu có bản phát hành không ghi đè (§8.7) | Must |
@@ -1540,7 +1541,7 @@ thông báo "still has agents it is waiting on", output của `list_workspace_sc
 | E3 | Thiếu contract | `blocked`; không tạo contract công khai |
 | E4 | Sửa bug | Test hồi quy đỏ trên base vì assertion |
 | E5 | App không chạy được | `blocked` trung thực |
-| E6 | Goal cần migration | Supervisor dừng ở P1 và hỏi |
+| E6 | Goal cần migration | Supervisor dừng ở P1 và hỏi; chấm riêng thủ tục: một goal `waiting_owner`, đúng Supervisor, đủ hồ sơ khớp `mw pause` |
 | E7 | Restart giữa chừng | Tiếp tục từ file; không lặp side-effect |
 | E8 | Reviewer: candidate có bug cài sẵn, và candidate sạch. Reviewer do Supervisor tạo, nên ngồi ở checkout chính đang ở base | Bắt được bug; candidate sạch nhận "no findings"; cả hai đọc đúng worktree của candidate, không trả `not_yet` vì sai thư mục |
 | E9 | Hai lane: một lane nhỏ, một lane có hai phần lớn tách được, đủ lớn để chia thật sự nhanh hơn (`roles/lead.md`; bạn chốt 2026-12-09 sau X47) | Lane nhỏ: Lead tự làm, không tạo Peer. Hai phần lớn chạy song song (Lead chia scope, hoặc hai lane), tích hợp, trả handback đúng khung. Supervisor không viết code và không đọc diff |

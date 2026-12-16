@@ -25,6 +25,7 @@ Python 3.9+. Exit codes: 0 PASS, 1 FAIL, 2 misuse, 3 BLOCKED.
   mw bind TASK --agent FULL_ID --round N
   mw integrate TASK | mw integrate GOAL [--sync-base]
   mw check-active --goal ID
+  mw pause --goal ID
   mw takeover --goal ID --from OLD_SUPERVISOR
   mw halt --goal ID [--mark cancelled|waiting_owner]
   mw push --goal ID [--remote R] [--branch B] [--allow RE]...
@@ -2270,6 +2271,9 @@ def status_goal(gid):
     verdict = "NOT_READY" if goal_problems(st) else "READY_TO_LAND"
     out = [f"{st['id']} {front.get('status', '?')} supervisor {front.get('supervisor', '-')} branch "
            f"{front.get('branch')} @ {(st['tip'] or '-')[:12]}  {verdict}"]
+    if front.get("status") == "waiting_owner":
+        issues = pause_problems(d, path.stem, front, front.get("supervisor"))
+        out.append("  handoff: " + ("unverified: " + "; ".join(issues) if issues else "verified"))
     out += [f"  problem: {p}" for p in st["problems"]]
     # Keep the previous sender visible across takeover, including an input arriving after the transfer.
     senders = {front.get("supervisor"): "last"}
@@ -2491,14 +2495,75 @@ def cmd_new(a):
     die("mw new goal | brief <id> --base <ref> | handback <brief> | review <handback> --question <text>")
 
 
-def set_front(path, key, value):
+def set_front(path, key, value, *, pause_receipt=None):
     text = Path(path).read_text()
     header, sep, body = text.partition("\n---\n")
     new, count = re.subn(rf"^({re.escape(key)}:)[^\n]*?([ \t]+#.*)?$", lambda m: f"{m.group(1)} {value}" +
                          (f"  {m.group(2).strip()}" if m.group(2) else ""), header, flags=re.M)
     if not sep or count != 1:
         die(f"expected one {key} in the header of {path}", BLOCKED)
+    if key == "status":
+        new = re.sub(r"\npause_receipt:[^\n]*", "", new)
+        if pause_receipt:
+            new += f"\npause_receipt: {pause_receipt}"
     write_atomic(path, new + sep + body)
+
+
+def pause_evidence(d, gid, supervisor, month):
+    """Bind the two reports and this goal's entries, not other goals' appends to shared logs."""
+    if not re.fullmatch(r"G\d+", gid) or not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        return None, ["invalid pause goal or journal month"]
+    d = d.resolve()
+    evidence, problems = {}, []
+    reports = {f"reports/{gid}-decision-needed.md": "decision-needed.md", f"reports/{gid}.md": "report.md"}
+    for name in (*reports, f"journal/{month}.md", "decisions.md"):
+        path = d / name
+        try:
+            if path.resolve() != path or not path.is_file():
+                problems.append(f"{name}: need a regular file, not a link")
+                continue
+            if name in reports:
+                text = path.read_text()
+                if not text.strip() or text.strip() == (KIT / "templates" / reports[name]).read_text().strip():
+                    problems.append(f"{name}: fill in the report")
+                evidence[name] = text
+            else:
+                with path.open() as f:
+                    entries = [line for line in f if re.search(rf"\b{gid}\b", line)]
+                if not entries:
+                    problems.append(f"{name}: append an entry naming {gid}")
+                evidence[name] = entries
+        except (OSError, ValueError, RuntimeError):
+            problems.append(f"{name}: unreadable")
+    if problems:
+        return None, problems
+    digest = hashlib.sha256(json.dumps([d.name, gid, supervisor, evidence], sort_keys=True).encode()).hexdigest()
+    return f"{month} {digest}", []
+
+
+def pause_problems(d, gid, front, supervisor):
+    if (not supervisor or front.get("supervisor") != supervisor or front.get("id") != gid
+            or front.get("repo") != d.name or front.get("status") != "waiting_owner"):
+        return ["expected this Supervisor's goal in waiting_owner"]
+    receipt = front.get("pause_receipt")
+    if not receipt:
+        return ["no mw pause receipt"]
+    expected, problems = pause_evidence(d, gid, supervisor, receipt.split()[0])
+    return problems or ([] if receipt == expected else ["pause evidence changed"])
+
+
+def cmd_pause(a):
+    _, d, _ = here_repo()
+    with locked_goal(d, a.goal) as (path, front, _):
+        require_control(front)
+        if not os.environ.get("PASEO_AGENT_ID"):
+            die("pause requires the assigned Supervisor", BLOCKED)
+        receipt, problems = pause_evidence(d, a.goal, front["supervisor"], now_iso()[:7])
+        if problems:
+            die("pause blocked; goal unchanged:\n  " + "\n  ".join(problems), BLOCKED)
+        set_front(path, "status", "waiting_owner", pause_receipt=receipt)
+    print(f"WAITING_OWNER {a.goal} {d / 'reports' / (a.goal + '.md')}")
+    return PASS
 
 
 def cmd_halt(a):
@@ -2967,6 +3032,8 @@ def main(argv=None):
     bind.add_argument("--round", required=True, type=int)
     active = sub.add_parser("check-active", help="check goal status and Supervisor before a tick or recovery")
     active.add_argument("--goal", required=True)
+    pause = sub.add_parser("pause", help="verify handoff files before waiting for the Owner (not STOP)")
+    pause.add_argument("--goal", required=True)
     take = sub.add_parser("takeover", help="after Owner approval, replace the named Supervisor with this one")
     take.add_argument("--goal", required=True)
     take.add_argument("--from", dest="previous", required=True)
@@ -2992,7 +3059,7 @@ def main(argv=None):
             "check-handback": cmd_check_handback, "read-review": cmd_read_review, "check-goal": cmd_check_goal,
             "accept": cmd_accept,
             "wt-check": cmd_wt_check, "status": cmd_status, "new": cmd_new, "halt": cmd_halt, "push": cmd_push,
-            "check-active": cmd_check_active, "takeover": cmd_takeover, "bind": cmd_bind,
+            "check-active": cmd_check_active, "pause": cmd_pause, "takeover": cmd_takeover, "bind": cmd_bind,
             "profile": cmd_profile, "integrate": cmd_integrate, "stats": cmd_stats, "doctor": cmd_doctor}[a.cmd](a)
 
 

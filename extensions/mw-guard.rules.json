@@ -16,6 +16,7 @@
   "reasons": {
     "brake_worker": "{brake} is the Owner's brake: name it in your handback; pushing and outside messages are the Supervisor's, with a Granted line.",
     "brake_assigner": "{brake}: push only with `mw push --goal <id>` (it needs a Granted P5 line in the Owner's words); other outside actions need the Owner.",
+    "pause": "Keep the goal active. Save both reports, journal and decisions first, then run `mw pause --goal {goal}`. For an explicit STOP use `mw halt` immediately.",
     "inactive": "This action has no unique, active assignment or authorized stop target. Read `mw status --goal <id>`; preserve work and report uncertainty. Use full agent IDs.",
     "integrate": "Use `mw integrate <scope-or-lane>` after ACCEPT. Supervisors use `mw integrate <goal> --sync-base` to refresh or `mw integrate <goal>` to land locally after checks.",
     "unregistered": "Checkout not registered. For a new request, run `mw new goal` by itself before probing. If resuming, preserve work and report the missing registration.",
