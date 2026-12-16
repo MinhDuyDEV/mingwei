@@ -1272,6 +1272,28 @@ class Push(Case):
         self.push(g, 0)
         self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), self.s.git(g.repo, "rev-parse", "HEAD"))
 
+    def test_push_requires_the_exact_verified_goal_commit(self):
+        g = self.landed()
+        before = self.s.git(g.origin, "rev-parse", "main")
+        self.s.commit(g.repo, {"calc.py": MUL_CALC.replace("a * b", "a + b")})
+        self.ok(self.s.mw("verify", "--gate", "full", cwd=g.repo), 1)
+        self.push(g, 1)
+        self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), before)
+
+    def test_push_stops_if_head_moves_during_preflight(self):
+        g = self.landed()
+        before = self.s.git(g.origin, "rev-parse", "main")
+        tip = self.s.git(g.repo, "rev-parse", "HEAD")
+        # The first remote read coincides with a local commit, after mw has selected the goal tip.
+        upload = self.s.root / "upload"
+        upload.write_text(f'#!/bin/sh\ngit -C {shlex.quote(str(g.repo))} commit --allow-empty -qm later || exit 1\n'
+                          'exec git-upload-pack "$@"\n')
+        upload.chmod(0o755)
+        self.s.git(g.repo, "config", "remote.origin.uploadpack", str(upload))
+        self.push(g, 3)
+        self.assertNotEqual(self.s.git(g.repo, "rev-parse", "HEAD"), tip)
+        self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), before)
+
     def test_superseded_supervisor_cannot_push_even_with_p5(self):
         g = self.landed()
         self.s.env.update(MW_ROLE="supervisor", PASEO_AGENT_ID="sup-old")
@@ -1313,9 +1335,16 @@ class Push(Case):
         self.s.git(g.repo, "merge", "-q", "mw/G01")
         self.assertIn("not READY_TO_LAND", self.push(g, 1))
         g.gate()
+        self.push(g, 1)  # The divergent merge on main has not been checked.
+        self.s.env.update(MW_ROLE="supervisor", PASEO_AGENT_ID="sup-1")
+        self.ok(self.s.mw("integrate", "G01", "--sync-base", cwd=g.gwt))
+        g.gate()
         self.s.commit(g.repo, {"conf.py": 'API_KEY = "sk-' + "a" * 40 + '"\n'})
+        self.s.git(g.gwt, "merge", "-q", "--ff-only", "main")
+        g.gate()
         self.assertIn("secret", self.push(g, 1))
-        self.s.git(g.repo, "reset", "-q", "--hard", "HEAD~1")
+        for wt in (g.repo, g.gwt):
+            self.s.git(wt, "reset", "-q", "--hard", "HEAD~1")
         self.assertIn("OK pushed", self.push(g, 0))
         self.assertEqual(self.s.git(g.repo, "ls-remote", "origin", "refs/heads/main").split()[0],
                          self.s.git(g.repo, "rev-parse", "HEAD"))

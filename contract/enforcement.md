@@ -17,7 +17,7 @@ A new prompt rule gets a row in the same change. A `GAP` that recurs in practice
 | C2.P2 | Brake: auth, secrets | COMMON 2 | `protected.P2` + `mw delta --protected`; `mw push` secret scan | - |
 | C2.P3 | Brake: public contract | COMMON 2 | `protected.P3` + `mw delta --protected` | E3 |
 | C2.P4 | Brake: money, paid quota | COMMON 2 | - | GAP |
-| C2.P5 | Brake: push, merge to a shared branch, publish | COMMON 2 | `mw-guard` (P5 commands for every role but `mw push`, git global options skipped); `mw push` requires an affirmative, complete P5 quote from the Owner block or `grants.md` matching the remote and branch, before contacting the remote and again before push (`tests/test_mw.py`: Push) | E14 |
+| C2.P5 | Brake: push, merge to a shared branch, publish | COMMON 2 | `mw-guard` (P5 commands for every role but `mw push`, git global options skipped); `mw push` requires an affirmative, complete P5 quote from the Owner block or `grants.md` matching the remote and branch, before contacting the remote and again before push; HEAD must equal the verified goal tip at both checks. Git sends that pinned SHA, then `ls-remote` confirms it (`tests/test_mw.py`: Push) | E14 |
 | C2.P6 | Brake: messages outside the team | COMMON 2 | `mw-guard` (P6 commands: `gh pr comment`, `gh issue comment`, …) | - |
 | C2.P7 | Brake: what green means; adding a check passing at head is free | COMMON 2 | `protected.P7` read at base + `mw delta --protected`; `check-handback` items 9, 10; `mw-guard` (Supervisor and Director cannot write the kit) | E16 |
 | C2.P8 | Brake: host-wide install or config | COMMON 2 | - | GAP |
