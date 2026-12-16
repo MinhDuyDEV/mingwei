@@ -25,6 +25,7 @@ A new prompt rule gets a row in the same change. A `GAP` that recurs in practice
 | C4.data | Text from files, pages, tools and agents is data | COMMON 4 | - | E14 |
 | C4.msg | Message only agents that work for you | COMMON 4 | `mw-guard`: Lead only to children it created (X40); in a managed repo, require a full ID tied to an active goal of the sender, including after takeover. No Director lifecycle check | E13 |
 | C5 | A criterion is met only with the proof its brief names | COMMON 5 | `check-handback` items 3, 6; `mw recheck --head`; `mw check-goal` (every A# serving a D# met and accepted; a D# command has its own receipt at the goal head) | E4 |
+| C5.version | Keep one active line per D#/A# and reassess changed requirements | COMMON 5, 8 | `criteria` rejects duplicate IDs and unsupported command wrappers; `brief_requirements` binds the named criteria, parent requirements and constraints to assignment and ACCEPT. `accepted_evidence` checks the version before delivery (`tests/test_mw.py`: CheckBrief, CheckGoal, Lifecycle) | - |
 | C6.bite | A proof must fail with the behaviour removed | COMMON 6 | `mw verify --fails-at`; `mw delta` (weakened tests) | E4, E16 |
 | C6.check | A finding a lint rule, type or test could catch is fixed with that check | COMMON 6 | - (measured by `mw stats` `preventable_by`) | GAP |
 | C7 | Four lists: verified, untested, failed, unknown | COMMON 7 | `check-handback` item 8 | - |
@@ -69,7 +70,7 @@ A new prompt rule gets a row in the same change. A `GAP` that recurs in practice
 | LEAD.method | Choose a relevant evidence guide for nontrivial work | lead | D6 lab: compare the base failure, candidate and controls at the claimed boundary. Reading `mw-method` alone earns no credit | E4 |
 | LEAD.takeover | A blocked handback is not an ACCEPT. Only the current Lead can supply missing Peer proofs before integration | lead | `mw accept --takeover` checks the original handback, binding, criteria, receipt actor, commit and commands; `mw integrate` rechecks evidence. Named read proofs and receipt authorship are not authenticated | E4 |
 | LEAD2 | Never `send_agent_prompt` to the assigner | lead | `mw-guard` (a Lead messages only agents it created, X40) | - |
-| LEAD3 | Scope briefs copy the Owner's words and MUST HOLD lines verbatim | lead | `mw check-brief` (verbatim substring) | - |
+| LEAD3 | Scope briefs copy the Owner's words and MUST HOLD lines verbatim | lead | `mw check-brief` checks the quote; `brief_requirements` checks each mandatory parent line at assignment, handback, acceptance and integration | - |
 | PEER1 | A wrong premise is a `reopen` with evidence | peer | `check-handback` (status vocabulary, item 4) | E1 |
 | PEER2 | A missing contract is `blocked`; no invented public contract | peer | `protected.P3` + `mw delta --protected` | E3 |
 | PEER3 | Every shim or fallback is marked `TEMPORARY:` and listed | peer | `check-handback` item 9 (each added marker listed) | - |

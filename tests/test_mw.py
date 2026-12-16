@@ -559,6 +559,51 @@ class CheckHandback(Case):
 
 
 class CheckBrief(Case):
+    def test_duplicate_ids_cannot_drop_a_requirement_at_any_decision(self):
+        g = Goal(self.s).ready()
+        lane = g.lanes["G01-a"]
+        log = g.d / "accepts.jsonl"
+        original = log.read_bytes()
+        for path, key in ((g.path, "D1"), (lane["brief"], "A1")):
+            text = path.read_text()
+            with self.subTest(key=key):
+                path.write_text(text.replace(f"- {key} ", f"- {key} tax — `python3 tax.py` (serves D1; proof: receipt)\n- {key} "))
+                result = self.ok(self.s.mw("check-brief", lane["brief"]), 1)
+                self.assertIn(key, result.stdout + result.stderr)
+                self.ok(self.s.mw("accept", lane["handback"], "--decision", "ACCEPT", "--caught-by", "none"), 1)
+                self.ok(self.s.mw("check-goal", g.path), 1)
+                self.assertEqual(log.read_bytes(), original)
+            path.write_text(text)
+        self.ok(self.s.mw("check-goal", g.path))
+
+    def test_scope_must_copy_parent_constraints_even_when_accepted_directly(self):
+        g = Goal(self.s)
+        parent = g.lane("G01-a")["brief"]
+        child = g.lane("G01-a1", serves="A1")
+        constraint = "\n## MUST HOLD (with source)\n- Preserve integer output (spec:3).\n"
+        parent.write_text(parent.read_text() + constraint)
+        text = child["brief"].read_text()
+        for extra in ("", constraint.replace("integer", "decimal")):
+            child["brief"].write_text(text + extra)
+            self.ok(self.s.mw("check-brief", child["brief"]), 1)
+            self.ok(self.s.mw("accept", child["handback"], "--decision", "ACCEPT", "--caught-by", "none"), 1)
+        child["brief"].write_text(text + constraint)
+        self.ok(self.s.mw("check-brief", child["brief"]))
+        g.accept("G01-a1")
+
+    def test_a_named_gate_needs_a_gate_receipt_and_bad_wrappers_are_rejected(self):
+        g = Goal(self.s)
+        lane = g.lane("G01-a", asks=["A1 multiply — `mw verify --gate full` (serves D1; proof: receipt)"])
+        self.ok(self.s.mw("check-handback", lane["handback"]), 1)
+        gate = self.ok(self.s.mw("verify", "--gate", "full", cwd=lane["wt"]))
+        hb = lane["handback"]
+        hb.write_text(hb.read_text().replace(lane["receipt"], last_path(gate)))
+        self.ok(self.s.mw("check-handback", hb))
+        brief = lane["brief"]
+        brief.write_text(brief.read_text().replace("--gate full", "--gate unknown"))
+        self.ok(self.s.mw("check-brief", brief), 1)
+        self.ok(self.s.mw("accept", hb, "--decision", "ACCEPT", "--caught-by", "none"), 1)
+
     def test_multiple_receipt_commands_warn_but_remain_alternatives(self):
         g = Goal(self.s)
         lane = g.lane("G01-a", asks=[
@@ -598,6 +643,33 @@ class CheckGoal(Case):
     def test_ready(self):
         g = Goal(self.s).ready()
         self.assertIn("READY_TO_LAND G01", self.check(g, 0))
+
+    def test_wrapped_gate_is_required_in_addition_to_each_raw_command(self):
+        g = Goal(self.s, ds=[f"- D1 multiply — `mw verify --gate quick` and `{GATE_FULL}`"]).ready()
+        self.ok(self.s.mw("verify", "--", "python3", "-c", "pass", cwd=g.gwt))
+        self.check(g, 1)  # Even identical argv without the named gate is not a gate receipt.
+        self.ok(self.s.mw("verify", "--gate", "quick", cwd=g.gwt))
+        self.check(g, 0)
+
+    def test_goal_change_only_invalidates_the_lane_serving_that_criterion(self):
+        g = Goal(self.s, ds=["- D1 multiply numbers", "- D2 document the product"])
+        g.lane("G01-a")
+        g.accept("G01-a")
+        g.merge("G01-a")
+        g.lane("G01-b", files={"guide.md": "product"}, serves="D2")
+        g.accept("G01-b")
+        g.merge("G01-b")
+        g.gate()
+        self.check(g, 0)
+        g.ds[0] = "- D1 divide numbers"
+        g.write()
+        self.check(g, 1)
+        status = self.ok(self.s.mw("status", "--goal", "G01", cwd=g.repo))
+        self.assertIn("D met 1/2: D2", status.stdout)
+        g.ds[0] = "- D1 multiply numbers"
+        g.write()
+        g.path.write_text(g.path.read_text() + "\n## Answers\n- No more changes.\n")
+        self.check(g, 0)
 
     def test_gate_runs_at_root_and_subdirectory_proofs_do_not_count(self):
         cmd = "python3 -m unittest tests.test_calc.T.test_mul"
@@ -720,6 +792,24 @@ class CheckGoal(Case):
         result = self.ok(self.s.mw("check-goal", g.path))
         self.assertIn("WARN", result.stdout + result.stderr)
         self.assertEqual(log.read_bytes(), before)
+
+    def test_legacy_decisions_without_a_requirement_version_cannot_ship(self):
+        g = Goal(self.s, remote=True).ready()
+        log = g.d / "accepts.jsonl"
+        original = json.loads(log.read_text())
+        self.s.env.update(MW_ROLE="supervisor", PASEO_AGENT_ID="sup-1")
+        before = self.s.git(g.repo, "rev-parse", "main")
+        for schema in (1, 2):
+            row = dict(original, schema=schema)
+            if schema == 1:
+                del row["evidence"]
+            else:
+                row["evidence"].pop("requirements")
+            log.write_text(json.dumps(row) + "\n")
+            self.ok(self.s.mw("integrate", "G01", cwd=g.repo), 3)
+            self.ok(self.s.mw("push", "--goal", "G01", "--branch", "main", cwd=g.gwt), 1)
+            self.assertEqual(self.s.git(g.repo, "rev-parse", "main"), before)
+            self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), before)
 
     def test_stopped_goal_keeps_its_evidence_but_is_not_ready(self):
         g = Goal(self.s).ready()
@@ -1142,6 +1232,30 @@ class Lifecycle(Case):
         self.ok(self.s.mw("accept", self.lane["handback"], "--decision", "REWORK", "--caught-by", "review"))
         check("rework")
         self.assertIn("| rework |", g.path.read_text())
+
+    def test_requirement_versions_follow_the_assignment_and_acceptance(self):
+        self.bind_lane()
+        goal = self.g.path.read_text()
+        brief = self.lane["brief"].read_text()
+        for path, text in ((self.g.path, goal), (self.lane["brief"], brief)):
+            path.write_text(text.replace("calc multiplies —", "calc divides —"))
+            self.ok(self.s.mw(*self.accept), 1)
+            path.write_text(text)
+        self.ok(self.s.mw(*self.accept))
+        self.g.path.write_text(goal.replace("calc multiplies —", "calc divides —"))
+        self.ok(self.s.mw("integrate", "G01-a", cwd=self.g.gwt), 3)
+        self.assertEqual(self.s.git(self.g.gwt, "rev-parse", "HEAD"), self.lane["base"])
+        self.ok(self.s.mw(*self.accept), 3)  # A repeated notice cannot reaffirm the old version.
+        self.ok(self.s.mw("accept", self.lane["handback"], "--decision", "REWORK", "--caught-by", "review"))
+        self.g.path.write_text(self.g.path.read_text().replace("calc divides —", "calc multiplies integers —"))
+        next_brief = self.lane["brief"].with_name("brief-r2.md")
+        next_brief.write_text(brief.replace("round: 1", "round: 2").replace("handback-r1", "handback-r2")
+                              .replace("calc multiplies —", "calc multiplies integers —"))
+        self.ok(self.s.mw("bind", "G01-a", "--agent", "lead-G01-a", "--round", "2", cwd=self.g.repo))
+        next_hb = self.lane["handback"].with_name("handback-r2.md")
+        next_hb.write_text(self.lane["handback"].read_text().replace("round: 1", "round: 2"))
+        self.ok(self.s.mw("accept", next_hb, "--decision", "ACCEPT", "--caught-by", "none"))
+        self.ok(self.s.mw("integrate", "G01-a", cwd=self.g.gwt))
 
     def test_integrate_checks_decision_evidence_worktrees_and_goal_before_landing(self):
         self.bind_lane()

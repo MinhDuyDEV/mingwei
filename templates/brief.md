@@ -15,7 +15,8 @@ handback: <absolute path>/lanes/G07-a/handback-r1.md
 - A2 … (serves D2; proof: read)
 <!-- proof: receipt (default) | read | gate.quick | gate.full | goal (every criterion of a Director's part) -->
 <!-- One line per A#. For a behavior check: input → expected result — `<command>` (serves D1; proof: receipt).
-     Multiple commands on one receipt A# are alternatives. Give each required command its own A#. -->
+     Multiple commands on one receipt A# are alternatives. Give each required command its own A#.
+     After binding, change criteria only in a new round. A scope copies each parent MUST HOLD line verbatim. -->
 ## MUST HOLD (with source)
 ## ALREADY DECIDED (with reason; reopen with evidence)
 ## Known facts (path:line or command)

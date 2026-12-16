@@ -133,7 +133,7 @@ Cần biết:
 - **Chỉ nói chuyện với Supervisor.** Nhắn thẳng Lead hay Peer làm lệch bản ghi.
 - Câu hỏi gửi bạn theo khuôn `decision-needed`, tối đa 15 dòng, có lựa chọn và đề xuất. Bạn trả lời Supervisor; nó ghi
   câu trả lời vào goal trước rồi mới chuyển xuống. Phần việc không bị câu hỏi chặn vẫn chạy tiếp.
-- Đổi tiêu chí xong giữa chừng: nói với Supervisor. Nó giữ dòng cũ, ghi dòng mới, và hỏi lane nào giữ, sửa hay huỷ.
+- Đổi tiêu chí giữa chừng: nói với Supervisor. Dòng cũ chuyển sang `History`; chỉ giữ một dòng hiện hành cho mỗi mã. Phần việc bị ảnh hưởng cần đánh giá lại trong vòng mới hoặc hủy theo quyết định của bạn.
 - Goal dài có **tick**: Supervisor tự thức dậy 30 phút một lần để kiểm, nghiệm thu và mở việc kế. Nó báo bạn khi hai tick
   liền không có gì chuyển động.
 

@@ -18,7 +18,9 @@ branch: mw/G07
 - D1 <observable> — `<command>` or <where to look>
 - D2 …
 <!-- If the assigner requires a behavior check on the merged result, name it here upfront.
-     Each command in backticks after the dash needs its own PASS at the goal branch head (mw check-goal). -->
+     Each command in backticks after the dash needs its own PASS at the goal branch head (mw check-goal).
+     One active line per D#. Move replaced lines to History; review affected lanes in a new round. -->
+## History (superseded criteria and the Owner's decision)
 ## Not allowed
 P1–P8 outside Granted (default) · <extra>
 ## Granted

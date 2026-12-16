@@ -313,7 +313,8 @@ def parse_form(text):
         h = re.match(r"##\s+(.+?)\s*$", line)
         if h:
             current = h.group(1).split("(", 1)[0].strip().lower()
-            sections[current] = []
+            if current not in ("done when", "must hold", "criteria") or current not in sections:
+                sections[current] = []
         elif current is not None and line.strip():
             sections[current].append(line.rstrip())
     return front, sections
@@ -338,36 +339,53 @@ def entries(lines):
     return out
 
 
+class CriterionError(ValueError):
+    """An ambiguous requirement must not silently become an easier one."""
+
+
 def commands_in(text):
-    """argv of each command in backticks after the last dash of a criterion line."""
+    """Raw commands and named gates in the proof part of a criterion."""
     check = re.split(r"\s[—–]\s", text)[-1]
-    found = []
+    commands, gates = [], []
+    if check.count("`") % 2:
+        raise CriterionError(f"unclosed backtick in {check}")
     for span in re.findall(r"`([^`]+)`", check):
+        if re.fullmatch(r"<.*>", span.strip()):
+            continue
         try:
             argv = shlex.split(span)
-        except ValueError:
-            continue
+        except ValueError as e:
+            raise CriterionError(f"invalid command `{span}`: {e}") from e
         if argv[:2] == ["mw", "verify"]:
-            argv = argv[argv.index("--") + 1:] if "--" in argv else []
-        if argv and not re.match(r"^<.*>$", span.strip()):
-            found.append(argv)
-    return found
+            if len(argv) == 4 and argv[2] == "--gate" and argv[3] in ("quick", "full"):
+                gates.append(argv[3])
+                continue
+            if "--" not in argv or argv[-1] == "--" or "--gate" in argv[:argv.index("--")]:
+                raise CriterionError(f"unsupported `{span}`; use `mw verify --gate quick` or give the raw command")
+            argv = argv[argv.index("--") + 1:]
+        if argv:
+            commands.append(argv)
+    return commands, gates
 
 
 def criteria(lines, letter):
-    """{X#: {text, serves, proof, commands}} from a goal's D# or a brief's A# lines."""
-    found = {}
-    for line in lines:
+    """Index the active Done when entries. Never let a second definition replace the first."""
+    found, positions = {}, {}
+    for number, line in enumerate(lines, 1):
         m = re.match(rf"[-*]\s*({letter}\d+)\b[:.]?\s*(.*)$", line.strip())
         if not m:
-            continue
-        rest = m.group(2)
+            raise CriterionError(f"Done when entry {number} must be one {letter}# per line: {line}")
+        key, rest = m.groups()
+        if key in positions:
+            raise CriterionError(f"duplicate {key} in Done when entries {positions[key]} and {number}")
+        positions[key] = number
         meta = re.search(r"\(([^()]*\b(?:serves|proof)\b[^()]*)\)\s*$", rest)
         body = rest[:meta.start()] if meta else rest
         info = meta.group(1) if meta else ""
         proof = re.search(r"proof:\s*([\w.]+)", info)
-        found[m.group(1)] = {"text": body.strip(), "serves": re.findall(r"\b([DA]\d+)\b", info.split("proof")[0]),
-                             "proof": proof.group(1) if proof else "receipt", "commands": commands_in(body)}
+        commands, gates = commands_in(body)
+        found[key] = {"text": body.strip(), "serves": re.findall(r"\b([DA]\d+)\b", info.split("proof")[0]),
+                      "proof": proof.group(1) if proof else "receipt", "commands": commands, "gates": gates}
     return found
 
 
@@ -415,6 +433,37 @@ def parent_of(brief_path, front):
     if m:
         return latest_brief(d / "lanes" / m.group(1))
     return None
+
+
+def brief_requirements(path, front, sections, parent=None):
+    """Version only the assigned criteria, the parent criteria they serve and mandatory constraints."""
+    asks = criteria(sections.get("done when", []), "A")
+    parent_path = parent_of(path, front)
+    if parent is None:
+        if not parent_path or not parent_path.is_file():
+            raise CriterionError(f"no goal or lane brief found for {front.get('id')} ({parent_path})")
+        parent = read_form(parent_path)[1]
+    scope = SCOPE_ID.fullmatch(front["id"])
+    defined = criteria(parent.get("done when", []), "A" if scope else "D")
+    required = {}
+    if not asks:
+        raise CriterionError("Done when lists no A# criterion")
+    for key, ask in asks.items():
+        if ask["proof"] not in PROOFS or ask["proof"] == "goal":
+            raise CriterionError(f"{key}: unsupported repository proof {ask['proof']}")
+        if not ask["serves"]:
+            raise CriterionError(f"{key} names no criterion it serves")
+        for target in ask["serves"]:
+            if target not in defined:
+                raise CriterionError(f"{key} serves {target}, which {parent_path.name} does not define")
+            required[target] = defined[target]
+    constraints = sections.get("must hold", [])
+    inherited = parent.get("must hold", []) if scope else []
+    for line in inherited:
+        if line.strip().lower() not in ("none", "- none") and line not in constraints:
+            raise CriterionError(f"missing verbatim MUST HOLD from {parent_path.name}: {line}")
+    version = json.dumps([asks, required, constraints, inherited], sort_keys=True).encode()
+    return asks, parent, hashlib.sha256(version).hexdigest()
 
 
 def resolve_path(text):
@@ -991,12 +1040,12 @@ LINTS = [
 ]
 
 
-def cmd_check_brief(a):
-    front, sections = read_form(a.file)
+def check_brief(file):
+    front, sections = read_form(file)
     problems, warnings = [], []
     if front.get("repo"):
-        print(f"FAIL: {a.file}\n  - a Director's part brief (repo: …) needs slice 2 of the kit; not built yet")
-        return FAIL
+        print(f"FAIL: {file}\n  - a Director's part brief (repo: …) needs slice 2 of the kit; not built yet")
+        return None
     for key in ("id", "round", "base", "branch", "worktree", "handback"):
         if not front.get(key) or re.match(r"^<.*>$", front.get(key, "")):
             problems.append(f"the front matter has no {key}")
@@ -1011,28 +1060,18 @@ def cmd_check_brief(a):
     if front.get("handback") and rnd.isdigit() and not front["handback"].endswith(f"handback-r{rnd}.md"):
         problems.append(f"handback should end with handback-r{rnd}.md")
     wt = front.get("worktree", "")
-    where = wt if is_git(wt) else repo_of_file(a.file)[2]
+    where = wt if is_git(wt) else repo_of_file(file)[2]
     if front.get("base") and where and is_git(where) and not sha(where, front["base"]):
         problems.append(f"base {front['base']} is not a commit in {where}")
-    crits = criteria(sections.get("done when", []), "A")
-    if not crits:
-        problems.append("Done when lists no A# criterion")
-    parent_path = parent_of(a.file, front)
-    parent_front, parent_sections = read_form(parent_path) if parent_path and parent_path.exists() else ({}, {})
-    if parent_path is None or not parent_path.exists():
-        problems.append(f"no goal or lane brief found for {bid} ({parent_path}): Owner words and Granted cannot be checked")
-    parent_ds = set(criteria(parent_sections.get("done when", []), "D" if LANE_ID.match(bid) else "A"))
+    parent_path = parent_of(file, front)
+    try:
+        crits, parent_sections, version = brief_requirements(file, front, sections)
+    except CriterionError as e:
+        print(f"FAIL: {file}: {e}")
+        return None
     for aid, c in sorted(crits.items()):
-        if c["proof"] not in PROOFS:
-            problems.append(f"{aid}: proof {c['proof']} is not one of {', '.join(PROOFS)}")
-        elif c["proof"] == "goal":
-            problems.append(f"{aid}: proof: goal belongs to a Director's part brief")
-        elif c["proof"] == "receipt" and len(c["commands"]) > 1:
+        if c["proof"] == "receipt" and len(c["commands"]) + len(c["gates"]) > 1:
             warnings.append(f"{aid}: these commands are alternatives; use separate A# criteria if all are required")
-        if not c["serves"]:
-            problems.append(f"{aid} names no D# (or lane A#) it serves: `(serves D1; proof: receipt)`")
-        elif parent_ds and not set(c["serves"]) & parent_ds:
-            problems.append(f"{aid} serves {', '.join(c['serves'])}, which {parent_path.name} does not define")
     # C1: the Owner's words travel verbatim; LEAD3: scope briefs copy them
     mine = quoted(sections.get("from the owner", []))
     theirs = " ".join(quoted(parent_sections.get("from the owner", [])))
@@ -1048,7 +1087,7 @@ def cmd_check_brief(a):
         if line not in granted:
             problems.append(f"Granted line not found verbatim in {parent_path.name if parent_path else 'the goal'}'s "
                             f"Granted (delegation never widens authority): {line[:80]}")
-    text = Path(a.file).read_text()
+    text = Path(file).read_text()
     body = "\n".join("\n".join(v) for k, v in sections.items() if k not in ("from the owner", "previous rounds", "answers"))
     for pattern, why in LINTS:
         hit = pattern.search(body if pattern.pattern != "^```" else text)
@@ -1057,10 +1096,14 @@ def cmd_check_brief(a):
     for w in warnings:
         print(f"WARN {w}")
     if problems:
-        print(f"FAIL: {a.file}\n  - " + "\n  - ".join(problems))
-        return FAIL
-    print(f"OK {a.file} ({bid} r{rnd}, {len(crits)} criteria)")
-    return PASS
+        print(f"FAIL: {file}\n  - " + "\n  - ".join(problems))
+        return None
+    print(f"OK {file} ({bid} r{rnd}, {len(crits)} criteria)")
+    return version
+
+
+def cmd_check_brief(a):
+    return PASS if check_brief(a.file) else FAIL
 
 
 # ---------------------------------------------------------------- check-handback (§10.2)
@@ -1103,7 +1146,12 @@ def handback_problems(path, brief_path=None, evidence=None, takeover=None):
     if git_code(wt, "merge-base", "--is-ancestor", base, head) != 0:
         problems.append(f"base {base[:12]} is not an ancestor of head {head[:12]}")
 
-    asks = criteria(bsections.get("done when", []), "A")
+    asks, _, version = brief_requirements(brief_path, bfront, bsections)
+    binding = task_binding(repo_of_file(brief_path)[1], bfront["id"])
+    if binding and binding.get("requirements") != version:
+        problems.append("requirements changed since assignment; review the brief in a new round")
+    if evidence is not None:
+        evidence["requirements"] = version
     got, bad = handback_criteria(sections.get("criteria", []))
     for line in bad:
         problems.append(f"a Criteria line is not `- A<n>: met|not_met|not_checked — …`: {line[:80]}")
@@ -1121,7 +1169,7 @@ def handback_problems(path, brief_path=None, evidence=None, takeover=None):
     rid = repo_id_at(wt)
     for aid, states in sorted(got.items()):
         state, proof = states[0]
-        ask = asks.get(aid, {"proof": "receipt", "commands": []})
+        ask = asks.get(aid, {"proof": "receipt", "commands": [], "gates": []})
         if state != "met":
             if not proof:
                 problems.append(f"{aid} is {state} with no reason")
@@ -1159,8 +1207,11 @@ def handback_problems(path, brief_path=None, evidence=None, takeover=None):
                 why.append(f"the brief asks gate {name}, the receipt ran `{shlex.join(r.get('argv') or [])}`")
             elif not line or shlex.split(line) != r.get("argv"):
                 why.append(f"it ran `{shlex.join(r.get('argv') or [])}`, gate.{name} at base is `{line}`")
-        elif r and ask["commands"] and r.get("argv") not in ask["commands"]:
-            why.append(f"it ran `{shlex.join(r.get('argv') or [])}`, the brief asks `{shlex.join(ask['commands'][-1])}`")
+        elif r and (ask["commands"] or ask["gates"]) and r.get("argv") not in ask["commands"]:
+            name = (r.get("gate") or {}).get("name")
+            if name not in ask["gates"] or not gate_lines.get(name) or shlex.split(gate_lines[name]) != r["argv"]:
+                options = [shlex.join(cmd) for cmd in ask["commands"]] + ["gate." + n for n in ask["gates"]]
+                why.append(f"it ran `{shlex.join(r.get('argv') or [])}`, the brief asks `{'` or `'.join(options)}`")
         if why:
             problems.append(f"{aid}: receipt {where}: " + "; ".join(why))
     if status == "completed" and any(s[0][0] != "met" for s in got.values()):
@@ -1235,7 +1286,7 @@ def accepts_of(d):
     return read_jsonl(Path(d) / "accepts.jsonl", decisions=True)
 
 
-def accepted_evidence(row, brief, *, archived):
+def accepted_evidence(row, brief, *, archived, parent=None):
     """Check the acceptance record and return only the documents whose bytes were verified."""
     evidence = row.get("evidence")
     if not isinstance(evidence, dict):
@@ -1250,6 +1301,9 @@ def accepted_evidence(row, brief, *, archived):
     try:
         path = str(brief)
         documents[path] = evidence_text(path, files)
+        version = brief_requirements(brief, *parse_form(documents[path]), parent=parent)[2]
+        if version != evidence.get("requirements"):
+            return "requirements changed or not versioned; reassess in a new round", documents
         for path in (str(request), str(report)):
             if files[path] is not None:
                 evidence_text(path, files)
@@ -1285,7 +1339,7 @@ def lane_progress(row, last, checkout, tip):
     return status or "?", merged
 
 
-def goal_state(goal_path):
+def goal_state(goal_path, *, delivery=False):
     """Everything check-goal and status --goal need: {front, ds: {D#: {...}}, lanes: [...], gate, tip, problems}."""
     front, sections = read_form(goal_path)
     rid, d, checkout = repo_of_file(goal_path)
@@ -1309,7 +1363,11 @@ def goal_state(goal_path):
         return state
     state["tip"] = tip
     goal_base = git(checkout, "merge-base", tip, base_ref).strip()
-    ds = criteria(sections.get("done when", []), "D")
+    try:
+        ds = criteria(sections.get("done when", []), "D")
+    except CriterionError as e:
+        state["problems"].append(str(e))
+        return state
     if not ds:
         state["problems"].append("Done when lists no D#")
     table_rows = {r.get("lane", ""): r for r in table(sections.get("lanes", []))}
@@ -1338,9 +1396,12 @@ def goal_state(goal_path):
         documents = None
         if status != "cancelled" and last.get("decision") == "ACCEPT":
             if last.get("schema", 1) == 1 and "evidence" not in last:
-                print(f"WARN {lid} r{rnd}: legacy ACCEPT; evidence integrity unverified", file=sys.stderr)
+                warning = f"{lid} r{rnd}: legacy ACCEPT; unversioned evidence is for history only"
+                print(f"WARN {warning}", file=sys.stderr)
+                if delivery:
+                    state["problems"].append(warning)
             else:
-                issue, documents = accepted_evidence(last, brief, archived=True)
+                issue, documents = accepted_evidence(last, brief, archived=True, parent=sections)
                 if issue:
                     state["problems"].append(f"{lid} r{rnd}: {issue}")
         if documents is not None:
@@ -1348,8 +1409,13 @@ def goal_state(goal_path):
         else:
             bsections = read_form(brief)[1] if brief and brief.is_file() else {}
         status, merged = lane_progress(row, last, checkout, tip)
+        try:
+            asks = criteria(bsections.get("done when", []), "A") if status != "cancelled" else {}
+        except CriterionError as e:
+            state["problems"].append(f"{lid}: {e}")
+            asks = {}
         lane = {"id": lid, "status": status, "round": rnd, "owner": row.get("owner", ""),
-                "asks": criteria(bsections.get("done when", []), "A"), "met": {}, "merged": merged,
+                "asks": asks, "met": {}, "merged": merged,
                 "decision": last.get("decision")}
         if lane["decision"] == "ACCEPT":
             hb = Path(last.get("handback") or d / "lanes" / lid / f"handback-r{rnd}.md")
@@ -1377,6 +1443,7 @@ def goal_state(goal_path):
         label = f"gate.{gate} (`{shlex.join(argv)}`)" if gate else f"`{shlex.join(argv)}`"
         return None, f"no PASS receipt of {label} at {branch} {tip[:12]}{reason}"
 
+    gates = config_at(checkout, goal_base).get("gate", {})
     for did, dc in sorted(ds.items(), key=lambda kv: int(kv[0][1:])):
         why = []
         serving = [(l, aid) for l in lanes if l["status"] != "cancelled"
@@ -1397,8 +1464,15 @@ def goal_state(goal_path):
             _, missing = proof_for(argv)
             if missing:
                 why.append(missing)
+        for name in dc["gates"]:
+            if not gates.get(name):
+                why.append(f"no gate.{name} at {goal_base[:12]}")
+                continue
+            _, missing = proof_for(shlex.split(gates[name]), name)
+            if missing:
+                why.append(missing)
         state["ds"][did] = {"text": dc["text"], "missing": why, "lanes": sorted({l["id"] for l, _ in serving})}
-    full = config_at(checkout, goal_base).get("gate", {}).get("full")
+    full = gates.get("full")
     if not full:
         state["gate"] = f"no gate.full in .mingwei.json at {goal_base[:12]}"
     else:
@@ -1544,11 +1618,11 @@ def cmd_bind(a):
             die("not the latest brief", BLOCKED)
         front = read_form(brief)[0]
         branch = f"mw/{task}" if scope else row.get("branch")
-        if (front.get("id") != task or front.get("round") != str(rnd) or front.get("branch") != branch
-                or cmd_check_brief(argparse.Namespace(file=brief)) != PASS):
+        version = check_brief(brief)
+        if (front.get("id") != task or front.get("round") != str(rnd) or front.get("branch") != branch or not version):
             die("need a valid matching brief", BLOCKED)
         prior = task_binding(d, task)
-        binding = {"agent": a.agent, "round": rnd, "by": actor}
+        binding = {"agent": a.agent, "round": rnd, "by": actor, "requirements": version}
         if scope:
             binding["parentRound"] = parent["round"]
             if prior and (prior["by"] != actor or prior.get("parentRound") != parent["round"]):
@@ -1705,14 +1779,17 @@ def cmd_accept(a):
                     die("use --takeover A1=receipt:PATH or A2=read:PATH:LINE once per unchecked criterion")
                 takeover[aid] = proof
             row["takeover"] = takeover
-        decisions = accepts_of(d)
+        prior = [r for r in accepts_of(d) if r.get("id") == lid and str(r.get("round")) == front["round"]]
         if a.once:
             if not head:
                 die("a notice needs a known handback commit", BLOCKED)
-            prior = [r for r in decisions if r.get("id") == row["id"] and str(r.get("round")) == front["round"]]
             if any(r.get("head") == row["head"] for r in prior):
                 if prior[-1].get("head") != row["head"] or prior[-1].get("decision") != a.decision:
                     die("notice conflicts with a later or different decision; review it explicitly", BLOCKED)
+                if a.decision == "ACCEPT":
+                    issue, _ = accepted_evidence(prior[-1], brief, archived=True)
+                    if issue:
+                        die(issue, BLOCKED)
                 print(f"already recorded {a.decision} {row['id']} r{row['round']} {row['head'][:12]}")
                 return PASS
         # A replay needs no live worktree. Every new ACCEPT does, including a deliberate revision.
@@ -1723,11 +1800,14 @@ def cmd_accept(a):
             checked = check_handback(handback, brief, evidence, takeover)
             if checked is None:
                 return FAIL
+            if any(r.get("decision") == "ACCEPT" and r.get("evidence", {}).get("requirements") != evidence["requirements"]
+                   for r in prior):
+                die("requirements changed since acceptance; use a new round", BLOCKED)
             checked_front, checked_head, protected = checked
             if checked_front != front or checked_head != head:
                 die("handback changed during acceptance", BLOCKED)
             require_review(brief, rid, front, head, protected, files)
-            row.update(schema=2, evidence=evidence, binding=task_binding(d, lid))
+            row.update(schema=3, evidence=evidence, binding=task_binding(d, lid))
             issue, _ = accepted_evidence(row, brief, archived=False)
             if issue:
                 die(issue, BLOCKED)
@@ -1787,7 +1867,7 @@ def cmd_integrate(a):
                 return merge_local(goal["branch"], sha(checkout, f"refs/heads/{base}"))
             if os.path.realpath(toplevel(os.getcwd())) != os.path.realpath(checkout):
                 die("land only from the main checkout", BLOCKED)
-            state = goal_state(path)
+            state = goal_state(path, delivery=True)
             problems = goal_problems(state)
             if problems or sha(checkout, f"refs/heads/{goal['branch']}") != state.get("tip"):
                 die("goal not ready: " + "; ".join(problems or ["goal moved"]), BLOCKED)
@@ -2246,7 +2326,7 @@ def cmd_push(a):
               f'ask for a separate sentence: "push {a.remote} {branch}"')
         return BLOCKED
     problems = []
-    st = goal_state(path)
+    st = goal_state(path, delivery=True)
     missing = goal_problems(st)
     if missing:
         print("REFUSED push: mw check-goal is not READY_TO_LAND: " + "; ".join(missing[:3]))
@@ -2278,7 +2358,7 @@ def cmd_push(a):
     # Fetch and scanning can be slow. Do not send after a STOP, takeover or changed decision during preflight.
     with locked_goal(d, a.goal) as (_, current, current_sections):
         require_control(current, GOAL_ACTIVE + ["landed"])
-        latest = goal_state(path)
+        latest = goal_state(path, delivery=True)
         if ((current, current_sections) != (front, sections) or latest["tip"] != head or goal_problems(latest)
                 or push_grant(p5, current_sections, grants, a.remote, branch) != grant
                 or sha(root, "HEAD") != head or git(root, "status", "--porcelain")):
@@ -2641,5 +2721,8 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except CriterionError as e:
+        print(f"FAIL: {e}")
+        sys.exit(FAIL)
     except EvidenceError as e:
         die(str(e), BLOCKED)

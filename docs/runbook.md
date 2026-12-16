@@ -64,8 +64,12 @@ Với Supervisor:
   chạy (`system-design.md` §8.11).
 - Supervisor cần việc ở repo khác: nó không nhắn cho Supervisor của repo đó (`system-design.md` ADR-32) mà hỏi bạn. Bạn
   chọn: tự giao việc đó cho Supervisor của repo kia, hoặc bảo Director nhận goal (§6).
-- Đổi tiêu chí D# giữa chừng: nói với người nhận việc. Nó giữ dòng cũ, ghi dòng mới, và hỏi bạn lane nào giữ, sửa hay
-  huỷ (`system-design.md` §13).
+- Khi bạn đổi D#, chuyển dòng cũ sang `## History`, ghi quyết định và chỉ để một dòng hiện hành cho mỗi mã
+  trong `## Done when`. Những lane dùng tiêu chí đổi cần `REWORK`, brief vòng mới và nghiệm thu lại, hoặc hủy
+  theo quyết định của bạn. Không sửa phiếu đã nhận hoặc tự điền dấu băm vào hồ sơ cũ (`system-design.md` §13).
+- Viết `mw verify --gate quick` hoặc `mw verify --gate full` trong dấu backtick để yêu cầu đúng gate. Với D#,
+  mỗi lệnh phải đạt; trên cùng một A# dạng receipt, các lệnh là lựa chọn thay thế. Khi chia việc cho Peer,
+  sao chép nguyên từng dòng `MUST HOLD` của Lead, kể cả nguồn.
 
 ## 5. Dừng
 

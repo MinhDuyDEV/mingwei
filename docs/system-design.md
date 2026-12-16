@@ -751,11 +751,12 @@ Bạn        Supervisor                    Lead                          Peer
 
   Cộng một receipt `gate.full` PASS trên đỉnh `mw/G07`. D# nào không có lane thì báo thiếu, không tự coi là đạt.
   Lệnh của D# trùng một gate thì dùng lại PASS y hệt (§10), không chạy hai lần.
-- **Bằng chứng sau nghiệm thu** ([D5.3](d5-evidence.md)): mỗi `ACCEPT` mới (`schema: 2`) gắn SHA-256 của
+- **Bằng chứng sau nghiệm thu** ([D5.3](d5-evidence.md)): mỗi `ACCEPT` mới (`schema: 3`) gắn SHA-256 của
   brief, phiếu, biên nhận A# và hai file review (`null` nếu không có). `status --goal`, `check-goal` và `push`
   chặn khi hồ sơ của lane hiện hành chưa hủy bị đổi hay mất. Giữ log, artifact và đầu vào ngoài worktree đến
   khi push xong. Khi worktree đã dọn, không cần đầu vào trong cây cho biên nhận đã nhận và khớp dấu băm.
-  Không đổi tiêu chuẩn kiểm gate của goal. Với `ACCEPT` cũ chưa có dấu băm chỉ cảnh báo, không sửa lịch sử.
+  `schema: 3` thêm `evidence.requirements` (§13). Hồ sơ đời 1 không có dấu băm vẫn đọc được với cảnh báo;
+  đời 2 thiếu phiên bản yêu cầu phải xét lại. Không tích hợp hay push dựa trên hồ sơ thiếu phiên bản. Không ghi bù lịch sử.
 - **Tích hợp:** sau khi ghi ACCEPT, chạy `mw integrate G07-a1` ở nhánh lane hoặc `mw integrate G07-a` ở nhánh goal.
   Dùng SHA đã nghiệm thu, không gộp theo tên nhánh có thể dịch chuyển. Cần đúng phân công và người đã ghi quyết định,
   bằng chứng còn nguyên và hai worktree sạch. Hồ sơ cũ thiếu phân công cần nghiệm thu lại. Khi hai nhánh phân kỳ,
@@ -1339,8 +1340,14 @@ Phần:  như lane, bước cuối accepted → landed (theo Order, khi Director
   lại trạng thái sau khi gộp. `mw status --goal` và `--control` chỉ đọc: quyết định cuối đúng vòng và việc nhánh
   goal chứa SHA đã ACCEPT quyết định `accepted` hay `merged`, kể cả khi bảng cũ còn `staffed`. `blocked` và
   `cancelled` ghi rõ được giữ nguyên. `merged` không thay thế kiểm bằng chứng và gate tại `mw check-goal`.
-- **Bạn đổi D# giữa chừng:** Supervisor ghi dòng mới vào goal (giữ dòng cũ, ghi "thay bởi"), đánh dấu lane nào phục vụ D#
-  cũ, và hỏi bạn: giữ, sửa brief (round mới) hay huỷ lane đó. Lane đã `merged` không tự gỡ khỏi nhánh goal.
+- **Phiên bản yêu cầu:** mỗi mã có đúng một dòng trong `Done when`. Mỗi lệnh của D# cần PASS riêng, kể cả
+  `mw verify --gate quick` hay `mw verify --gate full`; trên một A# dạng receipt, các lệnh là lựa chọn thay thế.
+  Khi `bind`, `mw` lưu SHA-256 của A#, các tiêu chí cha được dẫn, loại bằng chứng, lệnh và ràng buộc `MUST HOLD`.
+  Scope phải chép nguyên từng dòng ràng buộc của lane. Không băm cả goal: cập nhật `Lanes` hay `Answers` không
+  làm thay đổi yêu cầu. `ACCEPT` ghi phiên bản đã xét; tích hợp và kiểm goal phải đối chiếu lại.
+- **Bạn đổi D# giữa chừng:** Supervisor chuyển dòng cũ và quyết định của bạn sang `History`, không giữ hai dòng
+  cùng mã trong `Done when`. Lane bị ảnh hưởng cần `REWORK`, giao và nghiệm thu lại ở vòng mới, hoặc huỷ theo
+  quyết định của bạn. Lane đã `merged` không tự gỡ khỏi nhánh goal.
 - **Huỷ hoặc bỏ goal:** `mw halt`; giữ nhánh `mw/G07*` và receipt; worktree chỉ archive sau `mw wt-check`; nhánh chỉ xoá
   khi bạn nói rõ (P1).
 

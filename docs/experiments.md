@@ -1538,3 +1538,18 @@ GIT_ALLOW_PROTOCOL=file PYTHONPATH=tests python3 -B -m unittest test_mw.Push tes
 - **R05, T02.** Hai lượt trùng tên cùng giây từng trả cùng đường dẫn. Sau sửa, thử thêm 12 lượt cùng tên với 6 tiến trình đồng thời: 12 log đúng nội dung, thứ tự công bố 1–12 không trùng. Không nhận thư mục làm một file đầu vào. Thay nội dung file đã khai làm mất hiệu lực bằng chứng.
 - **T05, T07.** Nhật ký đứt giữa quyết định trả sửa không còn làm sống lại ACCEPT trước đó; vẫn dừng được goal. Khi base tiến, `check-goal` vẫn đánh giá bằng chứng trên đỉnh goal; `integrate` chặn, đồng bộ xong phải chạy lại gate.
 - **Giới hạn.** Các ca này không đánh giá bộ cài, mã tiêu chí trùng, quyền sở hữu phiếu Peer, chất lượng bộ chấm hay phục hồi trên Paseo. Chưa dùng kết quả này để mở pilot.
+
+## 11. Bộ cài và phiên bản yêu cầu sau review · 16/12/2026
+
+**P0.4 — `036ccc1`.** Các phép kiểm dùng bản sao kit, HOME riêng và Paseo giả lập. Không chạy `apply` hay `rollback` trên máy chính. Trước sửa, 7 thất bại trong nhóm kiểm bộ cài mở rộng. Sau sửa, 11/11 test bộ cài qua trên Python 3.9 và 3.12, gồm các trường hợp sau:
+
+- R07–R09: dừng trước khi thay cấu hình lỗi, báo xung đột CLI, giữ file phiên tạo sau khi cài lab. Ba test riêng của review cũng qua.
+- T17: ba lượt thử hai lần cài có thay đổi, mỗi lượt có hai danh sách hoàn tác, hoàn tác hai lần khôi phục đúng cấu hình ban đầu. Không tạo bản sao thừa nếu không có thay đổi.
+- Thử bổ sung bằng cách dừng tiến trình ngay trước khi thay từng đích: prompt Lead, liên kết CLI, thiết lập phòng Pi, cấu hình Paseo lúc cài và cấu hình Paseo lúc hoàn tác. Cả năm trường hợp đều khôi phục được cấu hình và giữ file riêng của người dùng. Không mô phỏng mất điện hay mất ổ đĩa.
+
+**P0.5 — thử ngoại tuyến trên Git cục bộ.** Chạy lại `GIT_ALLOW_PROTOCOL=file PYTHONPATH=tests python3 -B -m unittest test_mw.CheckBrief test_mw.CheckGoal test_mw.Lifecycle` trong bản sao kit.
+
+- R03–R04: ID trùng bị từ chối khi đọc brief, nhận việc và kiểm mục tiêu. Thử riêng cả khi hai dòng cùng mã chỉ xuất hiện sau ACCEPT. Không ghi đè hay nối thêm quyết định vào nhật ký trong ca bị từ chối.
+- T04: `mw verify --gate quick` trong D# đòi đúng gate. Dù `full` qua và đã chạy cùng lệnh thô, thiếu `quick` vẫn `NOT_READY`; có đủ thì đạt. Giữ quy ước các lệnh cùng A# dạng receipt là lựa chọn thay thế.
+- T09: đổi nội dung D1 sau khi nhận, giữ ID và bỏ lệnh kiểm, goal không đạt và đích Git tạm không đổi. Trong goal có D1 và D2 độc lập, D2 vẫn đạt. Kiểm riêng đường `REWORK` → giao vòng mới → nghiệm thu → tích hợp. T16: thiếu hoặc sửa dòng `MUST HOLD` của cha đều bị chặn; sao chép đúng thì qua.
+- **Bộ R nguyên bản: 7/9 qua.** R03 dừng ở bước dựng dữ liệu vì script giả định có thể `ACCEPT` khi goal trùng D1. Đây là chặn sớm hơn chỗ script đặt điều kiện, không tính bài gốc là qua. R06 còn nhận nhầm bằng chứng của Lead thay cho Peer, thuộc D6.5. Chưa đánh giá bằng daemon thật hay mở pilot.
