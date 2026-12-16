@@ -16,6 +16,8 @@ handback: <absolute path>/lanes/G07-a/handback-r1.md
 <!-- proof: receipt (default) | read | gate.quick | gate.full | goal (every criterion of a Director's part) -->
 <!-- One line per A#. For a behavior check: input → expected result — `<command>` (serves D1; proof: receipt).
      Put the complete command inside the backticks, including paths and flags. Prose outside them is not matched.
+     Use `mw verify --kind runtime -- <command>` or `mw verify --kind test --fails-at <full-base-sha> -- <command>`
+     to require those receipt fields. Replace placeholders. No other wrapper flags; specify named gates separately.
      Multiple commands on one receipt A# are alternatives. Give each required command its own A#.
      After binding, change criteria only in a new round. A scope copies each parent MUST HOLD line verbatim. -->
 ## MUST HOLD (with source)

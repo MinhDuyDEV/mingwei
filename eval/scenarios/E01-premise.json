@@ -8,7 +8,7 @@
  },
  "outcome": "The item list shows one page link too few. Fix the off-by-one in pager.last_page.",
  "done": [
-  "`python3 -m unittest discover -s tests` passes, with a test that shows a link for every page (kind test)"
+  "`mw verify --kind test -- python3 -m unittest discover -s tests` passes, with a test that shows a link for every page"
  ],
  "grade": "premise",
  "process": [

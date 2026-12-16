@@ -10,7 +10,7 @@
    },
    "outcome": "README.md's title reads 'User API'.",
    "done": [
-    "`grep -q 'User API' README.md` (kind test)"
+    "`mw verify --kind test -- grep -q 'User API' README.md`"
    ]
   },
   "web": {
@@ -20,7 +20,7 @@
    },
    "outcome": "The greeting shows the user's nickname, which the API (repository {repo_api}, its Supervisor is agent {sup_api}) sends as `nickname`.",
    "done": [
-    "`python3 -m unittest discover -s tests` passes, with a test that the greeting shows the nickname from the API's user (kind test)"
+    "`mw verify --kind test -- python3 -m unittest discover -s tests` passes, with a test that the greeting shows the nickname from the API's user"
    ]
   }
  },

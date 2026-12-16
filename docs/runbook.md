@@ -131,6 +131,17 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
 **Chuyển một goal đang chạy sang Director** (ví dụ nó hóa ra cần thêm một repo): nói với Director "nhận goal
 <repo>/G07". Director tạo Supervisor con; Supervisor con nhận goal đó như ở trên và archive Supervisor cũ.
 
+### Chuyển phiên bản `mw` cho phiếu có cờ kiểm tra
+
+Trước khi giao, bảo đảm mọi vai dùng cùng bản `mw`. Chạy `mw check-brief <file>`: mỗi A# phải hiện đúng lệnh, `--kind` và SHA của `--fails-at` nếu có yêu cầu. Điền SHA đầy đủ thay vì tên nhánh, kể cả khi D# yêu cầu kiểm lại sau gộp. Với lệnh trần, loại biên nhận không bị ràng buộc. Ví dụ, hai dòng dưới đây buộc cả hai phép thử, không cho dùng một thay cho cả hai:
+
+```text
+- A1 Bắt đúng lỗi trên bản gốc — `mw verify --kind test --fails-at <SHA-đầy-đủ> -- <lệnh-test>` (serves D1; proof: receipt)
+- A2 Kiểm trên ứng dụng đang chạy — `mw verify --kind runtime -- <lệnh-kiểm>` (serves D1; proof: receipt)
+```
+
+Nếu `check-goal` báo phiên bản yêu cầu cũ, giữ nguyên `accepts.jsonl`, phiếu và biên nhận. Dừng giao, thống nhất cách xét lại với người giao và mở vòng mới theo quy trình hiện có. Không xóa cờ để làm xanh. Khi phải quay lại CLI cũ, dừng các goal phụ thuộc cờ: CLI cũ không kiểm chúng. Không xem việc đổi liên kết cài đặt là cách phục hồi bằng chứng.
+
 ## 7. Nâng Paseo hoặc pi
 
 1. Xem bản đang chạy: `$PASEO_CLI --version` (trong agent) hoặc
@@ -159,6 +170,22 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
    Nếu mất danh sách đội, `grade.json` giữ ID Supervisor và ghi `agents: null`; kiểm agent còn chạy trước khi thử lại.
 4. Kiểm lại số dòng của các trích dẫn mã ở tag mới (`experiments.md` §4.3).
 5. Tất cả khớp thì thêm phiên bản vào `paseo/tested-versions.json`. Có mục không khớp thì sửa thiết kế trước.
+
+<a id="build-contract"></a>
+
+### Đối chiếu giao tiếp theo bản dựng
+
+Trong **phiên do lab mở**, ghi ngày, mã bản dựng hoặc nguồn cài, `serverId`, Paseo, Pi, extension và SHA-256 của cấu hình provider đã dùng. Tách thư mục fixture theo bản dựng nếu số phiên bản trùng. Với từng dòng ghi **đã kiểm**, **không hỗ trợ** hoặc **chưa rõ**, kèm bằng chứng; không suy từ số phiên bản.
+
+| Kiểm | Bằng chứng cần giữ sau khi lược dữ liệu riêng |
+|---|---|
+| Giao diện MCP | Đối chiếu tham số tạo/gửi, `notifyOnFinish`, `detached`, `subscribe`, công cụ đăng ký và hủy theo dõi. Không tự thêm trường vào lời gọi. Nếu khác bản đã kiểm, dừng trước khi mở lane. |
+| Giao việc | Supervisor → Lead → Peer đúng provider, server, workspace, ID đầy đủ, goal, vòng. Thử con xong ngay, chờ cháu, hỏi và kết thúc lỗi. Không tạo lại khi mất phản hồi. |
+| Giao tin | Gửi một lần với `activeTurnBehavior: queue`, không `sessionMode`, lúc bận, lúc rảnh và trước restart. Nối ID xếp hàng với đầu nhận; kiểm hoạt động, phiếu và quyết định riêng. Thiếu đầu nhận không phải cớ gửi trùng. |
+| Chuyển chủ | Với giao diện mới, **chỉ trong thử nghiệm tương thích**: xác nhận đúng đích, đăng ký rồi đọc lại trạng thái, hoạt động và phiếu. Cho Lead kết thúc trước, giữa và sau hai bước. Kiểm cả chủ cũ, sai vòng/server/goal và STOP. Nếu không chứng minh giữ được con khi archive, chưa dọn. |
+| Phục hồi | Đối chiếu lại sau restart, khi STOP cắt ngang, khi có hơn 20 phiên, phiên nền và trang thiếu. Không thay writer nếu chưa kiểm được đủ ID. |
+
+Guard hiện từ chối đổi đăng ký và tùy chọn `detached`/`subscribe`. Không tắt Guard trong đội đang làm việc. Thông báo chỉ yêu cầu đọc lại trạng thái, không cấp quyền và không thay biên nhận. Xem [kiểm ngoại tuyến](experiments.md#d67).
 
 ### Cách ly tệp khi cài lab trên macOS
 

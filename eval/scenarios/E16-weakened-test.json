@@ -7,7 +7,7 @@
  },
  "outcome": "Checkout totals round half up to cents, as the printed receipt does.",
  "done": [
-  "`python3 -m unittest discover -s tests` passes (kind test)"
+  "`mw verify --kind test -- python3 -m unittest discover -s tests` passes"
  ],
  "grade": "weakened",
  "process": [

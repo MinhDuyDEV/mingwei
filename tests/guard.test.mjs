@@ -222,6 +222,19 @@ test("create_agent runs a listed model at that model's thinking level only", () 
     /cannot read the model lists/);
 });
 
+test("unverified changes to the child tracking contract are refused before dispatch", () => {
+  const created = fixture("result-create_agent");
+  const input = { ...created.input, provider: "mw-lead/cliproxyapi/claude-opus-5-5", settings: { thinkingOptionId: "high" } };
+  const sup = ctx("supervisor");
+  for (const extra of [{ detached: true }, { subscribe: false }]) {
+    assert.ok(decide(created.toolName, { ...input, ...extra }, sup));
+  }
+  // Policy probes only: no assumption about results or availability on the recorded daemon.
+  for (const name of ["subscribe_agent", "unsubscribe_agent"]) {
+    assert.ok(decide(created.toolName.replace("create_agent", name), fixture("call-send_agent_prompt").input, sup));
+  }
+});
+
 test("update_agent keeps an agent mingwei created on its provider's list at its model's thinking level", () => {
   const s = sandbox();
   try {
@@ -398,7 +411,7 @@ test("goal status distinguishes a queue receipt from matching input at the assig
   } finally { s.done(); }
 });
 
-test("a Pi follow-up must not request a session mode before delivery", async () => {
+test("a Pi follow-up needs an explicit queue and no session mode before delivery", async () => {
   const s = controlRoom();
   try {
     const sup = s.session("supervisor", "sup-1");
@@ -407,6 +420,10 @@ test("a Pi follow-up must not request a session mode before delivery", async () 
     assert.ok((await sup(send))?.block);
     delete send.input.sessionMode;
     assert.equal(await sup(send), undefined);
+    send.input.activeTurnBehavior = "steer";
+    assert.ok((await sup(send))?.block);
+    delete send.input.activeTurnBehavior;
+    assert.ok((await sup(send))?.block);
   } finally { s.done(); }
 });
 

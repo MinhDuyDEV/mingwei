@@ -45,8 +45,8 @@ Only on explicit Owner instruction. Read `mw status --goal <id>`.
 2. Before archiving the old Supervisor to end its heartbeat, confirm by workspace ID that continuing lanes are elsewhere. Otherwise stop and report.
 3. Require `mw check-active --goal <id>` and check `mw status --goal <id>` for previous sends. If delivery is
    uncertain, stop and report. Set up ticks per `mw-goal`.
-4. Queue one message per continuing Lead: "Your assigner is now `<your id>`. Start your final message with your
-   status line." After REWORK, bind the same Lead for the next round first.
+4. Recheck each Lead's status and handback. Process finished rounds without resending. After REWORK, bind the
+   same Lead first. Send continuing Leads `activeTurnBehavior: queue` once: "Your assigner is now `<your id>`."
 5. A lane agent that was deleted cannot come back: the lane needs a new Lead, which hands back `blocked` on the
    unfinished tree; the Owner decides whether to keep or drop that work.
 

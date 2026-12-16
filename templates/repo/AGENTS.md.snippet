@@ -7,7 +7,8 @@
 ### Verification
 - A claim needs a receipt from `mw verify` on the committed head. When a check cannot run here, hand back
   `blocked` with the reason; never write "should work".
-- A bug fix comes with a test that fails on the base for the behaviour: `mw verify --fails-at <base> -- <test>`.
+- For a bug fix: `mw verify --kind test --fails-at <full-base-sha> -- <test>`. Read the base log to confirm
+  the reported symptom, not just any failed assertion.
 
 ### Repository brakes
 - `db/migrations/**`, `prisma/schema.prisma` → P1 · `src/auth/**` → P2 · `openapi/**` → P3

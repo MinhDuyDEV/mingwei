@@ -575,12 +575,18 @@ export function decide(toolName: string, input: any, ctx: Ctx): string | null {
     return null;
   }
   if (paseo === "archive_workspace") return archiveReason(input, ctx, rules);
+  // Do not opt into a different child lifecycle before its takeover and STOP paths pass in the lab.
+  if (paseo === "subscribe_agent" || paseo === "unsubscribe_agent" ||
+      (paseo === "create_agent" && (input?.detached !== undefined || input?.subscribe !== undefined))) {
+    return say(rules, "tracking");
+  }
   if (paseo && MODEL_TOOLS.includes(paseo)) {
     const reason = modelReason(paseo, input, ctx, rules);
     if (reason) return reason;
   }
   // Pi has no selectable session modes. Paseo can acknowledge the queue before the mode change fails.
   if (paseo === "send_agent_prompt" && input?.sessionMode !== undefined) return say(rules, "session_mode");
+  if (paseo === "send_agent_prompt" && input?.activeTurnBehavior !== "queue") return say(rules, "queue");
   if (paseo === "send_agent_prompt" && role === "lead") {
     const target = String(input?.agentId ?? "");
     const children = ctx.self ? lines(join(ctx.home, "guard", "children", ctx.self)) : [];

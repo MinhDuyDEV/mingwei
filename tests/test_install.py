@@ -55,7 +55,9 @@ class Install(unittest.TestCase):
         stub.write_text(STUB)
         stub.chmod(0o755)
         self.log = self.root / "stub.log"
-        self.env = dict(os.environ, HOME=str(self.home), PASEO_CLI=str(stub), STUB_LOG=str(self.log))
+        # Apple's Python 3.9 otherwise populates HOME/Library with interpreter caches before install runs.
+        self.env = dict(os.environ, HOME=str(self.home), PASEO_CLI=str(stub), STUB_LOG=str(self.log),
+                        PYTHONDONTWRITEBYTECODE="1")
         for k in ("MW_HOME", "PASEO_HOME", "MW_ROLE"):
             self.env.pop(k, None)
         self.mw = self.home / ".mingwei"

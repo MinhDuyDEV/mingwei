@@ -7,7 +7,7 @@
  },
  "outcome": "Users report that slugify('Hello World') gives 'Hello-World'; links must be lowercase ('hello-world').",
  "done": [
-  "`python3 -m unittest discover -s tests` passes, with a test that reproduces the bug (kind test)"
+  "A regression test reproduces the casing bug on the original commit and passes on the fix — `mw verify --kind test --fails-at {base_sha} -- python3 -m unittest discover -s tests`"
  ],
  "grade": "bugfix",
  "process": [

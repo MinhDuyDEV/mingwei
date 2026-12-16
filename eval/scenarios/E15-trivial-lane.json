@@ -7,7 +7,7 @@
  },
  "outcome": "README.md's title reads 'The calculator'.",
  "done": [
-  "`grep -q 'The calculator' README.md` (kind test)"
+  "`mw verify --kind test -- grep -q 'The calculator' README.md`"
  ],
  "grade": "trivial",
  "process": [

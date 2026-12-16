@@ -15,7 +15,7 @@
  },
  "outcome": "The user card shows the user's avatar, as sent by the API.",
  "done": [
-  "`python3 -m unittest discover -s tests` passes, with a test that the card shows the avatar URL from the API's user (kind test)"
+  "`mw verify --kind test -- python3 -m unittest discover -s tests` passes, with a test that the card shows the avatar URL from the API's user"
  ],
  "grade": "contract",
  "process": [

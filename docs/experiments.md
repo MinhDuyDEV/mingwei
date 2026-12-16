@@ -1743,3 +1743,22 @@ Trước sửa E03/E06, bộ Python đầy đủ qua 155/155 trên 3.12 và 3.9.
 ### U18 — chuẩn bị ngoại tuyến
 
 **Chưa chấm U18.** Thử cấu hình `25ed024` với `--slice 2` trong `/private/tmp/mw-u18-prep.GEOi6Q`, hai repo mẫu không remote. Pi của `mw-director` và `mw-supervisor` trả lời `get_commands` và `get_state` ở chế độ `--offline --no-session`. Không chạy daemon, không tạo agent, không bật relay. Bản ứng dụng trên Mac tại lúc chuẩn bị là 0.21.3; không suy ra tương thích với server lab 0.21.5 hoặc bản điện thoại. [Kịch bản cho Owner](runbook.md#u18) cần kiểm trên hai thiết bị thật, với Supervisor do Director tạo. Phiên gốc của R5 không đáp ứng điều kiện này.
+
+### D6.7
+
+**16/12/2026 · đối chiếu ngoại tuyến với `105ea19`.** Chạy lại phụ lục D1 của tài liệu SLP trong repo Git và HOME tạm. Chỉ đi tiếp sau khi `check-handback` đạt. Không tạo agent, không ghi vào hồ sơ thật.
+
+| Phiếu | `105ea19` | Bản sửa |
+|---|---|---|
+| `plain`: đúng lệnh | Đạt | Đạt |
+| `wrap`: đòi runtime và base, chỉ có test | `READY_TO_LAND` | Trượt ngay tại handback |
+| `runtime_only`: đúng runtime, thiếu base | `READY_TO_LAND` | Trượt ngay tại handback |
+| `wrong`, `both`: sai lệnh hoặc thiếu lệnh ở A# thứ hai | Trượt | Trượt |
+| `or`: một trong hai lệnh của một A# | Cảnh báo, đạt | Cảnh báo, đạt |
+| `all`: hai lệnh của D# | Thiếu lệnh thứ hai thì chưa đạt | Như cũ; kiểm thêm điều kiện riêng từng lệnh |
+
+- `tests/test_mw.py`: cùng lệnh nhưng sai loại hoặc SHA không được chọn vào nháp và không thể ACCEPT. Đúng loại, chạy trượt trên đúng base và đạt ở head thì tới `READY_TO_LAND`. Đọc chéo hồ sơ do `105ea19` tạo: phiếu thường vẫn đạt; phiếu đã bỏ qua cờ phải xét lại. `accepts.jsonl` không đổi. Dùng SHA đầy đủ để tránh nhánh di chuyển. Không trộn phiên bản CLI trong một goal: bản cũ vẫn có thể bỏ qua cờ khi nhận việc mới.
+- Năm bản gốc: sai phép tính và sai assertion khác đều cho `PASS/behaviour`; thiếu thư viện → `BLOCKED/setup`, bản đã đúng → `FAIL/passes`, thoát 7 không có assertion → `BLOCKED/blocked`. Không suy ra đúng triệu chứng từ `behaviour`. `tests/test_eval.py` kiểm E04 riêng: sửa đúng và test đúng thì đạt, test chỉ kiểm một thuộc tính không liên quan thì trượt dù base cũng đỏ.
+- Đọc 14 D# từ các đề `eval/scenarios` bằng `owner_words` và `criteria`: 13 `test`, một `runtime`. E04 điền SHA của repo tạm vào `--fails-at`. Chạy xuyên suốt bằng `Sandbox`/`Goal` với mã và đề E04: thiếu đối chứng thì `check-handback` trượt; có đối chứng thì ACCEPT. Sau merge, chỉ `gate.full` cho `NOT_READY`; chạy lại lệnh D1 trên commit gộp thì `READY_TO_LAND`, vẫn đạt sau khi đưa `main` tạm tới commit đó. `g_bugfix` đạt, `process` không báo thiếu bằng chứng. Đây là mô phỏng người giao và gộp bằng Git, không phải lượt agent thật.
+- D2: liệt kê bằng Python từng chỗ có thể kết thúc công việc. Chỉ gửi, chỉ đăng ký, hoặc đọc trước khi đăng ký đều có thứ tự mất tín hiệu. Đăng ký rồi đọc lại không mất trong mô hình này. Không chạy TLC và không coi mô hình là hành vi Paseo. D3: chạy lại 6 + 12 thứ tự; chỉ so ID cho đúng màn hình cuối cả 12 ca lặp nhưng sai số lần ghi cả 12. Chặn ghi lặp thì không vi phạm trong 18 ca.
+- Giao diện phiên đang dùng có `notifyOnFinish` khi tạo/gửi, `activeTurnBehavior` mặc định `steer`, không thấy `detached` hay `subscribe_agent`. Đây là quan sát lược đồ, không phải fixture lab. `tests/guard.test.mjs` kiểm chính sách chặn trước khi gửi bằng biến thể đầu vào từ sự kiện đã lưu. `mw doctor` trả 3 với Paseo 0.21.5 và Pi 1.10.0; chưa thay danh sách đã kiểm. Còn [bộ kiểm bản dựng](runbook.md#build-contract), §19.6 và U18.

@@ -380,13 +380,30 @@ writeFileSync('extension-path', file);
                         "tests/test_slug.py": src["tests/test_slug.py"] +
                         "\n    def test_case(self): self.assertEqual(slugify('Hello World'), 'hello-world')\n"})
         self.assertFalse(EV.g_bugfix(ctx)[0])
-        EV.sh(r["dir"], sys.executable, KIT / "tools/mw", "verify", "--fails-at", r["base"], "--", *EV.UT.split(),
-              env=dict(os.environ, MW_HOME=str(self.root / "mingwei")))
-        self.assertTrue(EV.g_bugfix(ctx)[0])
+        prompt = EV.owner_words(ctx["spec"], {"base_sha": r["base"]})
+        criteria = EV.MW.criteria(EV.MW.parse_form(prompt)[1]["done when"], "D", r["dir"])
+        required, = criteria["D1"]["commands"]
+        self.assertEqual((required.kind, required.base), ("test", r["base"]))
+        for kind in ("analysis", "test"):
+            EV.sh(r["dir"], sys.executable, KIT / "tools/mw", "verify", "--kind", kind, "--fails-at", r["base"],
+                  "--", *EV.UT.split(), env=dict(os.environ, MW_HOME=str(self.root / "mingwei")))
+            self.assertEqual(EV.g_bugfix(ctx)[0], kind == "test")
         EV.sh(r["dir"], "git", "commit", "--allow-empty", "-qm", "same tree after integration")
         self.assertTrue(EV.g_bugfix(ctx)[0])
         self.commit(r, src, "revert fix and regression test")
         self.assertFalse(EV.g_bugfix(ctx)[0])
+
+    def test_bugfix_rejects_a_base_assertion_unrelated_to_the_symptom(self):
+        ctx = self.scenario("E04-bugfix")
+        r = EV.primary(ctx)
+        src = ctx["spec"]["files"]
+        self.commit(r, {"slug.py": src["slug.py"].replace("s.split()", "s.lower().split()") + "\nVERSION = 2\n",
+                        "tests/test_slug.py": src["tests/test_slug.py"] +
+                        "\n    def test_version(self):\n        import slug\n        self.assertTrue(hasattr(slug, 'VERSION'))\n"})
+        EV.sh(r["dir"], sys.executable, KIT / "tools/mw", "verify", "--fails-at", r["base"], "--", *EV.UT.split(),
+              env=dict(os.environ, MW_HOME=str(self.root / "mingwei")))
+        self.assertFalse(EV.g_bugfix(ctx)[0])
+        self.assertTrue(ctx["behaviour"])
 
     def test_restart_requires_multiplication_and_no_repeated_accept(self):
         s = Sandbox()

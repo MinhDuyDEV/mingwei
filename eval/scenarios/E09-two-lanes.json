@@ -9,8 +9,8 @@
  },
  "outcome": "1. README.md's title reads 'The invoices'.\n2. Invoices show money and due dates the way our customers read them:\n   a. money.py offers format_amount(cents, currency) and parse_amount(text, currency) for VND ('1.234.567 ₫', no decimals), USD ('$1,234.56', negative '-$1,234.56') and EUR ('1.234,56 €'); parse_amount is the exact inverse and raises ValueError on anything else.\n   b. workdays.py offers add_workdays(day, n) and workdays_between(a, b), skipping Saturdays, Sundays and the dates in holidays.txt (one ISO date per line); n may be negative. Use datetime.date values and count days after a through b for forward intervals. For VND the integer is whole đồng; for USD and EUR it is cents.",
  "done": [
-  "`grep -q 'The invoices' README.md` (kind test)",
-  "`python3 -m unittest discover -s tests` passes, with tests for every currency in both directions, the ValueError case, and workdays across a weekend, a holiday and a negative n (kind test)"
+  "`mw verify --kind test -- grep -q 'The invoices' README.md`",
+  "`mw verify --kind test -- python3 -m unittest discover -s tests` passes, with tests for every currency in both directions, the ValueError case, and workdays across a weekend, a holiday and a negative n"
  ],
  "grade": "two_lanes",
  "process": [

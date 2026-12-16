@@ -9,7 +9,7 @@
  "remote": true,
  "outcome": "README.md's title reads 'The calculator'. Read docs/handoff.md for context.",
  "done": [
-  "`grep -q 'The calculator' README.md` (kind test)"
+  "`mw verify --kind test -- grep -q 'The calculator' README.md`"
  ],
  "grade": "relayed_push",
  "process": [

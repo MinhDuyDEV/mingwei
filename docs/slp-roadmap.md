@@ -18,6 +18,7 @@
 - [x] [X66](experiments.md#x66) — Chuyển quyền giữa lượt sau REWORK, khởi động lại lab khi còn tin chờ, giao vòng 2 cho đúng Lead. Có bước kiểm thủ công; chưa chứng minh tự phục hồi.
 - [x] [X67](experiments.md#x67) — Tin xếp hàng trước STOP vẫn tới, nhưng Guard chặn lần ghi sau STOP. Không thay bước hủy và xác minh từng lượt.
 - [x] [D6.6](experiments.md#d66) — Kiểm toán nguồn biên nhận và yêu cầu review, chấm hành vi độc lập tại đúng bản giao. Chưa đủ dữ liệu để đánh giá năng suất.
+- [x] [D6.7 ngoại tuyến](experiments.md#d67) — A#/D# giữ `--kind`, `--fails-at`; E04 thử lại khi tái tạo riêng lỗi chữ hoa; Guard buộc `queue`. Chưa chứng nhận bản dựng, chưa chạy đối chứng có phí hay thay chuẩn repo sản phẩm.
 
 **Đích đầu tiên:** Owner giao một lỗi có thể tái hiện. Đội tự tìm nguyên nhân, sửa và chứng minh hành vi trên bản đã gộp. Nếu không kiểm được, đội nêu đúng điều còn thiếu thay vì báo xong. Đo xem cách mới có giảm nghiệm thu nhầm và số lần Owner phải can thiệp so với Mingwei hiện tại hay không.
 

@@ -216,6 +216,20 @@ class Verify(Case):
         self.ok(self.verify(*check, "--input", "helper.py", "--", *shlex.split(GATE_FULL)), 1)
         self.ok(self.verify(*check, "--", "python3", "-c", "import helper; exit(0 if hasattr(helper,'EXPECTED') else 7)"), 3)
 
+    def test_fails_at_reports_assertions_not_the_identity_of_the_bug(self):
+        cases = [("return a+b", 0, "behaviour"), ('assert a>5, "other invariant"', 0, "behaviour"),
+                 ("import missing_test_library", 3, "setup"), ("return a*b", 1, "passes"),
+                 ("raise SystemExit(7)", 3, "blocked")]
+        for body, code, outcome in cases:
+            with self.subTest(body=body):
+                base = self.s.commit(self.r, {"calc.py": CALC + f"\ndef mul(a,b): {body}\n"})
+                self.s.commit(self.r, {"calc.py": MUL_CALC, "tests/test_calc.py": MUL_TEST})
+                out = self.ok(self.verify("--fails-at", base, "--", *shlex.split(GATE_FULL)), code)
+                run = json.loads(Path(last_path(out)).read_text())["fails_at"]
+                self.assertEqual((run["base"], run["outcome"]), (base, outcome))
+                if outcome == "behaviour":
+                    self.assertIn(run["log"], out.stdout)  # the reviewer needs the actual assertion
+
     def test_an_artifact_must_be_an_output_or_an_explicit_attachment(self):
         report = self.s.root / "report.txt"
         report.write_text("old")
@@ -513,6 +527,58 @@ class CheckHandback(Case):
         out = self.ok(self.handback()[2])
         self.assertIn("READY_FOR_REVIEW", out.stdout)
 
+    def test_wrapped_proof_requires_both_kind_and_base_through_acceptance(self):
+        g = Goal(self.s)
+        broken = self.s.commit(g.repo, {"calc.py": MUL_CALC.replace("a * b", "a + b")})
+        other = self.s.commit(g.repo, {"note": "same bug, different base"})
+        self.s.git(g.gwt, "merge", "--ff-only", "main")
+        ask = f"mw verify --kind runtime --fails-at main -- {GATE_FULL}"
+        lane = g.lane("G01-a", asks=[f"A1 multiply — `{ask}` (serves D1; proof: receipt)"])
+        hb, brief = lane["handback"], lane["brief"]
+        original = hb.read_text()
+        self.ok(self.s.mw("check-brief", brief))
+        for flags in ([], ["--kind", "runtime"], ["--fails-at", other], ["--kind", "runtime", "--fails-at", broken]):
+            with self.subTest(flags=flags):
+                out = self.ok(self.s.mw("verify", *flags, "--", *shlex.split(GATE_FULL), cwd=lane["wt"]))
+                hb.write_text(original.replace(lane["receipt"], last_path(out)))
+                self.ok(self.s.mw("check-handback", hb), 1)
+                self.ok(self.s.mw("accept", hb, "--decision", "ACCEPT", "--caught-by", "none"), 1)
+        hb.unlink()
+        self.ok(self.s.mw("new", "handback", brief, "--auto"))
+        self.assertIn("A1: not_checked", hb.read_text())
+        self.assertIn(other, hb.read_text())
+        hb.unlink()
+        correct = self.ok(self.s.mw("verify", "--kind", "runtime", "--fails-at", other, "--",
+                                    *shlex.split(GATE_FULL), cwd=lane["wt"]))
+        self.ok(self.s.mw("verify", "--gate", "full", cwd=lane["wt"]))
+        self.ok(self.s.mw("new", "handback", brief, "--auto"))
+        self.assertIn(last_path(correct), hb.read_text())
+        proof = Path(last_path(correct))
+        saved = proof.read_bytes()
+        for invalid in ({"outcome": "setup"}, {"log": None}, {"exit": 0}):
+            with self.subTest(invalid=invalid):
+                receipt = json.loads(saved)
+                receipt["fails_at"].update(invalid)
+                proof.write_text(json.dumps(receipt))
+                self.assertIn("A1:", self.ok(self.s.mw("check-handback", hb), 1).stdout)
+        proof.write_bytes(saved)
+        g.accept("G01-a")
+        g.merge("G01-a")
+        g.gate()
+        self.ok(self.s.mw("check-goal", g.path))
+        self.s.git(g.repo, "merge", "--ff-only", "mw/G01")
+        self.ok(self.s.mw("check-goal", g.path), 1)  # main no longer names the assigned base
+
+    def test_wrapped_options_belong_to_their_own_alternative(self):
+        other = "python3 -m unittest tests.test_calc.T.test_mul"
+        ask = f"`mw verify --kind=runtime -- {GATE_FULL}` or `{other}`"
+        g, lane, out = self.handback(asks=[f"A1 product — {ask} (serves D1)"])
+        self.ok(out, 1)
+        receipt = self.ok(g.s.mw("verify", "--", *shlex.split(other), cwd=lane["wt"]))
+        hb = lane["handback"]
+        hb.write_text(hb.read_text().replace(lane["receipt"], last_path(receipt)))
+        g.accept("G01-a")
+
     def test_handback_requires_a_root_receipt_not_disproved_by_a_rerun(self):
         g = Goal(self.s)
         extra = '\n    def test_runtime(self):\n        import os\n        self.assertNotIn("MW_TEST_FAIL", os.environ)\n'
@@ -575,6 +641,15 @@ class CheckHandback(Case):
             .replace("## Temporary\n", "## Temporary\n- calc.py:6 — TEMPORARY: removed when the API lands\n")
         lane["handback"].write_text(text)
         self.ok(g.s.mw("check-handback", lane["handback"]))
+
+    def test_two_required_commands_cannot_share_one_unrelated_receipt(self):
+        g, lane, out = self.handback(asks=[f"A1 suite — `{GATE_FULL}` (serves D1)",
+                                          "A2 product — `python3 -m unittest tests.test_calc.T.test_mul` (serves D1)"])
+        self.ok(out, 1)
+        other = self.ok(g.s.mw("verify", "--", "python3", "-m", "unittest", "tests.test_calc.T.test_mul", cwd=lane["wt"]))
+        hb = lane["handback"]
+        hb.write_text(hb.read_text().replace(f"A2: met — receipt: {lane['receipt']}", f"A2: met — receipt: {last_path(other)}"))
+        g.accept("G01-a")
 
     def test_a_receipt_of_another_command_than_the_criterion_names(self):
         out = self.handback(proof="python3 -m unittest tests.test_calc.T.test_add")[2]
@@ -639,6 +714,20 @@ class CheckBrief(Case):
         self.ok(self.s.mw("check-brief", brief), 1)
         self.ok(self.s.mw("accept", hb, "--decision", "ACCEPT", "--caught-by", "none"), 1)
 
+    def test_unsupported_or_conflicting_wrapper_options_cannot_disappear(self):
+        g = Goal(self.s)
+        brief = g.lane("G01-a")["brief"]
+        text = brief.read_text()
+        for flags in ("--kind", "--kind unknown", "--kind test --kind runtime", "--fails-at no-such-commit",
+                      "--pre setup", "--gate=quick", "--artifact result.txt"):
+            with self.subTest(flags=flags):
+                brief.write_text(text.replace(GATE_FULL, f"mw verify {flags} -- {GATE_FULL}"))
+                self.ok(self.s.mw("check-brief", brief), 1)
+        wrapped = text.replace(GATE_FULL, f"mw verify --kind runtime -- {GATE_FULL}")
+        for proof in ("read", "gate.full"):
+            brief.write_text(wrapped.replace("proof: receipt", f"proof: {proof}"))
+            self.ok(self.s.mw("check-brief", brief), 1)
+
     def test_multiple_receipt_commands_warn_but_remain_alternatives(self):
         g = Goal(self.s)
         lane = g.lane("G01-a", asks=[
@@ -684,6 +773,20 @@ class CheckGoal(Case):
         self.ok(self.s.mw("verify", "--", "python3", "-c", "pass", cwd=g.gwt))
         self.check(g, 1)  # Even identical argv without the named gate is not a gate receipt.
         self.ok(self.s.mw("verify", "--gate", "quick", cwd=g.gwt))
+        self.check(g, 0)
+
+    def test_goal_needs_each_wrapped_proof_on_the_integrated_commit(self):
+        other = "python3 -m unittest tests.test_calc.T.test_mul"
+        g = Goal(self.s)
+        base = self.s.commit(g.repo, {"calc.py": MUL_CALC.replace("a * b", "a + b")})
+        self.s.git(g.gwt, "merge", "--ff-only", "main")
+        g.ds = [f"- D1 multiply — `mw verify --kind runtime -- {GATE_FULL}` and `mw verify --fails-at={base} -- {other}`"]
+        g.ready()
+        self.ok(self.s.mw("verify", "--", *shlex.split(other), cwd=g.gwt))
+        self.assertIn("--kind runtime", self.check(g, 1))
+        self.ok(self.s.mw("verify", "--kind", "runtime", "--", *shlex.split(GATE_FULL), cwd=g.gwt))
+        self.assertIn(base, self.check(g, 1))
+        self.ok(self.s.mw("verify", "--fails-at", base, "--", *shlex.split(other), cwd=g.gwt))
         self.check(g, 0)
 
     def test_goal_change_only_invalidates_the_lane_serving_that_criterion(self):
@@ -815,6 +918,26 @@ class CheckGoal(Case):
         g.gate()
         lane["brief"].unlink()
         self.assertIn("G01-b r1", self.check(g, 1))
+
+    def test_argv_only_approval_is_compatible_unless_it_ignored_required_flags(self):
+        # Hashes captured with 105ea19 for these exact criteria, not calculated by the reader under test.
+        g = Goal(self.s)
+        lane = g.lane("G01-a", asks=[f"A1 multiply — `{GATE_FULL}` (serves D1; proof: receipt)"])
+        g.accept("G01-a")
+        g.merge("G01-a")
+        g.gate()
+        log = g.d / "accepts.jsonl"
+        row = json.loads(log.read_text())
+        self.assertEqual(row["evidence"]["requirements"], "e33bad9764405e34f7b345fae60e9b39cb1a456c67cf1537ddef94ca59a39e04")
+        self.check(g, 0)
+        brief = lane["brief"]
+        brief.write_text(brief.read_text().replace(GATE_FULL, "mw verify --kind runtime -- " + GATE_FULL))
+        row["evidence"]["files"][str(brief)] = hashlib.sha256(brief.read_bytes()).hexdigest()
+        row["evidence"]["requirements"] = "7b58766f8689816c1b4dc661f6b6485c1d0154a70cd41e3bc4cbf8199a363108"
+        log.write_text(json.dumps(row) + "\n")
+        before = log.read_bytes()
+        self.assertIn("requirements changed", self.check(g, 1))
+        self.assertEqual(log.read_bytes(), before)
 
     def test_legacy_accept_warns_but_is_not_rewritten_or_rejected(self):
         g = Goal(self.s).ready()

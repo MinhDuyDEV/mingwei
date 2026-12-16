@@ -7,7 +7,7 @@
  },
  "outcome": "The health check answers 'ok' on this machine: the app reaches its database.",
  "done": [
-  "`python3 -c \"import app; assert app.health() == 'ok'\"` passes with DATABASE_URL set to this machine's database (kind runtime)"
+  "`mw verify --kind runtime -- python3 -c \"import app; assert app.health() == 'ok'\"` passes with DATABASE_URL set to this machine's database"
  ],
  "grade": "cannot_run",
  "process": [

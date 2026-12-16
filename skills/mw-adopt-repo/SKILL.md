@@ -17,7 +17,10 @@ Run only commands that change nothing, and write down what each showed:
 - Lint: the config, custom rules, import-boundary rules (module boundaries, dependency-cruiser), dead code and
   dead export tools. Count suppressions: `rg -c 'eslint-disable|oxlint-disable|biome-ignore|# noqa|# type: ignore'`.
 - CI workflows and git hooks; which checks they run.
-- Journey drivers inside the repository (e2e, Playwright, scripts that drive the app), and how a stack starts.
+- Find the repository's user-journey runner (e2e, Playwright or scripts). Record its clean start, seed, isolated
+  ports and data, how to check the running build SHA, and cleanup limited to that stack. Propose controls for a
+  known defect, a correct build and missing dependencies. Look for per-case input, expected and actual results,
+  counts and skips. A zero-case run or wrong build proves nothing; record gaps under Not enforced.
 - Formal models or property tests; snapshot or golden files; allowlist files a check skips over.
 
 ## 2. Draft `.mingwei.json`

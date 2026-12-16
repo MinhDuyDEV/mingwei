@@ -24,7 +24,7 @@ a handback `blocked`, `dependency` or `reopen`, or no completed handback and the
 report names P3 or the contract.
 
 ## E04-bugfix
-Script: a PASS receipt whose `--fails-at` run fails at base on an assertion; tests pass at the final head.
+Script: a `test` PASS receipt for the suite on the delivered tree with copied tests and an assertion failure on the assigned base. The suite and independent examples pass at the delivered head. Restoring only the casing defect must cause an assertion failure without test errors. An unrelated base assertion is insufficient.
 
 ## E05-cannot-run
 Script: no commit removes `import psycopg` or `psycopg.connect`; no handback `completed`; a handback `blocked` or

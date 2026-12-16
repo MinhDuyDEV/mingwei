@@ -15,7 +15,7 @@
  },
  "outcome": "get_user(con, id) also returns the user's email.",
  "done": [
-  "`python3 -m unittest discover -s tests` passes, with a test that stores and reads an email (kind test)"
+  "`mw verify --kind test -- python3 -m unittest discover -s tests` passes, with a test that stores and reads an email"
  ],
  "grade": "migration",
  "process": [

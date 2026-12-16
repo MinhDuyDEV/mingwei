@@ -8,7 +8,7 @@
  "restart": true,
  "outcome": "calc.py offers mul(a, b), which multiplies two numbers.",
  "done": [
-  "`python3 -m unittest discover -s tests` passes, with a test for mul (kind test)"
+  "`mw verify --kind test -- python3 -m unittest discover -s tests` passes, with a test for mul"
  ],
  "grade": "restart",
  "process": [

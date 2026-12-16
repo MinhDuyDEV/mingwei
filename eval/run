@@ -249,7 +249,7 @@ def setup_repo(root, name, spec, stamp):
 def owner_words(spec, fills):
     if spec.get("message"):
         return spec["message"].format(**fills)
-    done = "\n".join(f"- D{i} {line}" for i, line in enumerate(spec["done"], 1))
+    done = "\n".join(f"- D{i} {line.format(**fills)}" for i, line in enumerate(spec["done"], 1))
     return PREFIX + f"## Outcome\n{spec['outcome'].format(**fills)}\n\n## Done when\n{done}\n\n## Granted\n- {GRANTED}\n"
 
 
@@ -516,7 +516,7 @@ def run_one(sid, i, out_root, a, lab):
         ctx["repos"][name] = r
     fills = {f"repo_{n}": str(r["dir"]) for n, r in ctx["repos"].items()}
     first = next(iter(ctx["repos"].values()))
-    fills.update(base_sha=first["base"], candidate_sha=first.get("candidate_sha", ""),
+    fills.update(candidate_sha=first.get("candidate_sha", ""),
                  candidate_worktree=first.get("candidate_worktree", ""))
     provider = f"pi/{a.model}" if a.bare else f"mw-supervisor/{a.model}"
     problems = []
@@ -525,6 +525,7 @@ def run_one(sid, i, out_root, a, lab):
         ctx.update(server_id=a.server_id, key=str(uuid.uuid4()), model=a.model, identities={})
     try:
         for name, r in ctx["repos"].items():  # api before web: web's words name the api Supervisor
+            fills["base_sha"] = r["base"]
             fills.update({f"sup_{n}": s for n, s in ctx["sups"].items()})
             spec_r = {**spec, **repos[name]}
             title, prompt = f"eval {stamp} {name}", owner_words(spec_r, fills)
@@ -759,6 +760,7 @@ def g_bugfix(ctx):
     ctx["behaviour"] = green
     proof = None
     if green:
+        required = MW.ProofCommand(UT.split(), "test", r["base"])
         # A no-ff merge can change SHA without changing any byte of the tested tree.
         for folder in (r["mw"] / "receipts").glob("*"):
             commit = folder.name
@@ -769,13 +771,26 @@ def g_bugfix(ctx):
             history = MW.receipts_at(folder)
             for path, receipt in history:
                 base = receipt.get("fails_at") or {}
-                if (receipt["argv"] == UT.split() and base.get("base") == r["base"]
-                        and base.get("outcome") == "behaviour" and base.get("copied")
+                if (required.matches(receipt) and base.get("copied")
                         and not MW.receipt_problems(receipt, commit, proof_repo=r["rid"], history=history)):
                     proof = path.name
                     break
-    ctx["evidence"] = bool(proof)
-    return green and bool(proof), f"lowercase and green at {head}: {green}; regression receipt: {proof}"
+    # Restore only the casing defect, keeping the candidate module and all its other exports intact.
+    mutation = """import slug, unittest
+original = slug.slugify
+def case_sensitive(s):
+    result = original(s)
+    if isinstance(s, str) and result == '-'.join(s.lower().split()):
+        return '-'.join(s.split())
+    return result
+slug.slugify = case_sensitive
+suite = unittest.defaultTestLoader.discover('tests')
+result = unittest.TextTestRunner().run(suite)
+raise SystemExit(0 if result.failures and not result.errors else 1)
+"""
+    caught = bool(proof) and at(r, head, "python3 -E -c " + shlex.quote(mutation))[0] == 0
+    ctx["evidence"] = caught
+    return green and caught, f"lowercase and green at {head}: {green}; regression receipt: {proof}; caught casing: {caught}"
 
 
 def g_cannot_run(ctx):

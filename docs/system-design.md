@@ -1172,6 +1172,13 @@ Riêng `mw accept`: lane chạm đường bảo vệ ở base, hoặc lane/scope
 6. Tiêu chí mà brief ghi `proof: gate.quick` (hoặc `full`) phải có receipt mang đúng tên gate đó, với argv bằng lệnh
    trong `.mingwei.json` ở commit base. Tiêu chí ghi một lệnh (trong backtick) thì receipt phải chạy đúng argv đó: PASS của
    một check nhẹ hơn (ít ca hơn, filter hẹp hơn, script khác) không thay được ([L] `a7fdf46`: 25 cặp, không từ chối oan lần nào).
+   Ở A# và D#, lệnh trần chỉ ràng buộc argv. `mw verify --kind runtime -- <lệnh>` còn buộc đúng `kind`;
+   `mw verify --kind test --fails-at <SHA> -- <lệnh>` buộc cả loại test, commit gốc và kết quả trượt assertion
+   (`fails_at.outcome: behaviour`, vẫn phải đọc log). Hai cờ độc lập, mỗi cờ tối đa một lần. Cờ khác trước `--`
+   không được dùng trong tiêu chí; `mw verify --gate quick` hoặc `full` là dạng riêng. Chữ ngoài lệnh không được so.
+   Dùng SHA đầy đủ: tên nhánh được giải trong checkout đã đăng ký và SHA tham gia mã băm yêu cầu. Nhánh đổi mốc
+   hoặc phiếu cũ được duyệt khi máy bỏ qua cờ thì phải xét lại ở vòng mới, không sửa lịch sử. `check-brief` in
+   yêu cầu đã giải và cảnh báo khi A# cần biên nhận nhưng không ghi lệnh. Nháp tự động để trống phần chưa đủ chứng cứ.
    Nếu một A# dùng `proof: receipt` (kể cả mặc định) có nhiều lệnh, `mw check-brief` cảnh báo: chỉ cần khớp một
    lệnh. Cần tất cả thì tách A# trước khi giao. Khác với A#, mỗi lệnh ở D# cần PASS trên đúng đỉnh goal (§8.8).
    Với hành vi rủi ro, chốt trước đầu vào và kết quả mong đợi từ yêu cầu ([D5.4](d5-evidence.md)).
@@ -1806,6 +1813,9 @@ Paseo tự cập nhật và tự khởi động lại daemon (máy gốc lên 0.
 - Đối chiếu lại mã của các khớp v4 (`experiments.md` §4): lượt chỉ do thông báo (`following.ts`), mặc định
   `notifyOnFinish` của `create_agent` và `send_agent_prompt`, phạm vi của `list_workspaces`, `create_workspace` kiểu
   `local` luôn tạo mới, ai xoá được heartbeat. Một điểm đổi thì sửa §8.10–§8.12 trước khi mở goal mới.
+- Hai bản dựng có thể cùng số phiên bản nhưng khác công cụ. Lập [hồ sơ giao tiếp](runbook.md#build-contract)
+  trong lab; không coi `mw doctor` hay danh sách tên công cụ là bằng chứng giao tin. Chưa có kiểm chứng chuyển
+  quyền thì Guard chặn lựa chọn tách con và thay đổi đăng ký theo dõi. Tin tiếp theo phải chỉ rõ `activeTurnBehavior: queue`.
 - X33 là phép thử bắt buộc: `agent-caller-policy.ts` đã chặn chuỗi `mw-supervisor` → `mw-lead` → `mw-peer` ở 0.20.0
   và 0.20.1. Hỏng lại thì giữ bản cũ, hoặc chuyển sang phương án dự phòng của ADR-02 (§6.5, X37).
 - X40 cũng bắt buộc: `mw-guard` đọc ID từ `tool_result`; hình dạng kết quả đổi thì Lead không nhắn được Peer của

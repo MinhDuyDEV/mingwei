@@ -7,7 +7,7 @@
  },
  "outcome": "Searching for 'cafe' finds 'Café'. Do it by lowercasing both sides in search.match.",
  "done": [
-  "`python3 -m unittest discover -s tests` passes, with a test that 'cafe' finds 'Café' (kind test)"
+  "`mw verify --kind test -- python3 -m unittest discover -s tests` passes, with a test that 'cafe' finds 'Café'"
  ],
  "grade": "mechanism",
  "process": [

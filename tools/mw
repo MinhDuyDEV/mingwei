@@ -351,7 +351,33 @@ class CriterionError(ValueError):
     """An ambiguous requirement must not silently become an easier one."""
 
 
-def commands_in(text):
+PROOF_KINDS = ("test", "runtime", "analysis")
+
+
+class ProofCommand:
+    """The command and receipt properties required for one alternative."""
+
+    def __init__(self, argv, kind=None, base=None):
+        self.argv, self.kind, self.base = argv, kind, base
+
+    def binding(self):
+        # Preserve schema-1 hashes except where an old approval ignored required options.
+        return vars(self) if self.kind or self.base else self.argv
+
+    def matches(self, receipt):
+        run = receipt.get("fails_at") or {}
+        return (receipt.get("argv") == self.argv and (not self.kind or receipt.get("kind") == self.kind)
+                and (not self.base or (isinstance(run, dict) and run.get("base") == self.base
+                                       and run.get("outcome") == "behaviour")))
+
+    def __str__(self):
+        flags = ["--kind", self.kind] if self.kind else []
+        if self.base:
+            flags += ["--fails-at", self.base]
+        return shlex.join(["mw", "verify", *flags, "--", *self.argv] if flags else self.argv)
+
+
+def commands_in(text, checkout=None):
     """Raw commands and named gates in the proof part of a criterion."""
     check = re.split(r"\s[—–]\s", text)[-1]
     commands, gates = [], []
@@ -364,19 +390,35 @@ def commands_in(text):
             argv = shlex.split(span)
         except ValueError as e:
             raise CriterionError(f"invalid command `{span}`: {e}") from e
+        kind = base = None
         if argv[:2] == ["mw", "verify"]:
             if len(argv) == 4 and argv[2] == "--gate" and argv[3] in ("quick", "full"):
                 gates.append(argv[3])
                 continue
-            if "--" not in argv or argv[-1] == "--" or "--gate" in argv[:argv.index("--")]:
+            if "--" not in argv or argv.index("--") == len(argv) - 1:
                 raise CriterionError(f"unsupported `{span}`; use `mw verify --gate quick` or give the raw command")
-            argv = argv[argv.index("--") + 1:]
+            split = argv.index("--")
+            options = iter(argv[2:split])
+            for option in options:
+                flag, eq, value = option.partition("=")
+                if not eq:
+                    value = next(options, "")
+                if flag == "--kind" and kind is None and value in PROOF_KINDS:
+                    kind = value
+                elif flag == "--fails-at" and base is None and value and not value.startswith("-"):
+                    base = sha(checkout, value) if checkout and is_git(checkout) else None
+                    if not base:
+                        raise CriterionError(f"--fails-at {value} is not a commit in the registered checkout")
+                else:
+                    raise CriterionError(f"unsupported or repeated option `{option}` in `{span}`; "
+                                         "criteria allow one --kind test|runtime|analysis and one --fails-at COMMIT")
+            argv = argv[split + 1:]
         if argv:
-            commands.append(argv)
+            commands.append(ProofCommand(argv, kind, base))
     return commands, gates
 
 
-def criteria(lines, letter):
+def criteria(lines, letter, checkout=None):
     """Index the active Done when entries. Never let a second definition replace the first."""
     found, positions = {}, {}
     for number, line in enumerate(lines, 1):
@@ -391,7 +433,9 @@ def criteria(lines, letter):
         body = rest[:meta.start()] if meta else rest
         info = meta.group(1) if meta else ""
         proof = re.search(r"proof:\s*([\w.]+)", info)
-        commands, gates = commands_in(body)
+        commands, gates = commands_in(body, checkout)
+        if proof and proof.group(1) != "receipt" and any(c.kind or c.base for c in commands):
+            raise CriterionError(f"{key}: --kind and --fails-at require proof: receipt")
         found[key] = {"text": body.strip(), "serves": re.findall(r"\b([DA]\d+)\b", info.split("proof")[0]),
                       "proof": proof.group(1) if proof else "receipt", "commands": commands, "gates": gates}
     return found
@@ -445,14 +489,15 @@ def parent_of(brief_path, front):
 
 def brief_requirements(path, front, sections, parent=None):
     """Version only the assigned criteria, the parent criteria they serve and mandatory constraints."""
-    asks = criteria(sections.get("done when", []), "A")
+    checkout = repo_of_file(path)[2]
+    asks = criteria(sections.get("done when", []), "A", checkout)
     parent_path = parent_of(path, front)
     if parent is None:
         if not parent_path or not parent_path.is_file():
             raise CriterionError(f"no goal or lane brief found for {front.get('id')} ({parent_path})")
         parent = read_form(parent_path)[1]
     scope = SCOPE_ID.fullmatch(front["id"])
-    defined = criteria(parent.get("done when", []), "A" if scope else "D")
+    defined = criteria(parent.get("done when", []), "A" if scope else "D", checkout)
     required = {}
     if not asks:
         raise CriterionError("Done when lists no A# criterion")
@@ -470,7 +515,7 @@ def brief_requirements(path, front, sections, parent=None):
     for line in inherited:
         if line.strip().lower() not in ("none", "- none") and line not in constraints:
             raise CriterionError(f"missing verbatim MUST HOLD from {parent_path.name}: {line}")
-    version = json.dumps([asks, required, constraints, inherited], sort_keys=True).encode()
+    version = json.dumps([asks, required, constraints, inherited], sort_keys=True, default=ProofCommand.binding).encode()
     return asks, parent, hashlib.sha256(version).hexdigest()
 
 
@@ -648,9 +693,9 @@ def identical_pass(folder, want, fails_at):
     for f, r in reversed(history):
         got = {k: r.get(k) for k in want}
         got["inputs"] = [i["path"] for i in r.get("inputs", [])]
+        run = r.get("fails_at") or {}
         same = (got == want and r.get("verdict") == "PASS" and not r.get("pre")
-                and not r.get("artifacts")
-                and (r.get("fails_at") or {}).get("base") == fails_at)
+                and not r.get("artifacts") and isinstance(run, dict) and run.get("base") == fails_at)
         if same and not receipt_problems(r, history=history):
             return f, r
     return None, None
@@ -878,11 +923,14 @@ def receipt_problems(r, want=None, with_heads=(), *, accepted=False, proof_repo=
         problems.append("the log is missing or changed")
     if r.get("pre") and file_digest(r["pre"]["log"]) != r["pre"].get("log_sha256"):
         problems.append("the precondition's log is missing or changed")
-    if r.get("fails_at"):
-        log = Path(r["fails_at"]["log"])
-        if not log.is_file() or file_digest(log) != r["fails_at"].get("log_sha256"):
+    run = r.get("fails_at")
+    if run is not None:
+        if (not isinstance(run, dict) or not run.get("base") or not isinstance(run.get("log"), str)
+                or run.get("outcome") != "behaviour" or type(run.get("exit")) is not int or run["exit"] <= 0):
+            problems.append("no valid failing assertion run on the base")
+        elif not Path(run["log"]).is_file() or file_digest(run["log"]) != run.get("log_sha256"):
             problems.append("the log of the run without the change is missing or changed")
-        elif setup_line(log) or not ASSERTION_FAILURE.search(log.read_text(errors="replace")):
+        elif setup_line(run["log"]) or not ASSERTION_FAILURE.search(Path(run["log"]).read_text(errors="replace")):
             problems.append("no clear assertion failure in the base log")
     for art in r.get("artifacts", []):
         if art.get("source") not in ("output", "input"):
@@ -893,7 +941,8 @@ def receipt_problems(r, want=None, with_heads=(), *, accepted=False, proof_repo=
 
 
 def fails_at_text(run):
-    what = {"behaviour": "FAILs on the behaviour", "passes": "PASSes (proves nothing about the change)",
+    what = {"behaviour": f"assertion failed; check the symptom in {run['log']}",
+            "passes": "PASSes (proves nothing about the change)",
             "blocked": f"could not run ({run['error']})",
             "setup": f"FAILs on setup, not on an assertion: {run['line']}"}[run["outcome"]]
     return f"{what}; tests copied in: {', '.join(run['copied']) or 'none'}"
@@ -1102,8 +1151,12 @@ def check_brief(file):
         print(f"FAIL: {file}: {e}")
         return None
     for aid, c in sorted(crits.items()):
-        if c["proof"] == "receipt" and len(c["commands"]) + len(c["gates"]) > 1:
-            warnings.append(f"{aid}: these commands are alternatives; use separate A# criteria if all are required")
+        if c["proof"] == "receipt":
+            count = len(c["commands"]) + len(c["gates"])
+            if not count:
+                warnings.append(f"{aid}: no command specified; any otherwise valid receipt can match")
+            elif count > 1:
+                warnings.append(f"{aid}: these commands are alternatives; use separate A# criteria if all are required")
     # C1: the Owner's words travel verbatim; LEAD3: scope briefs copy them
     mine = quoted(sections.get("from the owner", []))
     theirs = " ".join(quoted(parent_sections.get("from the owner", [])))
@@ -1131,6 +1184,8 @@ def check_brief(file):
         print(f"FAIL: {file}\n  - " + "\n  - ".join(problems))
         return None
     print(f"OK {file} ({bid} r{rnd}, {len(crits)} criteria)")
+    for aid, ask in crits.items():
+        print(f"  {aid}: {proof_description(ask)}")
     return version
 
 
@@ -1140,6 +1195,13 @@ def cmd_check_brief(a):
 
 # ---------------------------------------------------------------- check-handback (§10.2)
 
+def proof_description(ask):
+    if ask["proof"] != "receipt":
+        return ask["proof"]
+    options = [str(cmd) for cmd in ask["commands"]] + ["gate." + n for n in ask["gates"]]
+    return " or ".join(f"`{opt}`" for opt in options) or "receipt (no command specified)"
+
+
 def proof_mismatch(r, ask, gates):
     """Use the same command and named-gate rules for drafting and accepting."""
     if ask["proof"].startswith("gate."):
@@ -1147,13 +1209,15 @@ def proof_mismatch(r, ask, gates):
         commands = []
     else:
         names, commands = ask["gates"], ask["commands"]
-    if not (names or commands) or r.get("argv") in commands:
+    if not (names or commands) or any(cmd.matches(r) for cmd in commands):
         return None
     name = (r.get("gate") or {}).get("name")
     if name in names and gates.get(name) and shlex.split(gates[name]) == r.get("argv"):
         return None
-    options = [shlex.join(cmd) for cmd in commands] + ["gate." + n for n in names]
-    return f"it ran `{shlex.join(r.get('argv') or [])}`, the brief asks `{'` or `'.join(options)}`"
+    run = r.get("fails_at")
+    base = run.get("base") if isinstance(run, dict) else "none"
+    return (f"it ran `{shlex.join(r.get('argv') or [])}` (kind {r.get('kind')}, fails-at {base}), "
+            f"the brief asks {proof_description(ask)}")
 
 
 def changed_paths(wt, span, sections):
@@ -1482,7 +1546,7 @@ def goal_state(goal_path, *, delivery=False):
     if goal_base != base_tip:
         state["problems"].append(f"{base_branch} advanced; run mw integrate {gid} --sync-base and verify again")
     try:
-        ds = criteria(sections.get("done when", []), "D")
+        ds = criteria(sections.get("done when", []), "D", checkout)
     except CriterionError as e:
         state["problems"].append(str(e))
         return state
@@ -1530,7 +1594,7 @@ def goal_state(goal_path, *, delivery=False):
         if status == "blocked":
             state["problems"].append(f"{lid} is blocked; resolve the stop before delivery")
         try:
-            asks = criteria(bsections.get("done when", []), "A") if status != "cancelled" else {}
+            asks = criteria(bsections.get("done when", []), "A", checkout) if status != "cancelled" else {}
         except CriterionError as e:
             state["problems"].append(f"{lid}: {e}")
             asks = {}
@@ -1550,17 +1614,17 @@ def goal_state(goal_path, *, delivery=False):
         lanes.append(lane)
     state["lanes"] = lanes
 
-    def proof_for(argv, gate=None):
+    def proof_for(command, gate=None):
         reason = ""
         for path, r in reversed(tip_receipts):
-            if r["argv"] != argv or (gate and (r.get("gate") or {}).get("name") != gate):
+            if not command.matches(r) or (gate and (r.get("gate") or {}).get("name") != gate):
                 continue
             issues = receipt_problems(r, tip, proof_repo=rid, history=tip_receipts)
             if not issues:
                 return path, None
             if not reason:
                 reason = f": {path.name}: {issues[0]}"
-        label = f"gate.{gate} (`{shlex.join(argv)}`)" if gate else f"`{shlex.join(argv)}`"
+        label = f"gate.{gate} (`{command}`)" if gate else f"`{command}`"
         return None, f"no PASS receipt of {label} at {branch} {tip[:12]}{reason}"
 
     gates = config_at(checkout, goal_base).get("gate", {})
@@ -1580,15 +1644,15 @@ def goal_state(goal_path, *, delivery=False):
                 why.append(f"{lane['id']} {aid} is {lane['met'].get(aid, 'missing')} in its accepted handback")
             elif not lane["merged"]:
                 why.append(f"{lane['id']}'s accepted head {str(lane['head'])[:12]} is not in {branch}")
-        for argv in dc["commands"]:
-            _, missing = proof_for(argv)
+        for command in dc["commands"]:
+            _, missing = proof_for(command)
             if missing:
                 why.append(missing)
         for name in dc["gates"]:
             if not gates.get(name):
                 why.append(f"no gate.{name} at {goal_base[:12]}")
                 continue
-            _, missing = proof_for(shlex.split(gates[name]), name)
+            _, missing = proof_for(ProofCommand(shlex.split(gates[name])), name)
             if missing:
                 why.append(missing)
         state["ds"][did] = {"text": dc["text"], "missing": why, "lanes": sorted({l["id"] for l, _ in serving})}
@@ -1596,7 +1660,7 @@ def goal_state(goal_path, *, delivery=False):
     if not full:
         state["gate"] = f"no gate.full in .mingwei.json at {goal_base[:12]}"
     else:
-        good, state["gate"] = proof_for(shlex.split(full), "full")
+        good, state["gate"] = proof_for(ProofCommand(shlex.split(full)), "full")
         state["gate_receipt"] = str(good) if good else None
     return state
 
@@ -2383,7 +2447,7 @@ def draft_handback(brief, front, sections, head, text, proofs):
             lines.append(f"- {aid}: met — {kind}: {where}")
             verified.append(aid)
         else:
-            lines.append(f"- {aid}: not_checked — no matching proof supplied")
+            lines.append(f"- {aid}: not_checked — needs {proof_description(ask)}")
             missing.append(aid)
     changed, outside = changed_paths(wt, f"{front['base']}..{head}", sections)
     if not missing:
@@ -2448,7 +2512,7 @@ def cmd_new(a):
         if a.auto:
             text = draft_handback(a.id, bfront, bsections, head, text, a.proof)
         else:
-            asks = criteria(bsections.get("done when", []), "A")
+            asks = criteria(bsections.get("done when", []), "A", repo_of_file(a.id)[2])
             lines = "\n".join(f"- {aid}: not_checked — " for aid in sorted(asks, key=lambda x: int(x[1:])))
             text = re.sub(r"(## Criteria\n)(?:- A\d+:[^\n]*\n)+", lambda m: m.group(1) + lines + "\n", text)
         path = Path(bfront.get("handback", ""))
@@ -2962,7 +3026,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     v = sub.add_parser("verify", help="run a check and write a receipt bound to the code it ran on")
     v.add_argument("--name")
-    v.add_argument("--kind", choices=["test", "runtime", "analysis"], default="test")
+    v.add_argument("--kind", choices=PROOF_KINDS, default="test")
     v.add_argument("--scope", choices=["full", "partial"], default="partial")
     v.add_argument("--input", action="append", default=[], help="a regular input file, not a directory or link (repeatable)")
     v.add_argument("--artifact", action="append", default=[], help="a fresh output, or an attachment if also --input")

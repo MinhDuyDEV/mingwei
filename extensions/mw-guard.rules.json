@@ -28,6 +28,8 @@
     "archive_unchecked": "Run `mw wt-check {path} --target <branch>` first; archive when it passes at the worktree's current HEAD.",
     "archive_unknown": "This workspace was not created by a mingwei agent: name it in your handback or tell the Owner.",
     "session_mode": "Not sent. Pi has no selectable modes. Omit sessionMode; use activeTurnBehavior: queue for a follow-up.",
+    "queue": "Not sent. Set activeTurnBehavior: queue explicitly; a steer can be lost when a turn stops.",
+    "tracking": "Not dispatched. Detached agents and subscription changes are not certified for this kit. Stop and report the build.",
     "lead_message": "Message only agents you created; your assigner reads your status line.",
     "scout_git": "A Scout reads commits only: `git -C <repo> show <sha>:<path>`, `git grep <pattern> <sha>`, or `git archive <sha> | tar -x -C \"$(mktemp -d)\"`.",
     "no_rules": "mw-guard cannot read its rules ({file}): ask the Owner to run `./install verify`.",
