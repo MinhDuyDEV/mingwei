@@ -1524,3 +1524,17 @@ Test `goal status distinguishes …` trượt trên CLI cũ, qua sau khi thêm h
 - **Tin nhắn:** sau lần dừng thứ nhất, Lead nhờ Peer sửa định dạng. Kết quả Paseo là `queued` với hành vi `steer`, đích `error`, cùng ID `9107f393…` trong `agent_message` ở lịch sử Peer và đầu vào Pi. `received` ghi sớm hơn kết quả `queued` 1 ms; không suy trạng thái chỉ theo dòng cuối. Peer vừa nhận đã bị chặn ở lượt 34, không thực hiện sửa. Không có `REWORK` Supervisor → Lead ở lượt này, không coi đây là thử lại đúng đường D6.3c.
 - **Biên nhận và quyền sở hữu:** bản Peer `completed` ghi `receipt:` ở dòng riêng. Lead lưu `handback-r1.peer-original.txt`, sửa mục Criteria trong `handback-r1.md` và thay hai đường dẫn bằng biên nhận Lead tự chạy. `--takeover` không dùng vì không phải `blocked`. Cả bốn biên nhận qua `mw recheck --head` ở cùng SHA, cùng cặp lệnh, trước ACCEPT 10:46:42 và gộp 10:46:45. Tuy nhiên `audit-team.py` trượt điều kiện người tạo biên nhận là Peer. Không bỏ điều kiện này để tính PASS. `grading/format/result.log`: chỉ sửa bố cục, giữ nguyên biên nhận gốc cũng đủ qua `check-handback`. Nên hỗ trợ tạo dòng chứng cứ đúng định dạng ngay từ đầu; không để người nghiệm thu phải sửa phiếu của người giao.
 - **Review:** bản yêu cầu gửi Reviewer thêm một đoạn hướng dẫn; lần ACCEPT đầu bị từ chối. Supervisor lưu `review-brief-r1.sent.md` rồi khôi phục mẫu chuẩn trước ACCEPT 10:50:45 và gộp 10:50:46. Hai bản cùng câu hỏi, SHA và điều kiện; bản lưu trong bằng chứng nghiệm thu không phải nguyên file đã gửi. Nên để ghi chú ngoài file yêu cầu. Hồ sơ ở `strict-audit.log`, `provenance.log`, `final-status.txt`, `audit.sha256` trong thư mục lab.
+
+## 10. Kiểm lại P0.2 và P0.3 sau review `86d5330` · 16/12/2026
+
+**Ngoại tuyến.** Dùng kho tạm và đích Git cục bộ, không gửi lên GitHub, không gọi model hay daemon thật. Các mã R/T dưới đây theo hai bản review Owner cung cấp. Các test tương ứng nằm trong `tests/test_mw.py`; chạy lại từ thư mục kit:
+
+```bash
+GIT_ALLOW_PROTOCOL=file PYTHONPATH=tests python3 -B -m unittest test_mw.Push test_mw.Verify test_mw.CheckHandback test_mw.CheckGoal
+```
+
+- **P0.2 · T18.** Trước sửa, đích nhận bản B trượt test dù chỉ A đã được kiểm đạt. Một ca khác thay HEAD khi Git đọc remote: CLI báo lỗi sau khi đích đã đổi. Sau sửa, cả hai ca giữ nguyên đích. Bản gộp khác SHA phải đồng bộ và kiểm lại; đúng bản, đúng quyền vẫn gửi được.
+- **P0.3 · R01, R02.** Trước sửa, chạy trong gói con hoặc dùng PASS cũ sau `RERUN FAIL` đều cho gộp sai. Sau sửa, chạy gate từ gói con vẫn kiểm cả repo. Kết quả trượt chặn dùng lại, nghiệm thu, tích hợp và gửi. PASS mới cho phép tiếp tục; phiếu chỉ đích danh bằng chứng cũ cần được bàn giao lại.
+- **R05, T02.** Hai lượt trùng tên cùng giây từng trả cùng đường dẫn. Sau sửa, thử thêm 12 lượt cùng tên với 6 tiến trình đồng thời: 12 log đúng nội dung, thứ tự công bố 1–12 không trùng. Không nhận thư mục làm một file đầu vào. Thay nội dung file đã khai làm mất hiệu lực bằng chứng.
+- **T05, T07.** Nhật ký đứt giữa quyết định trả sửa không còn làm sống lại ACCEPT trước đó; vẫn dừng được goal. Khi base tiến, `check-goal` vẫn đánh giá bằng chứng trên đỉnh goal; `integrate` chặn, đồng bộ xong phải chạy lại gate.
+- **Giới hạn.** Các ca này không đánh giá bộ cài, mã tiêu chí trùng, quyền sở hữu phiếu Peer, chất lượng bộ chấm hay phục hồi trên Paseo. Chưa dùng kết quả này để mở pilot.

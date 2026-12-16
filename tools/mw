@@ -189,15 +189,26 @@ def append_line(path, row):
         os.close(fd)
 
 
-def read_jsonl(path):
+class EvidenceError(ValueError):
+    """The history needed for a decision cannot be established."""
+
+
+def read_jsonl(path, *, decisions=False):
     rows = []
     if Path(path).exists():
-        for line in Path(path).read_text().splitlines():
+        for number, line in enumerate(Path(path).read_bytes().splitlines(keepends=True), 1):
             if line.strip():
                 try:
-                    rows.append(json.loads(line))
-                except ValueError:
-                    pass
+                    row = json.loads(line)
+                    if decisions and (not line.endswith(b"\n") or not isinstance(row, dict)
+                                      or not isinstance(row.get("id"), str) or not row["id"]
+                                      or not str(row.get("round")).isdigit()
+                                      or row.get("decision") not in ("ACCEPT", "REWORK", "BLOCKED")):
+                        raise ValueError("incomplete decision")
+                    rows.append(row)
+                except ValueError as e:
+                    if decisions:
+                        raise EvidenceError(f"invalid decision at {path}:{number}: {e}") from e
     return rows
 
 
@@ -532,22 +543,56 @@ def load_receipt(path):
         die(f"cannot read the receipt {path}: {e}")
 
 
+def receipts_at(folder):
+    """Publication order within one repo and commit. Old receipts have no provable order among themselves."""
+    rows = []
+    for path in folder.glob("*.json"):
+        try:
+            r = json.loads(path.read_text())
+            if (not isinstance(r, dict) or r.get("head") != folder.name or r.get("repo") != folder.parent.parent.name
+                    or not isinstance(r.get("sequence", 0), int) or not isinstance(r.get("argv"), list)
+                    or not r.get("cwd") or not r.get("root") or not r.get("verdict")):
+                raise ValueError("incomplete or misplaced receipt")
+        except (OSError, ValueError) as e:
+            raise EvidenceError(f"cannot establish check history: {path}: {e}") from e
+        rows.append((path, r))
+    return sorted(rows, key=lambda pair: pair[1].get("sequence", 0))
+
+
+def publish_receipt(path, receipt):
+    # Only publishing is serialized, never the checks themselves.
+    with (path.parent / ".publish.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        rows = receipts_at(path.parent)
+        receipt["sequence"] = (rows[-1][1].get("sequence", 0) if rows else 0) + 1
+        write_atomic(path, json.dumps(receipt, indent=2) + "\n")
+
+
+def superseding_failure(r, history):
+    # A different worktree, check name or --gate spelling cannot hide a failure of the same command.
+    # Dirty runs do not attest to (or disprove) a clean commit. Legacy ties fail closed.
+    for path, other in reversed(history):
+        if other.get("sequence", 0) < r.get("sequence", 0):
+            break
+        if other["verdict"] == "PASS" or other["argv"] != r["argv"]:
+            continue
+        if not (r.get("clean") and other.get("clean")) and other.get("tree_digest") != r.get("tree_digest"):
+            continue
+        if os.path.relpath(other["cwd"], other["root"]) == os.path.relpath(r["cwd"], r["root"]):
+            return f"superseded by {other['verdict']} {path}; run a fresh check"
+    return None
+
+
 def identical_pass(folder, want, artifacts, fails_at):
     """A PASS receipt of the very same check on the very same code that still holds, if one exists."""
-    for f in sorted(folder.glob("*.json"), reverse=True):
-        text = f.read_text(errors="replace")
-        if want["tree_digest"] not in text:
-            continue
-        try:
-            r = json.loads(text)
-        except ValueError:
-            continue
+    history = receipts_at(folder)
+    for f, r in reversed(history):
         got = {k: r.get(k) for k in want}
         got["inputs"] = [i["path"] for i in r.get("inputs", [])]
         same = (got == want and r.get("verdict") == "PASS" and not r.get("pre")
                 and [x["from"] for x in r.get("artifacts", [])] == artifacts
                 and (r.get("fails_at") or {}).get("base") == fails_at)
-        if same and not receipt_problems(r):
+        if same and not receipt_problems(r, history=history):
             return f, r
     return None, None
 
@@ -574,11 +619,16 @@ def do_verify(p):
     named = [os.path.abspath(i) for i in p["inputs"]]
     found = [x for x in outside_scripts(argv, cwd, root) if x not in named]
     inputs = named + found
+    for path in inputs:
+        if not os.path.isfile(path) or os.path.islink(path):
+            die(f"--input needs a regular file, not {path}; name each input file separately")
     others = [os.path.abspath(w) for w in p["with_repos"]]
     before = snapshot(cwd, inputs)
     before_with = [snapshot(w, []) for w in others]
     name = p["name"] or (f"gate-{p['gate']['name']}" if p["gate"] else
                          re.sub(r"[^A-Za-z0-9._-]+", "-", " ".join(argv[:3])).strip("-")[:40] or "check")
+    if Path(name).name != name:
+        die("--name must be a filename, not a path")
     folder = receipts_folder(rid, before["head"])
     folder.mkdir(parents=True, exist_ok=True)
     fails_at = (sha(root, p["fails_at"]) or die(f"--fails-at {p['fails_at']} is not a commit")) if p["fails_at"] else None
@@ -592,11 +642,10 @@ def do_verify(p):
             return "PASS", old_path, dict(old, reused=True)
 
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    stem, n = f"{name}-{stamp}", 1
-    while (folder / f"{stem}.json").exists():
-        n += 1
-        stem = f"{name}-{stamp}-{n}"
-    receipt_path, log = folder / f"{stem}.json", folder / f"{stem}.log"
+    fd, reserved = tempfile.mkstemp(dir=folder, prefix=f"{name}-{stamp}-", suffix=".log")
+    os.close(fd)
+    log = Path(reserved)
+    stem, receipt_path = log.stem, log.with_suffix(".json")
     started = time.time()
     exit_code, error, pre = None, None, None
     if p["pre"]:
@@ -641,6 +690,7 @@ def do_verify(p):
                      else f"on {fails_at[:12]} it fails on setup, not on an assertion: {base_run['line']}")
     receipt = {
         "schema": 1, "repo": rid, "name": name, "kind": p["kind"], "gate": p["gate"], "scope": p["scope"],
+        "run_id": stem, "rerun_of": p.get("rerun_of"),
         "by": os.environ.get("PASEO_AGENT_ID"),
         "verdict": verdict, "head": before["head"], "clean": before["clean"], "tree_digest": before["digest"],
         "argv": argv, "cwd": cwd, "root": before["root"], "checkout": checkout, "exit": exit_code, "error": error,
@@ -651,7 +701,7 @@ def do_verify(p):
         "setup_suspect": setup_line(log) if verdict == "FAIL" else None,
         "at": datetime.datetime.fromtimestamp(started, datetime.timezone.utc).isoformat(timespec="seconds"),
     }
-    receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
+    publish_receipt(receipt_path, receipt)
     return verdict, receipt_path, receipt
 
 
@@ -663,6 +713,7 @@ def cmd_verify(a):
     if a.gate:
         if argv:
             die("give --gate or a command after --, not both")
+        cwd = root
         base = gate_base(root, a.base)
         line = config_at(root, base).get("gate", {}).get(a.gate)
         if not line:
@@ -698,13 +749,25 @@ def cmd_verify(a):
     return {"PASS": PASS, "BLOCKED": BLOCKED}.get(verdict, FAIL)
 
 
-def receipt_problems(r, want=None, with_heads=(), *, accepted=False):
+def receipt_problems(r, want=None, with_heads=(), *, accepted=False, proof_repo=None, history=None, rerun=False):
     """Why a receipt proves nothing now. want: the full sha it must have run on, clean; without it the worktree
     must still be as it was."""
     problems = []
     inputs = [i["path"] for i in r.get("inputs", [])]
     if r.get("verdict") != "PASS":
         problems.append(f"the verdict is {r.get('verdict')}")
+    if proof_repo and r.get("repo") != proof_repo:
+        problems.append(f"the receipt belongs to another repository, not {proof_repo}")
+    if (proof_repo or r.get("gate")) and (not r.get("root") or r.get("cwd") != r["root"]):
+        problems.append("the check must run at the worktree root")
+    if any(i.get("sha256") == "dir" or i.get("sha256", "").startswith("link:") for i in r.get("inputs", [])):
+        problems.append("unverified input contents; rerun with individual input files")
+    if not problems and not rerun:
+        if history is None:
+            history = receipts_at(receipts_folder(r["repo"], r["head"]))
+        conflict = superseding_failure(r, history)
+        if conflict:
+            problems.append(conflict)
     if want:
         if not r.get("clean"):
             problems.append("the check ran with uncommitted changes, so it proves no commit: commit, then verify")
@@ -768,7 +831,7 @@ def commit_in(r, rev):
 def cmd_recheck(a):
     r = load_receipt(a.receipt)
     want = commit_in(r, a.head) if a.head else None
-    problems = receipt_problems(r, want, a.with_head)
+    problems = receipt_problems(r, want, a.with_head, rerun=a.rerun)
     if problems:
         print(f"REFUSED {a.receipt}: " + "; ".join(problems))
         return FAIL
@@ -806,7 +869,7 @@ def cmd_recheck(a):
         "artifacts": [x["from"] for x in r.get("artifacts", [])], "unverified": r.get("unverified", []),
         "timeout": 3600, "pre": shlex.join(r["pre"]["argv"]) if r.get("pre") else None,
         "fails_at": (r.get("fails_at") or {}).get("base"), "with_repos": [w["root"] for w in r.get("with", [])],
-        "again": f"rerun of {a.receipt}", "gate": r.get("gate")})
+        "again": f"rerun of {a.receipt}", "rerun_of": r.get("run_id") or Path(a.receipt).stem, "gate": r.get("gate")})
     print(f"RERUN {verdict} {path}")
     if verdict != "PASS":
         print(f"the original receipt says PASS, the rerun says {verdict}: a rework with both receipts")
@@ -1055,6 +1118,7 @@ def handback_problems(path, brief_path=None, evidence=None, takeover=None):
         if set(takeover) != missing or any(states[0][0] == "not_met" for states in got.values()):
             problems.append("takeover must cover exactly the unchecked criteria; a failed criterion needs rework")
     gate_lines = config_at(wt, base).get("gate", {})
+    rid = repo_id_at(wt)
     for aid, states in sorted(got.items()):
         state, proof = states[0]
         ask = asks.get(aid, {"proof": "receipt", "commands": []})
@@ -1085,7 +1149,7 @@ def handback_problems(path, brief_path=None, evidence=None, takeover=None):
         except (OSError, ValueError) as e:
             problems.append(f"{aid}: cannot read receipt {where}: {e}")
             continue
-        why = receipt_problems(r, head) if r else ["no such receipt"]
+        why = receipt_problems(r, head, proof_repo=rid) if r else ["no such receipt"]
         if r and takeover and aid in takeover and r.get("by") != os.environ.get("PASEO_AGENT_ID"):
             why.append("takeover needs your own run; use mw verify --again takeover")
         if r and ask["proof"].startswith("gate."):
@@ -1168,17 +1232,7 @@ def cmd_check_handback(a):
 # ---------------------------------------------------------------- check-goal (§8.8, ADR-37)
 
 def accepts_of(d):
-    return read_jsonl(Path(d) / "accepts.jsonl")
-
-
-def receipts_at(rid, head):
-    out = []
-    for f in sorted(receipts_folder(rid, head).glob("*.json")):
-        try:
-            out.append((f, json.loads(f.read_text())))
-        except ValueError:
-            pass
-    return out
+    return read_jsonl(Path(d) / "accepts.jsonl", decisions=True)
 
 
 def accepted_evidence(row, brief, *, archived):
@@ -1202,7 +1256,8 @@ def accepted_evidence(row, brief, *, archived):
             elif os.path.lexists(path):
                 return f"{path} appeared after the review check", documents
         for path in receipts:
-            why = receipt_problems(json.loads(evidence_text(path, receipts)), row["head"], accepted=archived)
+            why = receipt_problems(json.loads(evidence_text(path, receipts)), row["head"], accepted=archived,
+                                   proof_repo=row["repo"])
             if why:
                 return f"receipt {path}: " + "; ".join(why), documents
         path = row["handback"]
@@ -1260,7 +1315,12 @@ def goal_state(goal_path):
     table_rows = {r.get("lane", ""): r for r in table(sections.get("lanes", []))}
     lane_ids = set(k for k in table_rows if LANE_ID.match(k))
     lane_ids |= {p.name for p in (d / "lanes").glob(f"{gid}-*") if LANE_ID.match(p.name)}
-    rows = accepts_of(d)
+    try:
+        rows = accepts_of(d)
+        tip_receipts = receipts_at(receipts_folder(rid, tip))
+    except EvidenceError as e:
+        state["problems"].append(str(e))
+        return state
     lane_ids |= {r["id"] for r in rows if LANE_ID.fullmatch(r.get("id", "")) and r["id"].startswith(gid + "-")}
     lanes = []
     for lid in sorted(lane_ids):
@@ -1303,7 +1363,20 @@ def goal_state(goal_path):
             lane["head"] = last.get("head")
         lanes.append(lane)
     state["lanes"] = lanes
-    tip_receipts = receipts_at(rid, tip)
+
+    def proof_for(argv, gate=None):
+        reason = ""
+        for path, r in reversed(tip_receipts):
+            if r["argv"] != argv or (gate and (r.get("gate") or {}).get("name") != gate):
+                continue
+            issues = receipt_problems(r, tip, proof_repo=rid, history=tip_receipts)
+            if not issues:
+                return path, None
+            if not reason:
+                reason = f": {path.name}: {issues[0]}"
+        label = f"gate.{gate} (`{shlex.join(argv)}`)" if gate else f"`{shlex.join(argv)}`"
+        return None, f"no PASS receipt of {label} at {branch} {tip[:12]}{reason}"
+
     for did, dc in sorted(ds.items(), key=lambda kv: int(kv[0][1:])):
         why = []
         serving = [(l, aid) for l in lanes if l["status"] != "cancelled"
@@ -1321,18 +1394,16 @@ def goal_state(goal_path):
             elif not lane["merged"]:
                 why.append(f"{lane['id']}'s accepted head {str(lane['head'])[:12]} is not in {branch}")
         for argv in dc["commands"]:
-            ok = [f for f, r in tip_receipts if r.get("argv") == argv and not receipt_problems(r, tip)]
-            if not ok:
-                why.append(f"no PASS receipt of `{shlex.join(argv)}` at {branch} {tip[:12]}")
+            _, missing = proof_for(argv)
+            if missing:
+                why.append(missing)
         state["ds"][did] = {"text": dc["text"], "missing": why, "lanes": sorted({l["id"] for l, _ in serving})}
     full = config_at(checkout, goal_base).get("gate", {}).get("full")
     if not full:
         state["gate"] = f"no gate.full in .mingwei.json at {goal_base[:12]}"
     else:
-        good = [f for f, r in tip_receipts if (r.get("gate") or {}).get("name") == "full"
-                and r.get("argv") == shlex.split(full) and not receipt_problems(r, tip)]
-        state["gate"] = None if good else f"no PASS receipt of gate.full (`{full}`) at {branch} {tip[:12]}"
-        state["gate_receipt"] = str(good[-1]) if good else None
+        good, state["gate"] = proof_for(shlex.split(full), "full")
+        state["gate_receipt"] = str(good) if good else None
     return state
 
 
@@ -1634,10 +1705,11 @@ def cmd_accept(a):
                     die("use --takeover A1=receipt:PATH or A2=read:PATH:LINE once per unchecked criterion")
                 takeover[aid] = proof
             row["takeover"] = takeover
+        decisions = accepts_of(d)
         if a.once:
             if not head:
                 die("a notice needs a known handback commit", BLOCKED)
-            prior = [r for r in accepts_of(d) if r.get("id") == row["id"] and str(r.get("round")) == front["round"]]
+            prior = [r for r in decisions if r.get("id") == row["id"] and str(r.get("round")) == front["round"]]
             if any(r.get("head") == row["head"] for r in prior):
                 if prior[-1].get("head") != row["head"] or prior[-1].get("decision") != a.decision:
                     die("notice conflicts with a later or different decision; review it explicitly", BLOCKED)
@@ -1964,7 +2036,8 @@ def status_goal(gid):
     for k, v in st["ds"].items():
         if v["missing"]:
             out.append(f"  {k}: {v['missing'][0]}")
-    out.append(f"  gate.full: {'PASS ' + str(st.get('gate_receipt')) if not st['gate'] else st['gate']}")
+    gate = "PASS " + st["gate_receipt"] if st.get("gate_receipt") else st["gate"] or "not evaluated"
+    out.append(f"  gate.full: {gate}")
     print("\n".join(out[:30]))
     return PASS
 
@@ -2474,13 +2547,13 @@ def main(argv=None):
     v.add_argument("--name")
     v.add_argument("--kind", choices=["test", "runtime", "analysis"], default="test")
     v.add_argument("--scope", choices=["full", "partial"], default="partial")
-    v.add_argument("--input", action="append", default=[], help="an ignored file the check reads (repeatable)")
+    v.add_argument("--input", action="append", default=[], help="a regular input file, not a directory or link (repeatable)")
     v.add_argument("--artifact", action="append", default=[], help="a file the check leaves, kept with the receipt")
     v.add_argument("--unverified", action="append", default=[], help="scope the check did not reach (repeatable)")
     v.add_argument("--timeout", type=float, default=3600)
     v.add_argument("--with", dest="with_repo", action="append", default=[], help="another repository the check uses")
     v.add_argument("--pre", help="a doctor command run first; when it fails the verdict is BLOCKED")
-    v.add_argument("--gate", choices=["quick", "full"], help="the repository's gate from .mingwei.json at base")
+    v.add_argument("--gate", choices=["quick", "full"], help="run the base commit's gate at the worktree root")
     v.add_argument("--base", help="with --gate: the commit whose .mingwei.json names the gate (default: where HEAD"
                                   " left the base branch)")
     v.add_argument("--fails-at", help="also run on this commit with the tree's tests copied in; PASS needs a FAIL there")
@@ -2566,4 +2639,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except EvidenceError as e:
+        die(str(e), BLOCKED)

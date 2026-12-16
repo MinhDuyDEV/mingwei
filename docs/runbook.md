@@ -163,6 +163,13 @@ thử lại. Supervisor và Lead chỉ điều phối con qua công cụ MCP cô
 
 ### Khi phân công hoặc tích hợp bị chặn
 
+- `mw verify --gate full` luôn chạy ở gốc worktree. Lệnh tự chọn chạy trong thư mục con chỉ để điều tra;
+  muốn dùng cho A#/D# thì chạy lại từ gốc. Nếu cần dữ liệu ngoài Git, khai từng file thường bằng `--input`.
+- Nếu lần kiểm sau trượt, giữ cả hai biên nhận. Xử lý nguyên nhân, rồi chạy lại đúng lệnh tại commit cần giao.
+  Không đổi tên lượt để dùng lại PASS cũ. Nếu biên nhận bị thay thế thuộc phiếu đã nhận, mở vòng sửa mới.
+- Nếu `status --goal` chỉ ra biên nhận hay dòng hỏng trong `accepts.jsonl`, dừng tích hợp. Giữ nguyên file để đối chiếu
+  với bản sao lưu và báo Owner; không xoá dòng để lấy lại ACCEPT cũ. `mw halt --goal G01` vẫn dùng được.
+
 - Với Pi, không truyền `sessionMode` cho `send_agent_prompt`. Dùng `activeTurnBehavior: "queue"` để gửi tiếp.
   Nếu Guard chặn **trước khi gửi**, kiểm lại quyền rồi sửa tham số. Nếu đã nhận `queued`, không suy từ `idle` rằng
   tin mất. Đối chiếu `messageId` với `lab logs <id Lead> --json` trong lab và kiểm handback trước khi quyết định.

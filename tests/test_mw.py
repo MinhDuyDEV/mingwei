@@ -27,6 +27,7 @@ TEST = textwrap.dedent("""\
         def test_add(self):
             self.assertEqual(add(2, 3), 5)
     """)
+PACKAGE_TEST = TEST.replace("from calc import add", "from operator import add")
 MUL_CALC = CALC + "\n\ndef mul(a, b):\n    return a * b\n"
 MUL_TEST = TEST.replace("from calc import add", "from calc import add, mul") + \
     "\n    def test_mul(self):\n        self.assertEqual(mul(2, 3), 6)\n"
@@ -218,6 +219,32 @@ class Verify(Case):
         for extra in (["--kind", "runtime"], ["--pre", "python3 -c pass"], ["--again", "flake count"]):
             out = self.ok(self.verify(*extra, "--", "python3", "ok.py"))
             self.assertNotEqual(last_path(out), first, extra)
+
+    def test_inputs_must_be_files_not_directory_markers(self):
+        data = self.s.root / "data"
+        self.s.write(data, {"amount": "5"})
+        self.ok(self.verify("--input", data, "--", "python3", "ok.py"), 2)
+        proof = last_path(self.ok(self.verify("--input", data / "amount", "--", "python3", "ok.py")))
+        self.s.write(data, {"amount": "6"})
+        self.ok(self.s.mw("recheck", proof, "--head", "HEAD", cwd=self.r), 1)
+
+    def test_concurrent_checks_keep_separate_logs_and_receipts(self):
+        other = self.s.root / "worker"
+        self.s.git(self.r, "worktree", "add", "-q", "-b", "worker", str(other))
+        self.ok(self.s.mw("status", cwd=self.r))
+
+        def run(wt):
+            out = self.verify("--again", "parallel", "--", "python3", "-c",
+                              "import os,time; print(os.getcwd()); time.sleep(0.4)", cwd=wt)
+            return Path(last_path(self.ok(out)))
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            paths = list(pool.map(run, (self.r, other)))
+        self.assertNotEqual(*paths)
+        for wt, path in zip((self.r, other), paths):
+            r = json.loads(path.read_text())
+            self.assertEqual(Path(r["log"]).read_text().strip(), str(wt))
+            self.ok(self.s.mw("recheck", path, "--head", "HEAD", cwd=wt))
 
     def test_with_a_repository_that_changes_during_the_run_is_stale(self):
         other = self.s.repo("other", files={"api.txt": "v1\n"})
@@ -451,6 +478,26 @@ class CheckHandback(Case):
         out = self.ok(self.handback()[2])
         self.assertIn("READY_FOR_REVIEW", out.stdout)
 
+    def test_handback_requires_a_root_receipt_not_disproved_by_a_rerun(self):
+        g = Goal(self.s)
+        extra = '\n    def test_runtime(self):\n        import os\n        self.assertNotIn("MW_TEST_FAIL", os.environ)\n'
+        lane = g.lane("G01-a", files={"calc.py": MUL_CALC, "tests/test_calc.py": MUL_TEST + extra,
+                                      "pkg/tests/test_other.py": PACKAGE_TEST})
+        hb, wt = lane["handback"], lane["wt"]
+        original = hb.read_text()
+        sub = self.ok(self.s.mw("verify", "--", *shlex.split(GATE_FULL), cwd=wt / "pkg"))
+        hb.write_text(original.replace(lane["receipt"], last_path(sub)))
+        self.ok(self.s.mw("check-handback", hb), 1)
+        hb.write_text(original)
+        self.ok(self.s.mw("check-handback", hb))
+        self.s.env["MW_TEST_FAIL"] = "1"
+        self.ok(self.s.mw("recheck", lane["receipt"], "--head", "HEAD", "--rerun", cwd=wt), 1)
+        del self.s.env["MW_TEST_FAIL"]
+        fresh = self.ok(self.s.mw("verify", "--", *shlex.split(GATE_FULL), cwd=wt))
+        self.ok(self.s.mw("accept", hb, "--decision", "ACCEPT", "--caught-by", "none"), 1)
+        hb.write_text(original.replace(lane["receipt"], last_path(fresh)))
+        g.accept("G01-a")
+
     def test_missing_and_extra_criteria(self):
         two = [f"A1 calc multiplies — `{GATE_FULL}` (serves D1; proof: receipt)", "A2 docs (serves D1; proof: read)"]
         g, lane, _ = self.handback(asks=two)
@@ -551,6 +598,68 @@ class CheckGoal(Case):
     def test_ready(self):
         g = Goal(self.s).ready()
         self.assertIn("READY_TO_LAND G01", self.check(g, 0))
+
+    def test_gate_runs_at_root_and_subdirectory_proofs_do_not_count(self):
+        cmd = "python3 -m unittest tests.test_calc.T.test_mul"
+        g = Goal(self.s, ds=[f"- D1 multiply — `{GATE_FULL}`"])
+        lane = g.lane("G01-a", files={"calc.py": MUL_CALC.replace("a + b", "a - b"),
+                                      "tests/test_calc.py": MUL_TEST, "pkg/tests/test_other.py": PACKAGE_TEST},
+                      asks=[f"A1 multiply — `{cmd}` (serves D1; proof: receipt)"], proof=cmd)
+        g.accept("G01-a")
+        g.merge("G01-a")
+        sub = g.gwt / "pkg"
+        self.ok(self.s.mw("verify", "--", *shlex.split(GATE_FULL), cwd=sub))
+        result = self.ok(self.s.mw("verify", "--gate", "full", cwd=sub), 1)
+        self.assertEqual(json.loads(Path(last_path(result)).read_text())["cwd"], str(g.gwt))
+        self.assertIn("D1: no PASS receipt", self.check(g, 1))
+
+    def test_failed_rerun_blocks_cache_landing_and_push_until_fresh_pass(self):
+        g = Goal(self.s, remote=True)
+        extra = '\n    def test_runtime(self):\n        import os\n        self.assertNotIn("MW_TEST_FAIL", os.environ)\n'
+        g.lane("G01-a", files={"calc.py": MUL_CALC, "tests/test_calc.py": MUL_TEST + extra})
+        g.accept("G01-a")
+        g.merge("G01-a")
+        first = g.gate()
+        self.check(g, 0)
+        self.s.env.update(MW_TEST_FAIL="1", MW_ROLE="supervisor", PASEO_AGENT_ID="sup-1")
+        failed = self.ok(self.s.mw("recheck", first, "--head", "HEAD", "--rerun", cwd=g.gwt), 1)
+        path = Path(next(line.split(" ", 2)[2] for line in failed.stdout.splitlines() if line.startswith("RERUN FAIL ")))
+        self.assertEqual(json.loads(path.read_text())["rerun_of"], json.loads(Path(first).read_text())["run_id"])
+        self.assertIn(path.name, self.check(g, 1))
+        self.ok(self.s.mw("recheck", first, "--head", "HEAD", cwd=g.gwt), 1)
+        before = self.s.git(g.repo, "rev-parse", "main")
+        self.ok(self.s.mw("integrate", "G01", cwd=g.repo), 3)
+        self.assertEqual(self.s.git(g.repo, "rev-parse", "main"), before)
+        self.ok(self.s.mw("push", "--goal", "G01", "--branch", "main", cwd=g.gwt), 1)
+        self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), before)
+        self.ok(self.s.mw("verify", "--gate", "full", cwd=g.gwt), 1)
+        del self.s.env["MW_TEST_FAIL"]
+        self.assertNotEqual(first, g.gate())
+        self.check(g, 0)
+        self.ok(self.s.mw("integrate", "G01", cwd=g.repo))
+        self.ok(self.s.mw("push", "--goal", "G01", cwd=g.repo))
+
+    def test_a_damaged_receipt_cannot_expose_an_older_pass(self):
+        g = Goal(self.s).ready()
+        receipt = Path(g.gate())
+        broken = receipt.with_name("damaged.json")
+        broken.write_bytes(receipt.read_bytes()[:40])
+        self.assertIn(broken.name, self.check(g, 1))
+        status = self.ok(self.s.mw("status", "--goal", "G01", cwd=g.repo))
+        self.assertNotIn("gate.full: PASS", status.stdout)
+        self.assertIn(broken.name, status.stdout)
+
+    def test_a_torn_decision_prevents_landing_but_not_stop(self):
+        g = Goal(self.s).ready()
+        log = g.d / "accepts.jsonl"
+        with log.open("ab") as out:
+            out.write(b'{"id":"G01-a","decision":"REW')
+        damaged = log.read_bytes()
+        self.check(g, 1)
+        self.s.env.update(MW_ROLE="supervisor", PASEO_AGENT_ID="sup-1")
+        self.ok(self.s.mw("integrate", "G01", cwd=g.repo), 3)
+        self.ok(self.s.mw("halt", "--goal", "G01", cwd=g.repo))
+        self.assertEqual(log.read_bytes(), damaged)
 
     def test_accepted_evidence_is_bound_even_after_worktree_removal(self):
         g = Goal(self.s)

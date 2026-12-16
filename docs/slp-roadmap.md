@@ -6,6 +6,12 @@
 
 **0B chưa khép lại.** [X65](experiments.md#x65) còn vướng nhận diện workspace và [C2](experiments.md#c2) bị chặn khi kết nối từ bên ngoài. Kết quả lab không thay cho kiểm tra tương thích đầy đủ, không đổi [danh sách phiên bản đã kiểm](../paseo/tested-versions.json).
 
+**Kiểm tra bổ sung sau D6.4 (ngoại tuyến, chưa mở pilot):**
+
+- [x] P0.2 — Chỉ gửi đúng SHA đã kiểm; từ chối nếu checkout dịch chuyển trong khi chuẩn bị. Thử với Git cục bộ (`tests/test_mw.py`, `Push`).
+- [x] P0.3 — Kiểm thư mục chạy, hiệu lực PASS sau lần kiểm lại, ghi đồng thời, đầu vào dạng file và nhật ký đứt dòng (`Verify`, `CheckHandback`, `CheckGoal`).
+- [ ] Trước khi mở pilot: bảo toàn dữ liệu bộ cài, kiểm mã và phiên bản tiêu chí, bảo toàn bằng chứng của Peer, đối chứng lại bộ chấm và kiểm phục hồi trên Paseo. Không dùng điểm eval cũ làm căn cứ duy nhất.
+
 **Đích đầu tiên:** Owner giao một lỗi có thể tái hiện. Đội tự tìm nguyên nhân, sửa và chứng minh hành vi trên bản đã gộp. Nếu không kiểm được, đội nêu đúng điều còn thiếu thay vì báo xong. Đo xem cách mới có giảm nghiệm thu nhầm và số lần Owner phải can thiệp so với Mingwei hiện tại hay không.
 
 ## 1. Làm ở đâu?

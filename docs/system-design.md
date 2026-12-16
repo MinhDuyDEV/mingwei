@@ -1091,6 +1091,8 @@ tới `~/.mingwei/director/`.
   đổi gây ra. Receipt ghi dòng khớp mẫu đầu tiên vào `setup_suspect`, để `mw stats` đếm nhãn `ENV`.
 - Script nằm dưới `~` mà ngoài repo, được nhắc trong argv (kể cả trong chuỗi `-c`), tự thành `--input`: receipt gắn hash
   của nó. [L] đếm 1.051 receipt chạy script ngoài repo, chỉ 76 có khai báo.
+- `--gate` chạy tại gốc worktree kể cả khi gọi trong thư mục con. Lệnh tự chọn chạy tại thư mục gọi, nhưng
+  chỉ biên nhận từ gốc repo mới làm bằng chứng cho A#/D#. `--input` nhận từng file thường, không nhận thư mục hay symlink.
 - Dùng lại PASS y hệt: cùng argv, cwd, kind, digest, input, gate, `--with`, `--fails-at`, và receipt cũ còn qua
   `recheck`, thì in lại receipt đó thay vì chạy. `runtime` hoặc có `--pre` thì luôn chạy, vì thế giới của chúng nằm
   ngoài digest. `--again <lý do>` chạy lại và ghi lý do vào receipt.
@@ -1102,6 +1104,7 @@ tới `~/.mingwei/director/`.
 
 ```json
 { "schema": 1, "repo": "vector-hub-web", "name": "A1-login-journey", "kind": "runtime", "gate": null,
+  "run_id": "A1-login-journey-…", "sequence": 3, "rerun_of": null,
   "scope": "partial", "verdict": "PASS", "head": "5d6e7f8…", "clean": true,
   "tree_digest": "sha256:…", "argv": ["make", "e2e-login"], "exit": 0, "duration_s": 212.4,
   "inputs": [{"path": ".env.test", "sha256": "…"}], "artifacts": ["…/a1.png"],
@@ -1111,7 +1114,15 @@ tới `~/.mingwei/director/`.
   "at": "2026-12-07T03:12:44Z" }
 ```
 
-- Thư mục receipt khoá theo repo ID và sha. Artifact đặt ngoài repo.
+- Mỗi lượt giữ riêng file log trước khi chạy. `run_id` định danh lượt; `rerun_of` trỏ về lượt gốc khi chạy lại.
+  Trong thư mục của một repo và SHA, chỉ khoá bước cấp `sequence` và công bố JSON bằng đổi tên nguyên tử.
+  Thứ tự này là lúc công bố, không phải lúc bắt đầu, tên file hay giờ máy. Artifact đặt ngoài repo.
+- Trên cùng commit sạch, cùng argv và cùng thư mục tương đối, `FAIL`, `BLOCKED` hoặc `STALE` mới hơn làm mất
+  hiệu lực PASS cũ, kể cả khi đổi tên lượt hoặc worktree. Hồ sơ cũ thiếu `sequence` cùng đứng trước các lượt mới;
+  nếu không phân biệt được thứ tự, kết quả không đạt được ưu tiên. Không viết lại biên nhận cũ.
+- `verify`, `recheck`, bàn giao và xét goal dùng chung quy tắc này. PASS mới có thể chứng minh goal; nếu A# đã
+  ghi đích danh biên nhận mất hiệu lực thì phải bàn giao lại, không thay bằng chứng trong phiếu đã nhận.
+  Không đọc được biên nhận ở SHA liên quan hoặc sổ quyết định thì không được kết luận đã đạt.
 - Receipt chỉ là lan can chống lỗi cũ quay lại, không chứng minh kit hoạt động (luật Goodhart, §17.4).
 
 ### 10.2 `check-handback` kiểm gì
