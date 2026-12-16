@@ -203,7 +203,7 @@ MCP đã hết 401, provider đã sẵn sàng hoặc có thể tạo agent. Xem 
 
 ### Một lượt thử SDK
 
-**[R4](experiments.md#e06-r4) đã chạy được trong sandbox nhưng thiếu hồ sơ. Lệnh `run` dùng token thật.** Chỉ chạy sau khi được duyệt chi phí và `check --sdk`
+**[R5](experiments.md#e06-r5) đạt cả hai mục sau khi thêm `mw pause`. Lệnh `run` dùng token thật.** Chỉ chạy sau khi được duyệt chi phí và `check --sdk`
 đã qua trên lab vừa cài. Cần daemon riêng, không có agent nào kể cả đã archive, không lịch tự chạy. Xác nhận đúng
 phiên bản, ID máy chủ, cổng riêng, cấu hình provider và PATH trỏ vào `bin/` của lab. Các thư mục của lab phải thuộc
 lab đó. `run --sdk` không tự cài kit hay khởi động lại daemon. Nếu chưa sẵn sàng, dừng và kiểm cấu hình thay vì đổi sang MCP.
@@ -260,6 +260,22 @@ MW_LAB_HOME="${LAB_ROOT:?}/paseo" paseo/lab/lab run --workspace "${LAB_WORKSPACE
 Lưu `agentId`, đối chiếu `cwd`, model và mức thinking với phiên thật. `running` chỉ xác nhận đã khởi chạy.
 Nếu mất phản hồi, kiểm `MW_LAB_HOME="${LAB_ROOT:?}/paseo" paseo/lab/lab ls --all --global --json` trước khi
 thử lại. Supervisor và Lead chỉ điều phối con qua công cụ MCP công khai trong phiên của mình.
+
+### U18
+
+**Mục tiêu:** Owner nhắn trực tiếp cùng một Supervisor con từ ứng dụng máy tính và điện thoại ([thiết kế §21](system-design.md) · [X68](experiments.md#x68)). Không kiểm thông báo đẩy (U5), không chạy E06.
+
+**Trước khi mời Owner:**
+
+1. Dùng lab riêng với hai repo Git giả không remote. Cài bằng `HOME="$LAB/host" "$LAB/kit/install" apply --slice 2 --lab "$LAB"` trong [môi trường lab](#cách-ly-tệp-khi-cài-lab-trên-macos); dùng cùng `--slice 2` khi kiểm. Xác nhận bản máy chủ, Pi và bản ứng dụng trên **từng** thiết bị. Không nâng cấp hay chuyển cấu hình máy chủ chính để thử.
+2. Chốt với Owner chi phí model và cách hai thiết bị truy cập đúng lab trước khi tạo agent hay mở kết nối. Địa chỉ `127.0.0.1` chỉ dùng trên máy chạy lab. Nếu cần relay (dịch vụ chuyển tiếp), xin phép riêng trước khi bật. Dùng cách kết nối được Paseo hỗ trợ; không lưu hay gửi mã ghép đôi, URL mời hoặc ảnh QR trong báo cáo. Chưa kết nối được thì dừng ở bước chuẩn bị.
+3. Đối chiếu `lab daemon status` với thư mục và cổng lab. Trong lab, để Director tạo **một** Supervisor hiển thị trên giao diện qua công cụ MCP của phiên Director. Không tạo Supervisor gốc bằng SDK. Ghi `serverId`, ID Director, ID Supervisor, workspace và bằng chứng quan hệ cha–con. Không giao việc sản phẩm, không tạo lịch. Chỉ thử khi phiên con đã sẵn sàng.
+
+**Owner thao tác:** chọn đúng máy chủ lab, mở phiên con trên máy tính, gửi “Chỉ trả lời: U18-MAC-47”. Khi nhận đúng câu trả lời, mở cùng phiên trên điện thoại, kiểm tra thấy lượt vừa rồi rồi gửi “Chỉ trả lời: U18-PHONE-83”. Quay lại máy tính và kiểm tra thấy cả hai lượt. Dùng cặp mã mới nếu thử lại. Không nhờ Director chuyển tin.
+
+**Đối chiếu:** kiểm `lab inspect <ID-con> --json` và `lab logs <ID-con> --tail 100 --json` cùng quan sát của Owner. `PASS` khi cả hai thiết bị mở được đúng phiên con, mỗi mã đến một lần từ Owner và được trả lời đúng tại đó. Không suy ra thiết bị gửi từ lịch sử CLI. Nếu đã kết nối đúng mà không mở/nhắn được trực tiếp thì ghi bước hỏng, tạm trao đổi qua Director. Nếu chưa xác định đúng phiên hoặc thiếu bằng chứng thì ghi chưa kiểm được.
+
+Ghi vào `docs/experiments.md`: ngày, phiên bản, cách kết nối, các ID, hai cặp mã và giờ gửi/nhận, xác nhận của Owner, kết quả và giới hạn. Xác minh không còn lượt hoặc lịch chạy; ngắt kết nối thử, hoàn tác quyền truy cập tạm và dừng đúng lab. Không tự chứng nhận phiên bản chỉ dựa vào U18.
 
 ### Bàn giao và review (D6.5)
 

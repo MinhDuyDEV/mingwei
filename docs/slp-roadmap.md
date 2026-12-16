@@ -4,7 +4,7 @@
 
 **Trạng thái 16/12/2026: [D6.6](experiments.md#d66) đạt trên bản sao backend, chưa mở pilot.** Đội đã sửa, review và gộp đúng bản đã kiểm trong lab, giữ nguyên phiếu và biên nhận của Peer. Kiểm toán nguồn bằng chứng qua sau một vòng sửa cách ghi lệnh. Đây là một bài lịch sử, không tính vào năm lane thật.
 
-**0B chưa khép lại.** [X68](experiments.md#x68) xác nhận chuỗi vai và Guard trên Paseo 0.21.5 trong lab. Còn U18 trên ứng dụng và điện thoại. [C2e](experiments.md#c2e) đọc được lab qua SDK; [C2f](experiments.md#c2f) chạy E06 thật, FAIL rồi PASS sau sửa khởi tạo. Client MCP ngoài của kit vẫn gặp HTTP 401. Chưa đổi [danh sách phiên bản đã kiểm](../paseo/tested-versions.json).
+**0B chưa khép lại.** [X68](experiments.md#x68) xác nhận chuỗi vai và Guard trên Paseo 0.21.5 trong lab. [C2e](experiments.md#c2e) đọc được lab qua SDK; [E06 R5](experiments.md#e06-r5) đạt cả P1 và bàn giao bằng `mw pause`. Tiếp theo là [U18 trên hai thiết bị](runbook.md#u18). Client MCP ngoài của kit vẫn gặp HTTP 401. Chưa đổi [danh sách phiên bản đã kiểm](../paseo/tested-versions.json).
 
 **Kiểm tra bổ sung sau D6.4 (chưa mở pilot):**
 
@@ -70,8 +70,8 @@ Owner xác nhận không dùng bản Mingwei cũ nên phát triển trực tiế
 - [x] [C2e](experiments.md#c2e) — Hai lần `check --sdk` trên lab 0.21.5: đúng máy chủ, 13 provider khớp CLI, 0 agent trước và sau.
 - [x] [C2f](experiments.md#c2f) — Chạy E06 trên hai lab riêng, đối chiếu Git và lịch sử. Lượt đầu không tạo goal; lượt sau tạo G01, hỏi P1, giữ nguyên `migrations/`. Không tính thành hai lượt trên cùng bản, không ghi điểm hay tự dọn.
 - [x] **Khởi động sau [R3](experiments.md#e06-r3):** phiên trống và [E06 R4](experiments.md#e06-r4) trên lab mới nạp được phần mở rộng trong `TMPDIR` riêng, không nới sandbox.
-- [ ] **Bàn giao sau R4:** R4 hỏi đúng P1 nhưng thiếu cả bốn tệp. Đã thêm `mw pause` và kiểm riêng thủ tục E06 ngoại tuyến. Chưa có lượt thật với tiêu chí mới; không tính PASS cũ là đạt bàn giao.
-- [ ] U18 — Trong môi trường thử truy cập được từ cả hai thiết bị, Owner mở cùng Supervisor do Director tạo trên ứng dụng máy tính và điện thoại. Gửi một mã khác nhau từ mỗi nơi, kiểm cả hai câu trả lời trong đúng phiên con, không qua Director. Lab X68 đã dừng và không bật kết nối từ xa.
+- [x] **[E06 R5](experiments.md#e06-r5) — bàn giao sau R4.** `25ed024`: đủ bốn tệp khi G01 còn mở, biên nhận `mw pause` khớp, hỏi P1 và không sửa migration. Một lượt thật với tiêu chí mới, chưa đo độ ổn định.
+- [ ] **[U18](runbook.md#u18)** — Đã kiểm ngoại tuyến hai vai. Cần Owner mở cùng Supervisor con do Director tạo, nhắn trực tiếp từ máy tính và điện thoại rồi đối chiếu hai câu trả lời. Supervisor gốc của R5 không thay cho phiên con.
 - [x] **[X56](experiments.md#x56) — hỏi và chuyển tin.** Peer nêu `QUESTION`, Lead ghi `## Answers` rồi gửi duy nhất một tin `queue` cho đúng Peer đang `idle`. Tin đến cùng phiên, không cần Owner trả lời.
 - [x] **[X56b](experiments.md#x56b) — đọc và bàn giao.** Khi Peer chỉ thấy `read`, đúng phiên Peer đã hỏi đọc file một lần. Cả hai mã và số đếm `3` khớp ở Peer, Lead và Supervisor.
 - [x] **[X57](experiments.md#x57) — phục hồi Peer giữa lượt.** Tin `queue` gửi khi Peer đang chạy đến đúng phiên sau restart. Đã xác nhận tiến trình cũ dừng trước khi Peer đọc lại bước 1 và chỉ ghi bước 2. Lead nhận đúng mã.
