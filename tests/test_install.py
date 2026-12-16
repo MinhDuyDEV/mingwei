@@ -167,9 +167,93 @@ class Install(unittest.TestCase):
     def test_a_file_of_the_owner_in_the_way_is_left_alone(self):
         (self.home / ".local" / "bin").mkdir(parents=True)
         (self.home / ".local" / "bin" / "mw").write_text("mine")
-        out = self.run_install("apply")
+        out = self.run_install("apply", code=1)
         self.assertIn("! conflict", out)
         self.assertEqual((self.home / ".local" / "bin" / "mw").read_text(), "mine")
+        self.assertEqual((self.paseo / "config.json").read_text(), self.config_text)
+        self.assertFalse(self.mw.exists())
+        (self.home / ".local/bin/mw").unlink()
+        self.run_install("apply")
+        (self.home / ".local/bin/mw").unlink()
+        (self.home / ".local/bin/mw").write_text("mine")
+        self.run_install("verify", code=1)
+
+    def test_invalid_json_stops_before_writing(self):
+        for path in (self.paseo / "config.json", self.pi / "pi-utils.json"):
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                path.write_bytes(original + b" trailing")
+                self.run_install("apply", code=1)
+                self.assertEqual(path.read_bytes(), original + b" trailing")
+                self.assertFalse(self.mw.exists())
+                self.assertFalse(self.log.exists())
+                path.write_bytes(original)
+
+    def test_each_changed_apply_has_an_independent_undo(self):
+        self.run_install("apply")
+        config = self.cfg()
+        (self.pi / "extra.md").write_text("added later")
+        self.run_install("apply")
+        self.assertEqual(len(list((self.mw / "backups").glob("*/manifest.json"))), 2)
+        preview = self.run_install("rollback", "--dry-run")
+        self.assertIn(str(self.mw / "pi-room/extra.md"), preview)
+        self.assertTrue((self.mw / "pi-room/extra.md").is_symlink())
+        self.run_install("rollback")
+        self.assertFalse((self.mw / "pi-room/extra.md").exists())
+        self.assertEqual(self.cfg(), config)
+        self.run_install("rollback")
+        self.assertEqual((self.paseo / "config.json").read_text(), self.config_text)
+
+    def test_rollback_does_not_overwrite_later_edits_or_partially_undo(self):
+        self.run_install("apply")
+        config = self.paseo / "config.json"
+        installed = config.read_bytes()
+        edited = dict(self.cfg(), extra="Owner edit")
+        config.write_text(json.dumps(edited))
+        self.run_install("rollback", code=1)
+        self.assertEqual(self.cfg(), edited)
+        self.assertTrue((self.home / ".local/bin/mw").is_symlink())
+        config.write_bytes(installed)
+        self.run_install("rollback")
+        self.assertEqual(config.read_text(), self.config_text)
+
+    def test_lab_rollback_preserves_sessions_and_restores_existing_room_settings(self):
+        lab = self.root / "lab"
+        room = lab / "mingwei/pi-room"
+        self.run_install("apply", "--lab", str(lab))
+        session = room / "sessions/after.jsonl"
+        session.write_text("session data")
+        utils = room / "pi-utils.json"
+        original = utils.read_bytes()
+        (self.pi / "pi-utils.json").write_text('{"disabledTools":["other"]}')
+        self.run_install("apply", "--lab", str(lab))
+        self.assertNotEqual(utils.read_bytes(), original)
+        self.run_install("rollback", "--lab", str(lab))
+        self.assertEqual(utils.read_bytes(), original)
+        self.run_install("rollback", "--lab", str(lab))
+        self.assertEqual(session.read_text(), "session data")
+        self.assertFalse(utils.exists())
+
+    def test_rollback_after_interrupted_config_write(self):
+        # Stop the real installer at its final rename, after it installed the links.
+        script = '''import os, runpy, sys
+config = os.path.join(os.environ["HOME"], ".paseo", "config.json")
+def stop(event, args):
+    if event == "os.rename" and args[1] == config:
+        os._exit(77)
+sys.addaudithook(stop)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")'''
+        ran = subprocess.run([sys.executable, "-c", script, str(KIT / "install"), "apply"],
+                             env=self.env, cwd=self.root, capture_output=True)
+        self.assertEqual(ran.returncode, 77, ran.stderr)
+        cli = self.home / ".local/bin/mw"
+        self.assertTrue(cli.is_symlink())
+        self.run_install("apply", code=1)
+        self.run_install("verify", code=1)
+        self.run_install("rollback")
+        self.assertFalse(os.path.lexists(cli))
+        self.assertEqual((self.paseo / "config.json").read_text(), self.config_text)
 
     def test_lab_leaves_home_alone(self):
         lab = self.root / "lab"
@@ -185,7 +269,10 @@ class Install(unittest.TestCase):
         self.assertTrue((room / "skills" / "mw-method" / "references" / "bugfix.md").is_file())
         self.assertEqual(os.readlink(lab / "bin" / "mw"), str(KIT / "tools" / "mw"))
         lab_cfg = json.loads((lab / "paseo" / "config.json").read_text())
-        env = lab_cfg["agents"]["providers"]["mw-peer"]["env"]
+        peer = lab_cfg["agents"]["providers"]["mw-peer"]
+        prompt = Path(peer["command"][peer["command"].index("--append-system-prompt") + 1])
+        self.assertTrue(prompt.is_relative_to(lab) and prompt.is_file())
+        env = peer["env"]
         self.assertEqual((env["MW_HOME"], env["HOME"]), (str(lab / "mingwei"), str(lab / "home")))
         self.assertEqual(os.readlink(lab / "home" / ".mingwei"), str(lab / "mingwei"))
 

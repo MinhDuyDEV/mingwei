@@ -1666,7 +1666,11 @@ thì ghép vào `systemPrompt` của profile như bản trước. Advisor dùng 
   hoặc bỏ các biến `PASEO_AGENT_*` khi cần.
 - **Trust của worktree** không còn bắt buộc: mingwei không dùng skill dự án.
 - **Installer `plan | apply | verify | rollback`:**
-  - sao lưu vào `~/.mingwei/backups/<thời điểm>/`;
+  - dừng trước khi ghi nếu JSON không đọc được hoặc đích liên kết xung đột. Mỗi lần có thay đổi tạo riêng một
+    thư mục trong `~/.mingwei/backups/`, kể cả khi hai lần cài trong cùng giây;
+  - lưu bản gốc và dấu nhận diện trước/sau của từng mục vào `manifest.json` trước khi thay đổi. Có thể tiếp tục
+    hoàn tác sau gián đoạn. Nếu file đã được sửa sau khi cài, giữ nguyên và yêu cầu đối chiếu. Chỉ gỡ thư mục rỗng;
+  - `--lab DIR` dựng prompt tại `DIR/build/`, không dùng chung bản dựng của máy chính;
   - sinh `build/<vai>.md`, ghi provider, gộp profile, `paseo reload`; tạo `~/.mingwei/guard/`;
   - lát 2: tạo khung `~/.mingwei/director/` (`notes.md`, `decisions.md`, `journal/`, `goals/`, `parts/`, `scouts/`,
     `reports/`);

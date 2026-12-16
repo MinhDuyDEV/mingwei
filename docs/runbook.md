@@ -189,6 +189,13 @@ thử lại. Supervisor và Lead chỉ điều phối con qua công cụ MCP cô
 
 ## 8. Thay đổi trên máy và cách hoàn tác
 
+- `./install rollback --dry-run` xem trước lần cài gần nhất có thay đổi. Chạy lại không có `--dry-run` để hoàn tác.
+  Nếu đã cài vào lab, dùng cùng `--lab DIR` cho cả hai lệnh. Phiên tạo sau cài đặt được giữ lại.
+- Nếu lần cài bị ngắt, hoàn tác lần đó trước khi cài lại. Nếu file đã đổi, bản sao hỏng hoặc danh sách hoàn tác cũ
+  không có dấu nhận diện, dừng và đối chiếu thủ công với bản sao lưu được báo. Không xóa thư mục phòng Pi.
+- Nếu cấu hình JSON hỏng hoặc đích liên kết là file riêng của bạn, giữ một bản sao trước khi tự xử lý xung đột;
+  xem lại `./install plan` trước khi cài.
+
 | Thay đổi (bạn duyệt) | Hoàn tác |
 |---|---|
 | 2026-12-07 · `~/.zshrc`: thêm `zstyle ':omz:update' mode reminder` trước `source $ZSH/oh-my-zsh.sh` | `cp -p ~/.mingwei-backups/20261207-095300/.zshrc ~/.zshrc`, hoặc xoá ba dòng có chú thích `# mingwei (Q11)` |

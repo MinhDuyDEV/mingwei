@@ -40,6 +40,7 @@ A new prompt rule gets a row in the same change. A `GAP` that recurs in practice
 | C15.guard | No new work on a stopped assignment; preserve diagnostics and authorized stop tools | COMMON 15, supervisor | `mw-guard` tool_call: `mw status --control` for checkout, Supervisor, lane and round; `mw status --stop-targets` for child and timer IDs independently of Git. No proof that a cancellation took effect (B2, tests/guard.test.mjs) | E7 |
 | T1 | The status line is line 1 of the final message | turn-end | build order puts `turn-end.md` last; parser test (§17.1) | - |
 | T2 | `HANDBACK <path>` only after `check-handback` passed | turn-end | the assigner runs `check-handback` again | - |
+| KIT.undo | No overwrite on invalid settings or link conflicts; undo only this installation's changes | §19.2 | `install` checks the plan before writing, records originals and signatures before applying, checks for drift before rollback and never deletes directory contents recursively (`tests/test_install.py`) | - |
 | KIT1 | The installed kit needs Paseo orchestration and schedules for delegation and goal ticks | §10, supervisor, mw-goal | `mw doctor` and `install verify` reject disabled groups; this checks config, not live tool access | - |
 | SUP1 | The Supervisor writes no code and does not read diffs line by line | supervisor | `mw-guard` (`edit`/`write` only under `~/.mingwei`; `bash` still writes, §6.6) | E9 |
 | SUP2 | Briefs give the outcome, not the method | supervisor | `mw check-brief` lint (warning) | - |
