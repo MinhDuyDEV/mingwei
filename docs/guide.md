@@ -3,9 +3,8 @@
 Bắt đầu từ đây nếu bạn chỉ muốn **dùng** kit. Sự cố hiếm gặp và nâng phiên bản ở `runbook.md`; lý do của từng luật ở
 `system-design.md`; thuật ngữ ở `glossary.md`.
 
-> Trạng thái 2026-12-09: dùng được cho **việc trong một repo** (lát 1). Director, dùng cho việc trải nhiều repo, chưa
-> dựng (lát 2). Chưa repo nào được đưa vào mingwei: `vector-hub-web`, `vector-hub-central`, `vector-hub-backend`
-> đều phải làm §2 trước.
+> Kit hỗ trợ **việc trong một repo**. Chuẩn bị repo theo §2 trước khi giao việc.
+> Director cho việc nhiều repo chưa triển khai. Xem [roadmap](slp-roadmap.md) để biết phạm vi đã thử.
 
 ## 0. Hình dung trong một phút
 
@@ -15,7 +14,7 @@ Bạn là chủ nhà, mingwei là một đội thợ có quản đốc:
   không giẫm lên nhau. Lead tự làm, hoặc chia cho **Peer** (thợ viết code).
 - Mỗi lời "xong" phải kèm **receipt**: file do `mw verify` ghi sau khi chạy lệnh kiểm, gắn đúng commit đã chạy. Không có
   receipt thì không được nghiệm thu.
-- Xong cả goal, Supervisor gộp nhánh vào base **ở máy bạn** và báo tối đa 10 dòng. **Push lên origin vẫn là việc của bạn.**
+- Xong cả goal, Supervisor gộp nhánh vào base **ở máy bạn** và báo tối đa 10 dòng. **Chỉ push khi bạn cấp quyền rõ ràng (§5).**
 
 ```text
 Bạn ──yêu cầu──▶ Supervisor ──brief──▶ Lead (worktree mw/G07-a) ──brief──▶ Peer (mw/G07-a1)
@@ -23,30 +22,24 @@ Bạn ──yêu cầu──▶ Supervisor ──brief──▶ Lead (worktree m
  └──báo cáo ≤10 dòng┘ gộp vào base ở local; push chờ bạn
 ```
 
-## 1. Máy (làm một lần, máy này đã xong)
+## 1. Cài và kiểm tra máy
 
-Kiểm máy còn đúng không:
+Trong thư mục kit, chạy `./install plan` để xem các thay đổi. Nếu đồng ý, chạy `./install apply`,
+rồi `./install verify` (dòng cuối phải là `verify: ok`). Nếu đã cài, bắt đầu bằng `./install verify`.
 
-```bash
-cd ~/workspace/mingwei && ./install verify     # dòng cuối phải là: verify: ok
-```
-
-Cài lên máy khác: `./install plan` (xem sẽ đổi gì) → `./install apply` → `./install verify`. Gỡ toàn bộ:
-`./install rollback`. Installer sao lưu mọi file trước khi sửa, vào `~/.mingwei/backups/`.
-
-Những gì đã cài:
+Bộ cài sao lưu vào `~/.mingwei/backups/`. `./install rollback` hoàn tác **lần cài gần nhất**.
 
 | Thứ | Ở đâu | Ghi chú |
 |---|---|---|
 | CLI `mw` | `~/.local/bin/mw` | symlink tới `tools/mw` |
 | `mw-guard` (chặn lệnh theo vai) | `~/.pi/agent/extensions/mw-guard.ts` | symlink; chỉ tác động agent có `MW_ROLE`, phiên pi thường của bạn không bị đụng |
-| Skill `mw-adopt-repo`, `mw-goal`, `mw-recover` | `~/.agents/skills/` | symlink |
+| Skill `mw-adopt-repo`, `mw-goal`, `mw-recover`, `mw-method` | `~/.agents/skills/` | symlink; `mw-method` có sau khi cài bản D6 |
 | Provider `mw-<vai>` và profile `mw-*` | `~/.paseo/config.json` | profile là thứ bạn chọn khi tạo agent |
 | Prompt của từng vai | `~/workspace/mingwei/build/<vai>.md` | dựng từ `contract/` + `roles/` lúc `install apply` |
 | Dữ liệu: goal, brief, receipt… | `~/.mingwei/repos/<repo_id>/` | nằm ngoài repo nên còn nguyên khi worktree bị dọn |
 
 **Cập nhật kit** (sau `git pull` trong `~/workspace/mingwei`, hoặc khi bạn tự sửa):
-- `tools/mw`, `extensions/`, `skills/` có hiệu lực ngay, vì là symlink.
+- Các file đã liên kết trong `tools/mw`, `extensions/`, `skills/` trỏ thẳng vào kit. Skill mới cần chạy lại bộ cài.
 - Đổi `roles/`, `contract/`, `paseo/providers.json` hay `paseo/profiles.json`: chạy `./install apply` rồi
   `./install verify` (`./install plan` cho biết có gì cần dựng lại). Agent đang chạy dùng prompt cũ cho tới khi tiến
   trình của nó khởi động lại.
@@ -106,14 +99,6 @@ vào `.husky/pre-push`, mà file đó được commit, nên đó là thay đổi
   của `paseo.json` khi tạo worktree.
 - Sửa ba file này về sau là phanh P7: agent phải hỏi bạn.
 
-### Trạng thái ba repo hiện tại
-
-| Repo | Đã adopt | Ghi chú |
-|---|---|---|
-| `vector-hub-web` | chưa (commit adopt cũ đã gỡ) | Còn nháp cũ ở `~/.mingwei/repos/vector-hub-web/adopt/` (soạn lúc repo ở `~/vector/web`), agent adopt dùng lại được nhưng phải kiểm lại vì `develop` đã đổi nhiều. `repo.json` còn trỏ `~/vector/web`: sửa theo §8 bước 3 trước khi adopt |
-| `vector-hub-central` | chưa | Chưa có `AGENTS.md` |
-| `vector-hub-backend` | chưa | Đã có `AGENTS.md`, khối `## mingwei` sẽ được nối thêm |
-
 ## 3. Giao việc
 
 1. Trong app Paseo, mở project của repo, tạo agent với profile **mw Supervisor**.
@@ -169,7 +154,8 @@ Phanh là loại việc agent **phải hỏi bạn trước**. Ngoài phanh thì
 
 - **Mở phanh cho một goal:** nói rõ phạm vi trong yêu cầu, ví dụ "được push nhánh `mw/G03` lên origin", "được thêm
   migration bảng `deal_tags`". Supervisor chép nguyên văn vào mục Granted. Quyền này **không** tự chuyển sang goal sau.
-- **Quyền thường trực** của một repo: ghi ở `~/.mingwei/repos/<repo_id>/grants.md`, kèm ngày và phạm vi.
+- **Push:** viết thành câu riêng, ví dụ **Được push nhánh `mw/G03` lên origin.** hoặc `push origin mw/G03`. Supervisor chép nguyên câu trong dấu nháy kép sau `P5:`. Đích và nhánh phải khớp chính xác. Gộp local, “no push”, câu thiếu đích hoặc cách diễn đạt không nhận diện được không mở quyền; khi đó cần xin lại, không tự diễn giải.
+- **Quyền thường trực** của một repo: ghi ở `~/.mingwei/repos/<repo_id>/grants.md`, kèm ngày và phạm vi. Với push, chép nguyên dòng `P5:` từ đó. Nếu lời Owner của goal có câu chứa `push` hoặc `đẩy` mà không phải chỉ thị rõ ràng cho đúng đích, `mw` dừng cả khi đã có quyền thường trực.
 - **Thêm** một check mới (lint, type, test) mà đang qua thì không cần hỏi; nới hay tắt check thì cần (P7).
 - `mw-guard` chặn bằng máy những việc quan trọng nhất: agent không `git push` ngoài `mw push`, Supervisor không ghi code,
   không xoá worktree khi chưa qua `mw wt-check`.
@@ -239,10 +225,11 @@ Chạy trong repo (hoặc `mw -C <thư mục> …`). Mã thoát: `0` PASS, `1` F
 Các lệnh còn lại (`check-brief`, `check-handback`, `check-goal`, `accept`, `recheck`, `delta`, `new`) do agent dùng:
 `mw <lệnh> -h`.
 
-## 10. Giai đoạn hiện tại: pilot
+## 10. Điều kiện đánh giá pilot
 
-Lát 1 đã qua test và eval trên daemon lab (`experiments.md` X47, X48). Trước khi dựng Director, cần **5 lane thật**
-trên một repo:
+Các lượt trong lab không tính vào pilot. Trước khi quyết định mở rộng, cần đo **ít nhất 5 lane thật**
+trên một repo ([roadmap, mốc 3](slp-roadmap.md#6-mốc-3--năm-lane-thật-và-quyết-định-mở-rộng)):
+
 1. Adopt một repo (§2), giao vài goal nhỏ tới vừa (§3).
 2. Sau ít nhất 5 lane, so với ngưỡng đề xuất (`system-design.md` §17.3). Hai dòng đầu lấy từ `mw stats` chạy trong
    repo; ba dòng sau bạn tự đếm khi đọc báo cáo:
@@ -278,4 +265,4 @@ Ngoài số đo, đếm thêm **số tin bạn phải gửi cho mỗi goal xong*
   `./install apply`; đổi trong app không đủ.
 - **Gỡ mingwei khỏi một repo?** Xoá ba file ở §2 bằng một commit (P7, bạn làm). Dữ liệu ở `~/.mingwei/repos/<repo_id>/`
   xoá tay nếu không cần.
-- **Gỡ khỏi máy?** `cd ~/workspace/mingwei && ./install rollback`.
+- **Hoàn tác lần cài gần nhất?** Trong thư mục kit, chạy `./install rollback`.

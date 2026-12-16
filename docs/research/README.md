@@ -1,6 +1,6 @@
 # Ghi chú đọc sâu: cách tái lập và kiểm lại
 
-Năm file trong thư mục này ghi 133 mục rút từ 11 repo tham khảo, mỗi mục kèm `path:line` ở đúng commit ghim.
+Năm tài liệu nền dưới đây ghi 133 mục từ 11 repo tham khảo, kèm `path:line` ở đúng commit ghim.
 `system-design.md` dẫn chúng bằng ký hiệu [T], [P], [E], [A], [S], [L], [K]… (bảng ký hiệu ở đầu file đó).
 
 | File | Nguồn | Số mục |
@@ -10,6 +10,9 @@ Năm file trong thư mục này ghi 133 mục rút từ 11 repo tham khảo, m�
 | `poteto.md` | poteto-kit [K] | #1–#20 |
 | `pstack.md` | pstack (cursor/plugins, bản gốc của [K]) | #1–#17 |
 | `slp-piggery-litter-paseo.md` | paseo-slp-plugin, piggery, litter, paseo-supervision, codex-room-setup | T1–T29 |
+
+Ghi chú bổ sung cho [SLP vNext](../slp-vnext.md): [cách làm của Lauren Tan](lauren-tan.md),
+[bản đồ pstack](pstack-slp.md) và [khả năng phối hợp giữa Paseo và Pi](paseo-pi-slp.md).
 
 ## Commit ghim
 
@@ -29,6 +32,12 @@ Cùng bảng với `analysis.md` phụ lục A. Đã đối chiếu với HEAD c
 | epistex-dev/poteto-kit | `7d0e290` |
 | cursor/plugins (`pstack/`) | `e8c120c` (2026-12-09, pstack v0.15.51) |
 | getpaseo/paseo | tag `v0.19.3` (commit `18371323b`); trước đó `v0.19.2` (`47f784a`) |
+
+### Bổ sung cho [SLP vNext 0B.1](paseo-pi-slp.md) · 15/12/2026
+
+- `getpaseo/paseo`: `v0.20.2` (`6d9c2f71d92937a95bd2309d6f8e924eb20ef4e6`) và `v0.21.3` (`78ce8ef31e010c3aaa8045b946b644d2a57e6db1`).
+- `cursor/plugins`: `0a7e681e52d45436846fd182ca728e7d5b5f7435`, cây `pstack/` `defc4895e1ba72b7192d051a9560ee9d0c6ad363` như [bản đồ nguồn](pstack-slp.md).
+- Pi: đọc bản phân phối `@earendil-works/pi-coding-agent@1.10.0` trong `~/.pi/agent/install/releases/1.10.0/node_modules/` (không dùng Git checkout). SHA-256 của `package.json`: `ab92bd8e2927d7e19cae49ab1193430cf8482f924b08aa6f2b670f9d79bfdd7f`.
 
 ## Tái lập
 

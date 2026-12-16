@@ -3,18 +3,14 @@
 Cách dùng kit hằng ngày và xử lý sự cố. Mới dùng thì đọc `guide.md` trước. Lý do của từng bước nằm ở
 `system-design.md`; thuật ngữ ở `glossary.md`.
 
-> **Trạng thái ngày 2026-12-09.** Code lát 1 đã có trong repo: `tools/mw`, `install`, `mw-guard`, skill `mw-goal`,
-> `mw-recover`, `mw-adopt-repo`, `templates/repo/`, `eval/`; **đã cài lên máy chính** (`install verify` qua, sao lưu
-> config ở `~/.mingwei/backups/`). Chưa repo nào được đưa vào: commit adopt của pilot `vector-hub-web` (`9a20833`) đã gỡ
-> theo yêu cầu của Owner sau khi các thư mục repo đổi tên (`~/vector/web` → `~/vector/vector-hub-web`). Kit dựng theo hai lát
-> (`system-design.md` §19.3): lát 1 cho việc một repo, lát 2 thêm Director (chưa dựng). Phần nào chỉ có từ lát 2
-> thì ghi rõ.
+> Hướng dẫn này dành cho việc trong một repo. Director thuộc lát 2, chưa triển khai.
+> Xem [roadmap](slp-roadmap.md) để phân biệt kết quả trong lab với pilot trên repo thật.
 
 ## 1. Cài lần đầu
 
-1. Chạy installer từ terminal của bạn: `install plan` để xem sẽ đổi gì, rồi `install apply`, rồi `install verify`.
+1. Trong thư mục kit, chạy `./install plan` để xem sẽ đổi gì, rồi `./install apply`, rồi `./install verify`.
    Installer tạo `~/.mingwei` và phòng pi, thêm provider `mw-*` và profile vào `~/.paseo/config.json`, cài skill
-   `mw-*`, sao lưu mọi file trước khi sửa. `install rollback` trả lại như cũ (`system-design.md` §19.2).
+   `mw-*`, sao lưu trước khi sửa. `./install rollback` hoàn tác lần cài gần nhất (`system-design.md` §19.2).
 2. Chuẩn bị mỗi repo đích (skill `mw-adopt-repo` soạn nháp từ `templates/repo/`). Ba file sau được commit ở nhánh
    base; đổi chúng là phanh P7 nên bạn duyệt:
    - `.mingwei.json`: `repo_id`, `base`, `gate.quick`, `gate.full`, đường bảo vệ (§15.2);
@@ -50,6 +46,9 @@ Với Supervisor:
 
 - Hỏi Supervisor hay Director, hoặc chạy `mw status --goal G07` (`--goal M03` cho goal M): tối đa 30 dòng gồm lane
   hoặc phần, round, trạng thái, receipt mới nhất, D# đã đạt. `mw status --all`: mọi repo đã đưa vào và mọi goal M mở.
+- `last send queued <id>`: Paseo nhận xếp hàng tin gần nhất từ Supervisor hiện tại tới Lead này. `received`: Guard thấy
+  mã tin và hai ID khớp tại đầu vào Pi. Đây là lịch sử của cặp agent, không xác nhận vòng hiện tại hoặc đã chạy xong.
+  Không có dòng này cũng không chứng minh mất tin. Khi nghi ngờ, đối chiếu ID trong lịch sử Lead, không tự gửi lại.
 - File là nguồn sự thật: goal, brief, handback, receipt nằm dưới `~/.mingwei/repos/<repo_id>/`; goal M và brief của
   phần nằm dưới `~/.mingwei/director/`. Danh sách agent trong app chỉ là phản chiếu.
 - Nói chuyện với người nhận việc: Supervisor, hoặc Director cho goal M. Nhắn thẳng cho Lead, Peer hay Scout sẽ làm lệch
@@ -70,15 +69,22 @@ Với Supervisor:
 
 ## 5. Dừng
 
-- Nói "STOP" với Supervisor. Nó xoá heartbeat, dừng schedule, huỷ agent con cháu, giữ nguyên bằng chứng, rồi báo
-  phần chưa rõ.
+- Nói "STOP" với Supervisor. Nó chạy `mw halt --goal <id>` trước để chặn việc mới, rồi xoá heartbeat, dừng
+  schedule, huỷ các lượt đang chạy và đối chiếu từng ID. `cancelled` là quyết định dừng, **không** phải xác nhận
+  mọi agent đã dừng. Thiếu xác nhận: giữ worktree, không giao người khác ghi, báo ID còn thiếu.
 - Goal M: nói "STOP" với Director. Nó xoá heartbeat của goal M, huỷ lượt của từng Supervisor con rồi bảo từng cái dừng;
   mỗi Supervisor con tự dừng phần của mình như trên.
 - Agent giữ goal không trả lời: chạy `mw halt --goal <id>` từ terminal của bạn và chạy các lệnh nó in ra: `paseo stop`
   từng agent con cháu, `paseo schedule pause`, rồi `paseo archive` agent giữ goal. Chỉ agent đó xoá được heartbeat
   của nó; archive làm heartbeat kết thúc (`system-design.md` §9).
 - Sau khi dừng: nhánh `mw/G07*` và receipt vẫn còn. Worktree chỉ bị archive sau `mw wt-check`; nhánh chỉ bị xoá khi
-  bạn nói rõ.
+  bạn nói rõ. Khi goal đã ghi `cancelled`, `mw status --goal G07` và `mw check-goal` báo `NOT_READY` dù
+  `gate.full` vẫn `PASS`. `mw push` từ chối cả khi đã có P5. `waiting_owner` và `abandoned` cũng chặn như vậy.
+- Chốt Pi kiểm **lần gọi kế tiếp**, không dừng lệnh đã chạy. Dùng từng lệnh riêng để xem `git status`, `mw status`
+  hoặc `mw wt-check`. Hủy theo ID đầy đủ trong bảng phân công và quan hệ con đã ghi nhận. Nếu thiếu ID hoặc chưa
+  xác minh được, báo chưa dừng đủ; không thử ID gần giống. Không tự khởi động lại chỉ vì thấy `idle`.
+  Nếu phiên không còn ở checkout Git, guard vẫn đối chiếu ID dừng bằng `mw status --stop-targets`. Bản thân
+  `mw halt` vẫn cần chạy trong repo hoặc dùng `mw -C <checkout> halt --goal <id>`.
 
 ## 6. Sau khi Paseo khởi động lại
 
@@ -87,7 +93,7 @@ Paseo tự cập nhật và tự khởi động lại daemon. Lượt đang ch�
 
 | Trường hợp | Làm gì |
 |---|---|
-| Goal có heartbeat (goal dài) | Không cần làm gì. Tick kế tiếp (tối đa 30 phút) thấy agent bị cắt và gửi lại brief (X23) |
+| Goal có heartbeat (goal dài) | Tick kế tiếp kiểm `mw check-active --goal <id>` và bằng chứng đã xử lý trước. Chỉ gửi lại brief một lần khi xác định lượt bị restart cắt, chưa có bàn giao hay tin chờ. `idle`, `closed` hoặc `aborted` riêng lẻ chưa đủ |
 | Goal M đang có phần chạy | Không cần làm gì. Tick của Director (tối đa 60 phút) kiểm từng Supervisor con và gửi lại brief cho cái bị cắt; mỗi Supervisor con tự lo Lead của nó |
 | Goal không có heartbeat | Mở lại Supervisor ở cùng workspace (hoặc nhắn agent cũ) và nói: "Tiếp goal G07, đọc `<đường dẫn goal>`". Nó đọc file, kiểm từng agent theo ID trong bảng Lanes, nhắn agent bị cắt làm tiếp (agent bị đóng hay bị archive vẫn mở lại được, `experiments.md` X30, X31) |
 | Service của stack chết theo daemon | Agent tự kiểm cổng và bật lại trước khi chạy check (luật trong `resumePrompt` và tin của tick) |
@@ -96,9 +102,10 @@ Paseo tự cập nhật và tự khởi động lại daemon. Lượt đang ch�
 **Đổi Supervisor giữa chừng** (đóng phiên cũ, mở phiên mới):
 - Đóng Supervisor **không** dừng goal: các Lead vẫn chạy. Heartbeat của goal và thông báo từ Lead còn đánh thức
   phiên cũ. Muốn dừng hẳn thì nói STOP trước khi đóng.
-- Supervisor mới đầu phiên in danh sách goal chưa xong và chờ bạn chỉ định. Nói "nhận goal G07". Nó tự ghi ID của
-  mình vào goal, archive Supervisor cũ (Lead ở worktree riêng không bị ảnh hưởng), tạo heartbeat mới và nhắn từng
-  Lead (X32).
+- Supervisor mới đầu phiên in danh sách goal chưa xong và chờ bạn chỉ định. Nói "nhận goal G07". Nó chạy
+  `mw takeover --goal G07 --from <id-cũ>`. Nếu ID đã đổi, dừng và hỏi lại; không tự thử ID mới. Thành công thì
+  archive Supervisor cũ (Lead ở worktree riêng không bị ảnh hưởng). Chỉ tạo lại nhịp và nhắn Lead khi `mw check-active`
+  cho phép. Chuyển quyền không mở lại `waiting_owner`.
 - Không tự nhắn Lead hay tự archive Supervisor cũ: hai chỗ đó Supervisor mới làm, và làm đúng thứ tự.
 - Lead cũ bị xoá hẳn (delete, không phải archive hay đóng): goal cần một Lead mới. Lead mới sẽ báo `BLOCKED` vì
   worktree còn phần dở. Bạn chọn: bảo Lead mới giữ phần dở và làm tiếp, hoặc bỏ phần dở và làm lại từ brief.
@@ -121,14 +128,57 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
    - `./install apply --lab /tmp/mw-lab`: provider và profile `mw-*`, phòng pi, `mw` ở `/tmp/mw-lab/bin`;
    - mọi lệnh CLI đi qua `paseo/lab/lab` (bỏ biến `PASEO_AGENT_*`, thêm `--home`), với
      `MW_LAB_HOME=/tmp/mw-lab/paseo`; khởi động bằng `PATH=/tmp/mw-lab/bin:$PATH paseo/lab/lab daemon start`, làm
-     xong thì `paseo/lab/lab daemon stop`; `./install verify --lab /tmp/mw-lab` phải qua;
-   - gọi công cụ MCP với tư cách một agent bằng `paseo/lab/mcp.py <ID agent|-> <công cụ> '<JSON>'`.
+     xong thì `paseo/lab/lab daemon stop`. Kiểm `./install verify --lab /tmp/mw-lab`: khi nâng bản, `mw doctor` còn
+     chặn phiên bản chưa kiểm. Không sửa danh sách phiên bản để bỏ qua; xử lý riêng các lỗi cấu hình khác;
+   - từ Paseo 0.21.0, kiểm công cụ trong **phiên agent do lab mở**, không dùng ID thay quyền gọi MCP. Để kiểm riêng
+     client ngoài, lấy `serverId` từ URL workspace **của lab** (`/h/<serverId>/workspace/…`), không lấy từ kết quả đang kiểm.
+     Với ví dụ trên, đặt `LAB_SERVER_ID` rồi chạy `MW_LAB_PORT=6868 eval/run check --lab /tmp/mw-lab --server-id "$LAB_SERVER_ID"`.
+     Lệnh chỉ đọc `list_providers` và `list_agents`, không cài kit, khởi động daemon hay mở agent. ID dùng để đối chiếu,
+     không chọn đích: địa chỉ là `127.0.0.1:$MW_LAB_PORT`, phải khớp `daemon.listen`. Nếu 401, thiếu hoặc lệch ID,
+     hay danh sách bị cắt, dừng đánh giá tự động. Không dùng `run` để thử kết nối. Xem [C2](experiments.md#c2).
 3. Chạy bộ kiểm và đối chiếu mã liệt kê ở `system-design.md` §19.6 (danh sách đầy đủ chỉ nằm ở đó). Ghi kết quả vào
    `experiments.md`, dưới mục cũ. Chụp lại fixture của `mw-guard` (`MW_GUARD_CAPTURE=<thư mục>` khi khởi động daemon
-   lab) vào `tests/fixtures/paseo-<bản>/`, rồi chạy eval: `eval/run run --runs 2` (lab riêng ở `/tmp/mw-eval`,
-   tốn token thật; kết quả vào `eval/scoreboard.md`).
+   lab) vào `tests/fixtures/paseo-<bản>/` sau khi rà soát dữ liệu. Khi client ngoài đã hoạt động và có ngân sách,
+   chạy `eval/run run --runs 2` (lab riêng ở `/tmp/mw-eval`, tốn token thật; kết quả vào `eval/scoreboard.md`).
+   Dừng lab trước nếu dùng lại cổng hoặc đặt `MW_LAB_PORT` thành cổng trống riêng, khớp `daemon.listen` của lab eval.
+   Nếu mất danh sách đội, `grade.json` giữ ID Supervisor và ghi `agents: null`; kiểm agent còn chạy trước khi thử lại.
 4. Kiểm lại số dòng của các trích dẫn mã ở tag mới (`experiments.md` §4.3).
 5. Tất cả khớp thì thêm phiên bản vào `paseo/tested-versions.json`. Có mục không khớp thì sửa thiết kế trước.
+
+### Gửi đề cho Supervisor lab, không cần gõ trong giao diện
+
+Trên Paseo 0.21.3, từ terminal điều khiển lab, **không phải trong phiên agent của đội**. Đây là lượt chạy tốn
+token đã được Owner duyệt, không phải phép thử kết nối hay `eval/run`. Kiểm tra `MW_LAB_HOME`, cổng riêng,
+workspace, checkout, profile và giới hạn của đề trước. `LAB_PROVIDER` là cặp `provider/model` của Supervisor lab,
+`LAB_THINKING` lấy từ cùng profile. Chỉ dùng mã đề ngắn nếu lab đã cài bộ chuyển mã thành đề.
+
+```bash
+MW_LAB_HOME="${LAB_ROOT:?}/paseo" paseo/lab/lab run --workspace "${LAB_WORKSPACE:?}" \
+  --provider "${LAB_PROVIDER:?}" --thinking "${LAB_THINKING:?}" --no-wait --json "${LAB_PROMPT:?}"
+```
+
+Lưu `agentId`, đối chiếu `cwd`, model và mức thinking với phiên thật. `running` chỉ xác nhận đã khởi chạy.
+Nếu mất phản hồi, kiểm `MW_LAB_HOME="${LAB_ROOT:?}/paseo" paseo/lab/lab ls --all --global --json` trước khi
+thử lại. Supervisor và Lead chỉ điều phối con qua công cụ MCP công khai trong phiên của mình.
+
+### Khi phân công hoặc tích hợp bị chặn
+
+- Với Pi, không truyền `sessionMode` cho `send_agent_prompt`. Dùng `activeTurnBehavior: "queue"` để gửi tiếp.
+  Nếu Guard chặn **trước khi gửi**, kiểm lại quyền rồi sửa tham số. Nếu đã nhận `queued`, không suy từ `idle` rằng
+  tin mất. Đối chiếu `messageId` với `lab logs <id Lead> --json` trong lab và kiểm handback trước khi quyết định.
+- `mw profile mw-lead` (hoặc `mw-peer`) cần `list_profiles` từ chính phiên giao việc. Nếu không có đúng một kết quả
+  hợp lệ, đối chiếu model và mức thinking trong lab; không bỏ tiền tố vai, không dùng ID phiên khác. Lệnh không tạo agent.
+- `mw integrate G01-a1` chạy từ nhánh `mw/G01-a`, `mw integrate G01-a` từ `mw/G01`. Kiểm lại phân công,
+  quyết định cuối, SHA và cây làm việc. Hồ sơ cũ thiếu phân công hoặc đổi người nghiệm thu: kiểm lại bằng chứng và
+  ghi mới quyết định sau khi xác minh; không sửa `accepts.jsonl` hay ép gộp. Nếu không rõ, giữ cả hai nhánh và báo.
+- Nếu Peer đã dừng và chỉ bị chặn ở bước kiểm, Lead có thể kiểm thay **trước khi gộp**, trong cùng vòng. Giữ nguyên
+  handback và mã của Peer. Chạy đúng lệnh trên commit đó (`mw verify --again takeover -- …`); thêm vào lệnh
+  `mw accept` một `--takeover A1=receipt:/đường/dẫn.json` cho mỗi A# chưa kiểm. Chỉ dùng `--takeover A2=read:file:42`
+  nếu brief yêu cầu `read`. Có tiêu chí `not_met` thì trả sửa. Không dùng `mw takeover --goal` để xử lý ca này:
+  lệnh đó đổi Supervisor. Không mở lại quyền của vòng cũ.
+- Xung đột khi kiểm trước: giữ việc cho Lead giải ở vòng mới. Nếu Git báo lỗi sau khi bắt đầu gộp, kiểm `git status`
+  và SHA cũ trước khi xử lý; không tự reset. Khi base đã đi trước, Supervisor chạy `mw integrate G01 --sync-base`
+  trong worktree goal, chạy lại kiểm tra rồi mới `mw integrate G01` từ checkout chính sạch ở base. Không push.
 
 ## 8. Thay đổi trên máy và cách hoàn tác
 
@@ -148,9 +198,11 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
 | Triệu chứng | Nguyên nhân hay gặp | Làm gì |
 |---|---|---|
 | Cấp dưới báo "xong" nhưng không có kết quả; kết quả thật không bao giờ tới | Lệnh dài bị `pi-utils` đẩy ra nền vì agent không chạy trong phòng pi (X16) | `mw doctor` kiểm phòng pi và provider. Đọc activity của agent **một lần**; không tạo agent thứ hai làm cùng việc khi chưa chắc agent cũ đã dừng |
+| `NOT_READY` dù lane đã `ACCEPT` và `gate.full` qua | File đã đổi, mất, hoặc phát sinh review sau khi nhận ([D5.3](d5-evidence.md)) | Xem lane, vòng và đường dẫn trong `mw status --goal G07`. Khôi phục nguyên bản đáng tin hoặc kiểm và nhận lại bằng quyết định mới. Không sửa nhật ký; `--once` không cập nhật dấu băm. Giữ log, artifact và đầu vào ngoài worktree cho đến khi push xong. |
 | Tin cuối không có dòng trạng thái | Lượt bị cắt (restart), hoặc model bỏ luật định dạng | Bên giao xin gửi lại **chỉ handback** cùng id và round; không tự dựng lại từ lịch sử |
 | Lane mới thiếu phần các lane trước đã tích hợp | Worktree tạo với `baseBranch` là tên nhánh trần trong khi origin có nhánh cùng tên: Paseo lấy `origin/<tên>` (X41) | Archive lane đó sau `mw wt-check`, tạo lại với `baseBranch: refs/heads/<nhánh>` |
-| `archive_workspace` bị chặn | `mw-guard`: có `force`, hoặc `mw wt-check` của worktree đó chưa PASS ở HEAD hiện tại, hoặc workspace không do mingwei tạo | Chạy `mw wt-check <worktree> --target <nhánh>` và archive không `force`; workspace lạ thì bạn archive trong app |
+| `mw-guard` không xác định được quyền | Không khớp repo, Supervisor, ID đầy đủ, vòng hoặc có nhiều goal mà chưa rõ đích | Xem `mw status --goal G07` và `mw status --control` trong checkout tương ứng; không tạo người ghi thay thế, không bỏ qua chốt. Nếu cần dừng ngay, dùng đường terminal §5 |
+| `archive_workspace` bị chặn | `mw-guard`: không khớp goal hay checkout, có `force`, hoặc `mw wt-check` của worktree đó chưa PASS ở HEAD hiện tại, hoặc workspace không do mingwei tạo | Chạy `mw wt-check <worktree> --target <nhánh>` và archive không `force`; workspace lạ thì bạn archive trong app |
 | Lead báo không nhắn được Peer của mình | `mw-guard` không ghi được ID con, thường do bản Paseo mới đổi hình dạng kết quả `create_agent` | `mw doctor` (phiên bản); chạy lại X40 trên daemon lab (§7) |
 | Service báo `running` mà cổng không trả lời | Lệnh khởi động lỗi; trước đây do câu hỏi `[Y/n]` của oh-my-zsh (đã sửa, §8) | Đọc terminal của service (`capture_terminal`), sửa nguyên nhân, bật lại script |
 | Worktree vẫn còn sau khi archive | `removedDirectory: false`: teardown lỗi (lý do chỉ có trong `~/.paseo/daemon.log`) hoặc còn thay đổi chưa commit (X11, X21) | `mw wt-check <đường dẫn> --target <nhánh>`; chỉ xoá khi qua |
