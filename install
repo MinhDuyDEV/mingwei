@@ -16,6 +16,7 @@ provider's list (otherwise all three go back to the kit's); links the skills, `m
 first on the lab daemon's PATH), and the pi room holds real skills/ and extensions/ folders with the kit's in them.
 Lab agents get HOME=DIR/home, where .mingwei links to DIR/mingwei and .gitconfig to yours: the prompts' ~/.mingwei
 paths then stay in the lab. Their pi sessions go to the room's own sessions/ folder, not ~/.pi/agent/sessions.
+On macOS only, --lab runs mw-* via paseo/lab/pi for local file isolation (docs/runbook.md §7).
 """
 
 import argparse
@@ -98,6 +99,8 @@ def desired_config(current, p, slice_n):
                  "env": {"MW_ROLE": role, "PI_CODING_AGENT_DIR": str(p.room), "MW_HOME": str(p.mw)}}
         if p.agent_home:
             entry["env"]["HOME"] = str(p.agent_home)
+            if sys.platform == "darwin":
+                command[:0] = [str(KIT / "paseo/lab/pi"), str(p.lab)]
         if spec.get("disable_paseo"):
             entry["paseoTools"] = {"disabledTools": data["disabled_paseo_tools"] + spec.get("disable_extra", [])}
         if spec.get("models"):

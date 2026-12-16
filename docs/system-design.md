@@ -830,7 +830,8 @@ Dựa trên [K] `automation/goal-ticks.md` và [S] `monitoring.md`.
 5. Không bao giờ sửa D# cho khớp với cái đã đạt ([K] `goal-ticks.md:24`).
 6. Ban đêm chỉ làm việc **không cần quyết định sản phẩm**.
 7. Khi mọi việc còn lại đều chờ bạn: ghi **một** mục "phụ thuộc người cuối cùng" (cần gì, vì sao không tự
-   làm được, bằng chứng, sau đó sẽ làm gì), rồi `delete_heartbeat`.
+   làm được, bằng chứng, sau đó sẽ làm gì). Hoàn tất phiếu hỏi, báo cáo, nhật ký và `decisions.md` trước khi đặt
+   `waiting_owner`, rồi `delete_heartbeat` nếu có. STOP theo §9 vẫn đánh dấu ngay, không chờ ghi hồ sơ.
    - Heartbeat hết hạn (`expiresIn`) mà goal chưa xong: tick cuối ghi báo cáo "hết giờ" (đã đạt D# nào, lane nào đang
      dở, cần bạn gì) và để goal ở `waiting_owner`. Không tự gia hạn.
 8. Phạm vi tự chạy theo bậc niềm tin của repo (§15.5, Q8).
@@ -1071,7 +1072,7 @@ tới `~/.mingwei/director/`.
 | `mw doctor` | Chỉ đọc: `daemonVersion` (qua `$PASEO_CLI`, hoặc `/Applications/Paseo.app/Contents/Resources/bin/paseo` khi chạy từ terminal của bạn) nằm trong danh sách đã kiểm, lệch thì exit 3 (§19.6); công cụ Paseo có đang bật (`daemon.tools.enabled`; thiếu khoá này thì đọc `daemon.mcp.injectIntoAgents`); báo lỗi khi `daemon.tools.groups.orchestration` hoặc `daemon.tools.groups.schedules` bị tắt vì kit cần cả giao việc và heartbeat; profile và provider; phòng pi đủ symlink và `pi-utils.json` của phòng tắt `bash`, `shell_status`, `shell_kill`; launcher pi trong `command` là `~/.pi/agent/bin/pi`; đủ provider `mw-*` của lát đã dựng (§19.2); `resumeOnStartup`; skill; chế độ cập nhật của oh-my-zsh; `paseo.json`; `repo_id`; `repo.json` khớp checkout | Should |
 | `mw status [--goal <id>] [--all]` | Không tham số: goal chưa `landed`/`cancelled`/`abandoned` của repo, kèm `supervisor` và tick cuối, cùng số lane `working` trên mọi goal mở của repo so với `max_stacks` (nhiều Supervisor cùng repo vẫn chung một trần); Supervisor đọc mỗi đầu phiên. `--all`: mọi repo có `repo.json` (checkout, goal mở, Supervisor) và mọi goal M mở; Director đọc mỗi đầu phiên. `--goal`: tối đa 30 dòng tính từ file, git và receipt: lane hoặc phần, round, trạng thái, receipt mới nhất, D# đã đạt. Chỉ đọc, idempotent; nền cho tick (§8.9, §8.10) | Should |
 | `mw status --stop-targets` | Chỉ đọc các goal có `PASEO_AGENT_ID` của người gọi trong `supervisor` hoặc Lanes ở các repo đã đăng ký. Không cấp quyền làm việc. Giữ đường dừng đúng ID cả khi không còn checkout | Must |
-| `mw status --control` | Giao diện chỉ đọc cho `mw-guard`: JSON gồm repo, checkout, các vòng brief mới nhất, goal, Supervisor, trạng thái, lane và ID lịch. Không xuất nội dung công việc hay lời Owner. `null` cho Git chưa dùng kit | Must |
+| `mw status --control` | Giao diện chỉ đọc cho `mw-guard`: JSON gồm repo, checkout, các vòng brief mới nhất, goal, Supervisor, trạng thái, lane và ID lịch. Không xuất nội dung công việc hay lời Owner. `null` cho Git chưa dùng kit. Repo có `repo_id` hợp lệ nhưng chưa có đăng ký hay thư mục trạng thái: trả `{"error": "unregistered"}` với mã chặn 3, không tự đăng ký | Must |
 | `mw profile <profile-id>` | JSON cho `create_agent` từ `list_profiles` của chính agent, đúng một profile khớp cấu hình cho phép | Must |
 | `mw integrate <scope, lane hay goal> [--sync-base]` | Gộp phần việc đã nhận vào nhánh cha; với goal, hạ cánh cục bộ hoặc đồng bộ từ base (§8.9) | Must |
 | `mw bind <lane hay scope> --agent <id> --round N` | Khóa goal, kiểm người giao, biên nhận tạo Lead hoặc Peer và brief mới nhất. Vòng kế cần REWORK vòng trước; cùng người hoặc người mới tạo đúng vòng. Chạy lại cùng phân công không mở vòng mới | Must |

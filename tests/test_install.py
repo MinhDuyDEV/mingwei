@@ -255,6 +255,30 @@ runpy.run_path(sys.argv[0], run_name="__main__")'''
         self.assertFalse(os.path.lexists(cli))
         self.assertEqual((self.paseo / "config.json").read_text(), self.config_text)
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS lab sandbox")
+    def test_lab_provider_and_its_shell_cannot_read_outside_the_lab(self):
+        lab = self.root / "lab"
+        outside = self.home / "private.txt"
+        outside.write_text("outside\n")
+        self.run_install("apply", "--lab", str(lab))
+        (lab / "home/alias").symlink_to(outside)
+        subprocess.run(["git", "init", "-q", str(lab)], env=self.env, check=True)
+        provider = json.loads((lab / "paseo/config.json").read_text())["agents"]["providers"]["mw-supervisor"]
+        pi = self.pi / "bin/pi"
+        pi.write_text('''#!/bin/sh
+set -eu
+cat "$HOME/.mingwei/kit/templates/report.md" >/dev/null
+cat "$2" >"$HOME/prompt"
+git rev-parse --git-dir >/dev/null
+if read -r line <"$OUTSIDE"; then exit 10; fi
+if /bin/sh -c 'cat "$HOME/alias"'; then exit 11; fi
+exit 0
+''')
+        run = subprocess.run(provider["command"], cwd=lab, text=True, capture_output=True,
+                             env=dict(self.env, **provider["env"], OUTSIDE=str(outside)))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual((lab / "home/prompt").read_bytes(), (lab / "build/supervisor.md").read_bytes())
+
     def test_lab_leaves_home_alone(self):
         lab = self.root / "lab"
         before = sorted(str(p) for p in self.home.rglob("*"))

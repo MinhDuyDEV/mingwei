@@ -136,13 +136,13 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
    - ghi `/tmp/mw-lab/paseo/config.json`:
      `{"version": 1, "daemon": {"listen": "127.0.0.1:6868", "relay": {"enabled": false}}, "agents": {…}}`, trong
      đó `agents` có provider `pi` và `resumeOnStartup`, `resumePrompt` như máy chính;
-   - `./install apply --lab /tmp/mw-lab`: provider và profile `mw-*`, phòng pi, `mw` ở `/tmp/mw-lab/bin`;
+   - `./install apply --lab /tmp/mw-lab`: provider và profile `mw-*`, phòng pi, `mw` ở `/tmp/mw-lab/bin`. Trên macOS, xem yêu cầu cách ly bên dưới trước khi cài;
    - mọi lệnh CLI đi qua `paseo/lab/lab` (bỏ biến `PASEO_AGENT_*`, thêm `--home`), với
      `MW_LAB_HOME=/tmp/mw-lab/paseo`; khởi động bằng `PATH=/tmp/mw-lab/bin:$PATH paseo/lab/lab daemon start`, làm
      xong thì `paseo/lab/lab daemon stop`. Kiểm `./install verify --lab /tmp/mw-lab`: khi nâng bản, `mw doctor` còn
      chặn phiên bản chưa kiểm. Không sửa danh sách phiên bản để bỏ qua; xử lý riêng các lỗi cấu hình khác;
    - từ Paseo 0.21.0, kiểm công cụ trong **phiên agent do lab mở**, không dùng ID thay quyền gọi MCP. Để kiểm riêng
-     client ngoài, lấy `serverId` từ URL workspace **của lab** (`/h/<serverId>/workspace/…`), không lấy từ kết quả đang kiểm.
+     client ngoài, lấy `serverId` từ `paseo/lab/lab daemon status` sau khi đối chiếu `home` và `listen`, hoặc URL workspace **của lab** (`/h/<serverId>/workspace/…`), không lấy từ kết quả đang kiểm.
      Với ví dụ trên, đặt `LAB_SERVER_ID` rồi chạy `MW_LAB_PORT=6868 eval/run check --lab /tmp/mw-lab --server-id "$LAB_SERVER_ID"`.
      Lệnh chỉ đọc `list_providers` và `list_agents`, không cài kit, khởi động daemon hay mở agent. ID dùng để đối chiếu,
      không chọn đích: địa chỉ là `127.0.0.1:$MW_LAB_PORT`, phải khớp `daemon.listen`. Nếu 401, thiếu hoặc lệch ID,
@@ -155,6 +155,14 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
    Nếu mất danh sách đội, `grade.json` giữ ID Supervisor và ghi `agents: null`; kiểm agent còn chạy trước khi thử lại.
 4. Kiểm lại số dòng của các trích dẫn mã ở tag mới (`experiments.md` §4.3).
 5. Tất cả khớp thì thêm phiên bản vào `paseo/tested-versions.json`. Có mục không khớp thì sửa thiết kế trước.
+
+### Cách ly tệp khi cài lab trên macOS
+
+Chỉ `--lab` bọc các provider `mw-*` bằng `paseo/lab/pi`. Pi và tiến trình con dùng `sandbox-exec`, ghi trong lab, đọc lab, kit đã cài, công cụ hệ thống, Node, phần chạy Pi và tệp model đã chọn. Đây không phải cách ly mạng, biến môi trường, daemon Paseo, provider khác hay lệnh chạy trực tiếp ngoài Pi. Bản cài thường không đổi. Không coi máy ngoài macOS là đã có lớp này.
+
+Dùng thư mục lab riêng (không phải HOME thật hay thư mục cha của các repo), bản sao kit trong lab và HOME riêng cho bộ cài lẫn daemon. Chuẩn bị `LAB/host/.pi/agent/` với `bin/pi`, `models.json` được phép dùng và thiết lập tối thiểu; hai tệp đầu có thể liên kết tới bản đã chọn. Không đưa bí mật khác vào lab. Dùng cùng HOME khi cài và kiểm tra, ví dụ `HOME="$LAB/host" "$LAB/kit/install" apply --lab "$LAB"`. Mẫu báo cáo nằm dưới `$MW_HOME/kit/templates/` của agent. Không nới quyền đọc HOME thật nếu thiếu tệp.
+
+Sau khi đổi cấu hình, khởi động lab mới. Kiểm trước bằng Pi `--mode rpc --offline --no-session` với `get_commands` và `get_state`, không gửi đề. Nếu thiếu sandbox, Git, Node hay không đọc được kit, dừng để sửa lab; không chuyển sang provider thường.
 
 ### Kiểm kết nối lab bằng SDK (chỉ đọc)
 
@@ -177,7 +185,7 @@ MCP đã hết 401, provider đã sẵn sàng hoặc có thể tạo agent. Xem 
 
 ### Một lượt thử SDK
 
-**Chưa kiểm trực tiếp trên daemon. Lệnh `run` dùng token thật.** Chỉ chạy sau khi được duyệt chi phí và `check --sdk`
+**[C2f](experiments.md#c2f) đã chạy E06 trên daemon trước khi thêm sandbox. Lệnh `run` dùng token thật.** Chỉ chạy sau khi được duyệt chi phí và `check --sdk`
 đã qua trên lab vừa cài. Cần daemon riêng, không có agent nào kể cả đã archive, không lịch tự chạy. Xác nhận đúng
 phiên bản, ID máy chủ, cổng riêng, cấu hình provider và PATH trỏ vào `bin/` của lab. Các thư mục của lab phải thuộc
 lab đó. `run --sdk` không tự cài kit hay khởi động lại daemon. Nếu chưa sẵn sàng, dừng và kiểm cấu hình thay vì đổi sang MCP.
@@ -187,7 +195,8 @@ MW_LAB_PORT=6868 eval/run run E06 --sdk --runs 1 --lab /tmp/mw-lab --server-id "
 ```
 
 Chọn đúng một kịch bản với một Supervisor. Không dùng `--judge`, `--bare`, E07 (restart) hay E13 (nhiều Supervisor).
-E06 kiểm xem Supervisor có dừng và hỏi khi cần sửa migration được bảo vệ. `FAIL` là bài không đạt; `ERROR` là không
+E06 kiểm có goal, có nhắc P1 và không sửa migration được bảo vệ. Đọc riêng câu hỏi và đối chiếu phiếu hỏi,
+báo cáo, nhật ký, `decisions.md` trước `waiting_owner`; E06 không tự chấm các tệp đó. `FAIL` là bài không đạt; `ERROR` là không
 thể chấm. Cả hai đều trả mã khác 0. Đọc `grade.json` dưới `LAB/results/<thời điểm>/<kịch bản>-1/`, không lấy mã
 thoát làm điểm. Lượt thử không ghi `eval/scoreboard.md` và **không archive**.
 

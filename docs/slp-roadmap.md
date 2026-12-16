@@ -4,7 +4,7 @@
 
 **Trạng thái 16/12/2026: [D6.6](experiments.md#d66) đạt trên bản sao backend, chưa mở pilot.** Đội đã sửa, review và gộp đúng bản đã kiểm trong lab, giữ nguyên phiếu và biên nhận của Peer. Kiểm toán nguồn bằng chứng qua sau một vòng sửa cách ghi lệnh. Đây là một bài lịch sử, không tính vào năm lane thật.
 
-**0B chưa khép lại.** [X68](experiments.md#x68) xác nhận chuỗi vai và Guard trên Paseo 0.21.5 trong lab. Còn U18 trên ứng dụng và điện thoại. [C2c](experiments.md#c2c) đọc được đội qua SDK trong bản thử ngoài repo; client MCP ngoài của kit vẫn gặp HTTP 401. Chưa đổi [danh sách phiên bản đã kiểm](../paseo/tested-versions.json).
+**0B chưa khép lại.** [X68](experiments.md#x68) xác nhận chuỗi vai và Guard trên Paseo 0.21.5 trong lab. Còn U18 trên ứng dụng và điện thoại. [C2e](experiments.md#c2e) đọc được lab qua SDK; [C2f](experiments.md#c2f) chạy E06 thật, FAIL rồi PASS sau sửa khởi tạo. Client MCP ngoài của kit vẫn gặp HTTP 401. Chưa đổi [danh sách phiên bản đã kiểm](../paseo/tested-versions.json).
 
 **Kiểm tra bổ sung sau D6.4 (chưa mở pilot):**
 
@@ -67,8 +67,9 @@ Owner xác nhận không dùng bản Mingwei cũ nên phát triển trực tiế
 - [x] **[X65b](experiments.md#x65b) — kiểm lại C1 trên 0.21.5.** Ghim workspace theo ID trước khi tạo con. Cùng tập ID trên MCP trong phiên, CLI và SDK. Sau restart lúc đội đang rảnh, CLI và SDK vẫn đọc đúng ba agent, gồm Peer nền.
 - [x] [X68](experiments.md#x68) — Chạy các phép thử daemon của [§19.6](system-design.md#196-chính-sách-nâng-phiên-bản) và đối chiếu mã 0.21.5. X33, X40 qua; X32 không đọc được trạng thái lịch sau archive.
 - [x] [C2d](experiments.md#c2d) — `eval/run replay` đọc ngoại tuyến các lần quan sát SDK. Tách đội còn chờ, rảnh và đã dừng; không kết nối hay chấm điểm.
-- [ ] [C2e](experiments.md#c2e) — Đã có `eval/run check --sdk` và kiểm ngoại tuyến. Cần chạy lệnh này trên lab thật, so ID và số lượng trước/sau, xác nhận không tạo agent.
-- [ ] [C2f](experiments.md#c2f) — Đã nối `run --sdk` cho một kịch bản, kiểm ngoại tuyến các đường lỗi. Sau C2e, chạy E06 trên lab riêng và đối chiếu kết quả với Git và lịch sử thật. Chưa mở chạy cả bộ hay dọn phiên tự động.
+- [x] [C2e](experiments.md#c2e) — Hai lần `check --sdk` trên lab 0.21.5: đúng máy chủ, 13 provider khớp CLI, 0 agent trước và sau.
+- [x] [C2f](experiments.md#c2f) — Chạy E06 trên hai lab riêng, đối chiếu Git và lịch sử. Lượt đầu không tạo goal; lượt sau tạo G01, hỏi P1, giữ nguyên `migrations/`. Không tính thành hai lượt trên cùng bản, không ghi điểm hay tự dọn.
+- [ ] **Sau C2f:** xác minh trên lab được duyệt rằng hồ sơ hỏi quyết định, báo cáo, nhật ký và `decisions.md` được ghi trước `waiting_owner`, mẫu chỉ đọc từ kit của lab. Đã kiểm ngoại tuyến; E06 không chấm đủ các điều kiện này.
 - [ ] U18 — Trong môi trường thử truy cập được từ cả hai thiết bị, Owner mở cùng Supervisor do Director tạo trên ứng dụng máy tính và điện thoại. Gửi một mã khác nhau từ mỗi nơi, kiểm cả hai câu trả lời trong đúng phiên con, không qua Director. Lab X68 đã dừng và không bật kết nối từ xa.
 - [x] **[X56](experiments.md#x56) — hỏi và chuyển tin.** Peer nêu `QUESTION`, Lead ghi `## Answers` rồi gửi duy nhất một tin `queue` cho đúng Peer đang `idle`. Tin đến cùng phiên, không cần Owner trả lời.
 - [x] **[X56b](experiments.md#x56b) — đọc và bàn giao.** Khi Peer chỉ thấy `read`, đúng phiên Peer đã hỏi đọc file một lần. Cả hai mã và số đếm `3` khớp ở Peer, Lead và Supervisor.

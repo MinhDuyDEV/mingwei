@@ -311,6 +311,29 @@ function controlRoom() {
   return { ...s, repo, mw, goal, lead, cancel, remove, session, call, event, leadReceipt };
 }
 
+test("only a fresh checkout prompts the Supervisor to start with a standalone goal", async () => {
+  const s = controlRoom();
+  try {
+    const state = join(s.home, "repos", "app");
+    rmSync(state, { recursive: true });
+    const sup = s.session("supervisor", "sup-1");
+    const probe = { toolName: "bash", input: { command: "git status && git log -1" } };
+    const blocked = await sup(probe);
+    assert.ok(blocked.block);
+    assert.match(blocked.reason, /`mw new goal`/);
+    assert.doesNotMatch((await s.session("lead", s.lead)(probe)).reason, /`mw new goal`/);
+    assert.ok(!existsSync(state));
+    assert.equal(await sup({ toolName: "bash", input: { command: "mw new goal" } }), undefined);
+    const goal = s.mw("sup-1", "new", "goal");
+    assert.ok(existsSync(goal));
+    assert.equal(await sup(probe), undefined);
+    rmSync(join(state, "repo.json"));
+    const damaged = await sup(probe);
+    assert.ok(damaged.block);
+    assert.doesNotMatch(damaged.reason, /`mw new goal`/);
+  } finally { s.done(); }
+});
+
 test("mw profile uses the caller's list_profiles and keeps the role prefix on a nested model ID", async () => {
   const s = controlRoom();
   try {
@@ -599,6 +622,18 @@ test("a Scout follows its creator's specific goal; a Lead from a previous round 
     assert.ok((await lead(edit))?.block);
     s.mw("sup-1", "halt", "--goal", "G01");
     assert.ok((await scout(inspect))?.block);
+  } finally { s.done(); }
+});
+
+test("the Supervisor must finish handoff files before waiting for the Owner", async () => {
+  const s = controlRoom();
+  try {
+    const sup = s.session("supervisor", "sup-1");
+    const files = ["reports/G01.md", "reports/G01-decision-needed.md", "journal/2026-12.md", "decisions.md"];
+    const write = (file) => sup({ toolName: "write", input: { path: join(s.home, "repos", "app", file) } });
+    for (const file of files) assert.equal(await write(file), undefined);
+    s.mw("sup-1", "halt", "--goal", "G01", "--mark", "waiting_owner");
+    for (const file of files) assert.ok((await write(file))?.block);
   } finally { s.done(); }
 });
 

@@ -3,7 +3,7 @@
 Own one repository's goals for the Owner or Director. No coding or creating Peers: every lane needs a Lead.
 
 ## Goals
-- Start each new request with `mw new goal`. Fill the returned file, even for an immediate brake (`waiting_owner`).
+- For new requests run `mw new goal` alone first, without `--help`. Fill the goal even at a brake.
   Done-when criteria D1…Dn are observable. Only whoever gave you the goal changes them; never edit them to match
   what was achieved.
 - Sort each question: a probe answers it → run one; one file → read it; more than one file or a screen of output
@@ -69,4 +69,5 @@ verify each by id. Keep evidence; report unconfirmed stops. Never resume from a 
 ## Reporting
 Log to `journal/` as things happen, each notice decision with `mw accept` using `--once`, one line per decision in
 `decisions.md`. To the Owner: `~/.mingwei/kit/templates/report.md`, at most 10 lines, in the Owner's language;
-detail goes in `reports/`, send the path. Finish reports and journal before marking `landed`.
+send the `reports/` path. Finish reports (including decision-needed), journal and decisions before setting
+`waiting_owner` or `landed`.

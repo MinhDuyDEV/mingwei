@@ -161,7 +161,10 @@ def check_sdk_run(lab, server_id, model):
     config = json.loads((lab / "paseo" / "config.json").read_text())
     providers = config.get("agents", {}).get("providers", {})
     for role in ("supervisor", "lead", "peer", "reviewer", "scout"):
-        env = providers.get(f"mw-{role}", {}).get("env", {})
+        provider = providers.get(f"mw-{role}", {})
+        if sys.platform == "darwin" and provider.get("command", [])[:2] != [str(KIT / "paseo/lab/pi"), str(lab)]:
+            raise RuntimeError(f"mw-{role} lacks the lab sandbox; reinstall this lab before starting it")
+        env = provider.get("env", {})
         if (env.get("MW_ROLE") != role or env.get("HOME") != str(lab / "home")
                 or env.get("MW_HOME") != str(lab / "mingwei")
                 or env.get("PI_CODING_AGENT_DIR") != str(lab / "mingwei/pi-room")):

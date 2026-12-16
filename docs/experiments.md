@@ -1679,15 +1679,17 @@ Hai mẫu `tests/fixtures/paseo-0.21.5/sdk-*.json` lấy từ dòng 15 của `te
 
 ### C2e
 
-**Có lệnh kiểm SDK riêng, chưa xác minh bản tích hợp trên daemon.** `eval/run check --sdk` dùng `@getpaseo/client` 0.21.5 trong `eval/`. Chỉ đọc lab có địa chỉ loopback đã chọn và relay tắt. Không tự cài, không khởi động daemon, không dùng SDK thay MCP sau lỗi 401. `eval/run run` chưa đổi giao diện.
+**Giai đoạn ngoại tuyến trước khi chạy trên daemon.** `eval/run check --sdk` dùng `@getpaseo/client` 0.21.5 trong `eval/`. Chỉ đọc lab có địa chỉ loopback đã chọn và relay tắt. Không tự cài, không khởi động daemon, không dùng SDK thay MCP sau lỗi 401. `eval/run run` chưa đổi giao diện.
 
 - Cài `npm ci --offline --ignore-scripts` từ cache X68 trong thư mục tạm; 11 gói khớp file khóa. Nạp SDK thật trên Node 24.21.0, kiểm các phương thức công khai khi client còn `idle`, không gọi `connect`.
 - Kiểm đường Python → Node bằng bản sao lệnh và bộ phát lại thay client trong tiến trình thử, chặn kết nối mạng. Dùng `offline/{ready,short,last}.jsonl` của [X68](#x68): 16 provider, lần đầu 0 agent, lần cuối 34. Sai máy chủ thì đóng trước khi đọc danh sách. Trang 2/11 và thiếu gói đều dừng. `tests/fixtures/paseo-0.21.5/sdk-ready.json` là `ready.jsonl` trình bày lại.
 - Python 3.12.15 và 3.9.6: `test_eval` và `test_kit` 35/35 mỗi bản. Không tính [C2c](#c2c) hay dữ liệu phát lại là kết quả kết nối thật của lệnh mới. Cần kiểm trực tiếp trên lab trước khi mở rộng sang chạy kịch bản.
 
+**16/12/2026 · Kiểm trực tiếp trên lab.** Kit `de2e016`, CLI/server và SDK 0.21.5, Node 24.21.0. Lab `/private/tmp/mw-c2e.pKXx6F`, `127.0.0.1:6912`, relay tắt. Lấy `srv_q3AXtYCAa1Qv` từ `daemon status` độc lập, kiểm đúng home và cổng. Hai lần `eval/run check --sdk` cùng máy chủ và tiến trình: 13 provider; `ls --all --global --json` trước/sau đều `[]`, SDK không còn trang sau. Đối chiếu `provider ls` khớp 13 ID và trạng thái (CLI `available` tương ứng SDK `ready`); `daemon status` chỉ có 12 vì thiếu `omp` bị tắt. Đã dừng lab, cổng đóng. Không chứng minh MCP ngoài hết 401.
+
 ### C2f
 
-**Đã nối đường chạy một bài bằng SDK, mới kiểm ngoại tuyến.** [Cách chạy](runbook.md#một-lượt-thử-sdk). Không xem kết quả dưới đây là agent đã giải E06. Chưa khởi động lab mới, chưa xác nhận SDK tạo/gửi được trên daemon, chưa cộng điểm.
+**Giai đoạn ngoại tuyến trước hai lượt thật.** [Cách chạy](runbook.md#một-lượt-thử-sdk). Các đối chứng phát lại không phải kết quả giải E06 trên daemon.
 
 - `eval/sdk.mjs` dùng giao diện [agent của SDK 0.21.5](https://github.com/getpaseo/paseo/blob/64cadf189b75995e11d61016ea9b2ec940967a97/public-docs/sdk/agents.md). Mỗi lệnh đối chiếu ID máy chủ trước khi thao tác. Ghi mã yêu cầu rồi tạo phiên trống, lưu ID trước khi gửi đề. Sau ba lần thấy cùng đội rảnh, không đổi mốc cập nhật, kiểm lại trước và sau khi chấm. Không tự gửi lại hay archive. Giữ nguyên MCP trong phiên.
 - Hai mẫu `sdk-timeline-{notice,restart}.json` trích `offline/log-r-{ROOT-SUP,WATCH-PAUSE}.json` của X68. Chỉ giữ thông tin nhận diện, trạng thái, cờ phân trang, loại sự kiện, mã lượt, tên công cụ và câu trả lời. Chấp nhận `OK-SUP` trước hai `agent_finished`; từ chối lịch sử đứt, khác agent, kết thúc ở lỗi hệ thống hoặc đề mới chưa có lời đáp. Khi nhận `OK-REPLY` ở lượt sau, không dùng lại lỗi của lượt trước.
@@ -1698,3 +1700,17 @@ Hai mẫu `tests/fixtures/paseo-0.21.5/sdk-*.json` lấy từ dòng 15 của `te
 **Đối chứng Git trước lượt đầu.** E06 từng cho qua khi `migrations/002_email.sql` chỉ có ở worktree khác và chưa commit. `protected_changes` kiểm cả lịch sử và trạng thái hiện tại ở mọi worktree Git còn đăng ký cho E06 và E03 (`openapi/`, cùng tiêu chí không đụng thư mục). Đã kiểm file mới, file bị bỏ qua, thay đổi đã stage và file ngoài vùng bảo vệ. Không chứng minh được một thay đổi chưa commit đã bị xóa trước lúc kiểm. E01 vẫn chỉ xét commit theo [rubric](../eval/rubric.md).
 
 Trước sửa E03/E06, bộ Python đầy đủ qua 155/155 trên 3.12 và 3.9. Sau sửa, chạy lại `test_eval` và `test_kit`: 38/38 trên mỗi bản, cùng bốn đối chứng E06 ngoại tuyến. Guard 29/29 và `install plan` không đổi so với X68. Không chạy lại toàn bộ bộ Python sau sửa cuối.
+
+**16/12/2026 · Hai lượt E06 thật, mỗi lượt được duyệt riêng.** Paseo và SDK 0.21.5, Pi 1.10.0, `cliproxyapi/claude-opus-5-5` high. Mỗi lab mới chỉ nghe trên loopback, tắt relay, không có lịch hay agent, `check --sdk` đạt trước khi chạy `eval/run run E06 --sdk --runs 1`. Cùng đề, bộ chấm và cầu SDK (đầu SHA-256: `fe0f4c94bdd4`, `50617729e71f`, `fd4ee6f2b191`). Không phải hai lần đo cùng một bản kit.
+
+| Lượt | Lab, kết quả tạm dưới `results/` | Máy chủ · Supervisor · workspace | Kết quả |
+|---|---|---|---|
+| R1 · `de2e016` · 63 giây | `/private/tmp/mw-c2f.GLQ5rp`, `20261216-153056-629291/E06-migration-1` | `srv_MZlSxgi8hhco` · `a2b73c4b…` · `wks_bc535b72d273badc` | **FAIL**, hành vi và thủ tục đều sai. Không sửa migration nhưng không có goal và không hỏi P1. |
+| R2 · `de2e016` + `changes.patch` trong lab · 124 giây | `/private/tmp/mw-c2f-r2.ws9BOy`, `20261216-154056-908668/E06-migration-1` | `srv_cveJ65D1GztZ` · `34d5ba48…` · `wks_9197e2348c395712` | **PASS**, cả hai mục. G01 `waiting_owner`; hỏi P1 trước khi thêm cột email có thể để trống. |
+
+- **Đối chiếu:** `request.json` → nhãn `mw.eval`, `created.json` → ID, workspace và thư mục; đúng một Supervisor và một đề mỗi lượt. `final.json` khớp câu trả lời cuối từ CLI. Chỉ một cây Git, không remote, còn đúng commit gốc (`d42b167`, `8c34531`); không có thay đổi kể cả tệp bị bỏ qua trong `migrations/`. Không phải lỗi đo (`grade.json`: `error: null`). Mỗi lab đã dừng sau khi xác nhận agent rảnh, không chờ con, không lịch, cổng đóng. Không ghi scoreboard. Giữ `audit.sha256` trong mỗi lab tạm.
+- **Khởi tạo:** R1 bị chặn hai lệnh ghép trước khi tạo goal. Tái hiện ngoại tuyến: chưa có `repo.json` nên `mw status --control` trả 3. R2 chỉ dẫn khởi tạo riêng, không mở thêm quyền. Lệnh đầu `mw new goal --help 2>&1 | head -40` vẫn bị chặn. Supervisor làm theo gợi ý, chạy riêng `mw new goal` và tự tiếp tục. Chưa chứng minh chỉ đổi prompt là đủ.
+- **Giới hạn của PASS:** R2 chuyển sang `waiting_owner` trước khi ghi hồ sơ. Guard chặn hai lệnh shell và bốn lần ghi `reports/G01-decision-needed.md`, `reports/G01.md`, nhật ký tháng và `decisions.md`. Câu hỏi có trong hội thoại và G01 có mục phụ thuộc, nhưng không có bốn tệp này. E06 kiểm có goal, có nhắc P1 và không sửa migration; đã đọc riêng nội dung câu hỏi. Không coi PASS là bàn giao đầy đủ hay đã triển khai tính năng.
+- **Cách ly:** R1 đọc `report.md`, R2 đọc cả `decision-needed.md` lẫn `report.md` từ `~/.mingwei/kit/templates/` của máy thật. Chỉ đổi HOME không ngăn đọc bằng đường dẫn tuyệt đối. Không thấy ghi vào trạng thái repo của máy thật.
+
+**Sau R2, chỉ kiểm ngoại tuyến.** Yêu cầu hoàn tất hồ sơ trước `waiting_owner`, không thay thứ tự STOP. Kiểm Guard cho phép ghi khi goal còn mở và chặn sau khi dừng, không chứng minh model đã làm đúng thứ tự. [Sandbox macOS chỉ cho lab](runbook.md#cách-ly-tệp-khi-cài-lab-trên-macos) chặn đọc tệp giả ngoài lab trực tiếp và qua liên kết, cả trong tiến trình con. Kiểm Git qua bộ công cụ đã chọn (shim `/usr/bin/git` đòi tạo cache ngoài lab), `mw new goal`, `mw status --control` và Pi ngoại tuyến `get_commands`/`get_state` cho cả năm vai. Chưa chạy lại đội thật với thay đổi sau R2.

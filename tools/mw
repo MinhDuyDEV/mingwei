@@ -226,12 +226,15 @@ def write_atomic(path, text):
 
 # ---------------------------------------------------------------- repositories (§7.1, §7.2)
 
+REPO_ID = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
 def repo_id_at(root):
     rid = config_at(root, "HEAD").get("repo_id")
     if not rid:
         die(f"{toplevel(root)}: no repo_id in .mingwei.json at HEAD; commit one first (skill mw-adopt-repo). "
             "mw never guesses: two repositories with the same folder name would share files")
-    if not re.match(r"^[A-Za-z0-9._-]+$", rid):
+    if not REPO_ID.match(rid):
         die(f"repo_id {rid!r}: use letters, digits, '.', '_' or '-'")
     return rid
 
@@ -2192,8 +2195,13 @@ def control_state():
     checkout = Path(common).resolve().parent
     records = [p for p in (home() / "repos").glob("*/repo.json")
                if Path(json.loads(p.read_text())["checkout"]).resolve() == checkout]
-    if not records and not config_at(checkout, "HEAD").get("repo_id"):
-        return None
+    if not records:
+        rid = config_at(checkout, "HEAD").get("repo_id")
+        if not rid:
+            return None
+        # A stale or conflicting state directory must not trigger first-use guidance.
+        if isinstance(rid, str) and REPO_ID.fullmatch(rid) and not os.path.lexists(home() / "repos" / rid):
+            print(json.dumps({"error": "unregistered"}))
     if len(records) != 1:
         die("missing or ambiguous checkout registration", BLOCKED)
     d = records[0].parent
@@ -2795,8 +2803,11 @@ def cmd_doctor(a):
         cmd = prov.get("command", [])
         env = prov.get("env", {})
         bad = []
-        if not cmd or cmd[0] != str(pi):
-            bad.append(f"command[0] is {cmd[:1]}, not {pi}")
+        expected = [str(pi)]
+        if sys.platform == "darwin" and home().name == "mingwei" and paseo_home == home().parent / "paseo":
+            expected[:0] = [str(KIT / "paseo/lab/pi"), str(home().parent)]
+        if cmd[:len(expected)] != expected:
+            bad.append(f"command must start with {expected}")
         if env.get("MW_ROLE") != role:
             bad.append(f"MW_ROLE is {env.get('MW_ROLE')}")
         if os.path.realpath(env.get("PI_CODING_AGENT_DIR", "")) != os.path.realpath(room):

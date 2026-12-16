@@ -520,7 +520,12 @@ async function lifecycleReason(name: string, input: any, ctx: Ctx): Promise<stri
       }
     }
     return reason;
-  } catch {
+  } catch (err: any) {
+    if (name === "bash" && ctx.role === "supervisor" && err?.code === 3 && err.stdout) {
+      try {
+        if (JSON.parse(err.stdout)?.error === "unregistered") return say(ctx.rules, "unregistered");
+      } catch { /* Unreadable state is not evidence of a new checkout. */ }
+    }
     return say(ctx.rules, "control_unavailable");
   }
 }

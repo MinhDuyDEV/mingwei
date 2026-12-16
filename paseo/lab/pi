@@ -1,0 +1,43 @@
+#!/usr/bin/python3 -I
+"""macOS only: confine file access for a lab Pi process, including its tools and shells."""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+lab = Path(sys.argv[1]).resolve(strict=True)
+pi = Path(sys.argv[2])
+runtime = pi.resolve(strict=True).parents[1]
+kit = Path(__file__).resolve().parents[2]
+developer = Path(subprocess.check_output(["/usr/bin/xcode-select", "-p"], text=True).strip()).resolve(strict=True)
+# Use the selected tools directly: the /usr/bin shims write xcrun caches outside TMPDIR.
+search = os.get_exec_path()
+if "/usr/bin" in search:
+    search.insert(search.index("/usr/bin"), str(developer / "usr/bin"))
+    os.environ["PATH"] = os.pathsep.join(search)
+
+# Resolve the managed binaries, not every link the installer puts in pi-room.
+paths = {
+    "LAB": lab, "KIT": kit, "NODE": Path(shutil.which("node")).resolve(),
+    "DEVELOPER": developer,
+    "BIN": runtime / "bin", "INSTALL": runtime / "install", "NPM": runtime / "npm",
+    "MODELS": (pi.parents[1] / "models.json").resolve(),
+}
+profile = '''(version 1)
+(allow default)
+(deny file-read* file-write*)
+(allow file-read-metadata)
+(allow file-read* file-write* (subpath (param "LAB")) (literal "/dev/null"))
+(allow file-read* (subpath (param "KIT")) (literal (param "NODE"))
+  (subpath (param "BIN")) (subpath (param "INSTALL")) (subpath (param "NPM"))
+  (literal (param "MODELS")) (literal "/") (subpath "/dev")
+  (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/System")
+  (subpath (param "DEVELOPER")) (subpath "/Library/Developer") (subpath "/Library/Apple") (subpath "/opt/homebrew")
+  (subpath "/private/etc") (subpath "/private/var/db/timezone"))
+'''
+args = ["/usr/bin/sandbox-exec"]
+for key, path in paths.items():
+    args.extend(["-D", f"{key}={path}"])
+os.environ["TMPDIR"] = str(lab / "home") + "/"
+os.execv(args[0], [*args, "-p", profile, *sys.argv[2:]])

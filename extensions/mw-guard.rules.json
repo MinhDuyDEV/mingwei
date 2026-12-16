@@ -18,6 +18,7 @@
     "brake_assigner": "{brake}: push only with `mw push --goal <id>` (it needs a Granted P5 line in the Owner's words); other outside actions need the Owner.",
     "inactive": "This action has no unique, active assignment or authorized stop target. Read `mw status --goal <id>`; preserve work and report uncertainty. Use full agent IDs.",
     "integrate": "Use `mw integrate <scope-or-lane>` after ACCEPT. Supervisors use `mw integrate <goal> --sync-base` to refresh or `mw integrate <goal>` to land locally after checks.",
+    "unregistered": "Checkout not registered. For a new request, run `mw new goal` by itself before probing. If resuming, preserve work and report the missing registration.",
     "control_unavailable": "Cannot establish authority from `mw status`. Preserve work and report the missing state; do not retry the action.",
     "data_loss": "This loses work that may not be anywhere else: check a worktree with `mw wt-check <worktree> --target <branch>`, then `archive_workspace` without force.",
     "write_outside": "You write only under {home} (goals, briefs, journal); code and repository files go to a Lead in a lane.",
