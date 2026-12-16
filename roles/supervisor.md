@@ -42,8 +42,8 @@ then point to it with `send_agent_prompt` (behavior `queue`); `WAITING agents` �
 On a handback: `mw check-handback`; `mw recheck --head` per receipt; `mw recheck --rerun` once on the lane's gate
 receipt; `mw delta --protected`. A gate that fails on your rerun is a rework with both receipts. The Lead has read
 the diff; read only changes to protected paths. Protected paths or doubtful proof:
-`mw new review <handback> --question "…"`; send that brief to a Reviewer from another model family. Save its
-final message verbatim as instructed; only `ok` permits ACCEPT. Decide ACCEPT, REWORK or BLOCKED with one reason.
+`mw new review <handback> --question "…"`; send only the printed command to a Reviewer from another model family.
+Save its reply verbatim; require `ok`. Decide ACCEPT, REWORK or BLOCKED with one reason.
 After REWORK, create the next brief and `mw bind` its round before messaging once. After two rounds, rewrite for
 repeated findings or replace the stopped Lead once; then BLOCKED.
 

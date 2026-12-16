@@ -88,6 +88,10 @@ def last_path(out):
     return out.stdout.strip().splitlines()[-1].split(" ", 1)[1]
 
 
+def review_id(request):
+    return "Request-SHA256: " + hashlib.sha256(request.read_bytes()).hexdigest()
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         self.s = Sandbox()
@@ -202,6 +206,29 @@ class Verify(Case):
                       rm=["tests/test_new.py", "newmod.py"])
         self.ok(self.s.mw("verify", *argv, cwd=r))
 
+    def test_base_import_error_and_unexplained_exit_do_not_prove_a_fix(self):
+        base = self.s.commit(self.r, {"helper.py": "X = 1\n"})
+        self.s.commit(self.r, {"helper.py": "X = 1\nEXPECTED = 2\n",
+                               "tests/test_calc.py": "import unittest\nfrom helper import EXPECTED\n"
+                               "class T(unittest.TestCase):\n    def test_add(self): self.assertEqual(1 + 1, EXPECTED)\n"})
+        check = ["--fails-at", base]
+        self.ok(self.verify(*check, "--", *shlex.split(GATE_FULL)), 3)
+        self.ok(self.verify(*check, "--input", "helper.py", "--", *shlex.split(GATE_FULL)), 1)
+        self.ok(self.verify(*check, "--", "python3", "-c", "import helper; exit(0 if hasattr(helper,'EXPECTED') else 7)"), 3)
+
+    def test_an_artifact_must_be_an_output_or_an_explicit_attachment(self):
+        report = self.s.root / "report.txt"
+        report.write_text("old")
+        args = ["--artifact", report]
+        self.ok(self.verify(*args, "--", "python3", "ok.py"), 3)
+        self.assertEqual(report.read_text(), "old")
+        attached = self.ok(self.verify(*args, "--input", report, "--", "python3", "ok.py"))
+        self.assertEqual(json.loads(Path(last_path(attached)).read_text())["artifacts"][0]["source"], "input")
+        fresh = self.ok(self.verify(*args, "--", "python3", "-c", f"open({str(report)!r}, 'w').write('new')"))
+        output = json.loads(Path(last_path(fresh)).read_text())["artifacts"][0]
+        self.assertEqual(output["source"], "output")
+        self.assertEqual(Path(output["path"]).read_text(), "new")
+
     def test_a_script_outside_the_repository_is_bound_as_an_input(self):
         script = self.s.home / "checks" / "probe.py"
         self.s.write(self.s.home, {"checks/probe.py": "print('probe')\n"})
@@ -219,6 +246,14 @@ class Verify(Case):
         for extra in (["--kind", "runtime"], ["--pre", "python3 -c pass"], ["--again", "flake count"]):
             out = self.ok(self.verify(*extra, "--", "python3", "ok.py"))
             self.assertNotEqual(last_path(out), first, extra)
+
+    def test_cache_cannot_attribute_another_agents_check_to_the_caller(self):
+        self.s.env["PASEO_AGENT_ID"] = "lead"
+        first = last_path(self.ok(self.verify("--", "python3", "ok.py")))
+        self.s.env["PASEO_AGENT_ID"] = "peer"
+        second = last_path(self.ok(self.verify("--", "python3", "ok.py")))
+        self.assertNotEqual(first, second)
+        self.assertEqual(json.loads(Path(second).read_text())["by"], "peer")
 
     def test_inputs_must_be_files_not_directory_markers(self):
         data = self.s.root / "data"
@@ -745,7 +780,7 @@ class CheckGoal(Case):
         hb.write_text(hb.read_text().replace(lane["receipt"], str(receipt)))
         self.ok(self.s.mw("new", "review", hb, "--question", "Does zero work?"))
         request, report = hb.with_name("review-brief-r1.md"), hb.with_name("review-r1.md")
-        report.write_text(f"HANDBACK inline ok\n{request.read_text().splitlines()[0]}\nRead calc.py:3.\n")
+        report.write_text(f"HANDBACK inline ok\n{request.read_text().splitlines()[0]}\n{review_id(request)}\nRead calc.py:3.\n")
         g.accept("G01-a")
         g.merge("G01-a")
         g.gate()
@@ -965,7 +1000,7 @@ class Review(Case):
         self.assertEqual(request.read_text().splitlines()[0], candidate)
         self.assertIn(str(lane["wt"]), request.read_text())
         report = hb.with_name("review-r1.md")
-        report.write_text(f"HANDBACK inline ok\n{candidate}\nRead calc.py:3; returns the product.\n")
+        report.write_text(f"HANDBACK inline ok\n{candidate}\n{review_id(request)}\nRead calc.py:3; returns the product.\n")
         original = request.read_text()
         for bad in (original.replace(lane["head"], lane["base"]), candidate + "\n"):
             request.write_text(bad)
@@ -973,6 +1008,32 @@ class Review(Case):
             self.assertFalse((g.d / "accepts.jsonl").exists())
         request.write_text(original)
         self.ok(self.s.mw(*args))
+
+    def test_review_preserves_the_issued_question_and_the_version_seen_by_the_reviewer(self):
+        g = Goal(self.s)
+        hb = g.lane("G01-a")["handback"]
+        self.ok(self.s.mw("new", "review", hb, "--question", "Is zero handled?"))
+        request, report = hb.with_name("review-brief-r1.md"), hb.with_name("review-r1.md")
+        original = request.read_bytes()
+        candidate = original.decode().splitlines()[0]
+        accept = ["accept", hb, "--decision", "ACCEPT", "--caught-by", "review"]
+        request.write_bytes(original.replace(b"Is zero handled?", b"Is it fast?"))
+        report.write_text(f"HANDBACK inline ok\n{candidate}\n{review_id(request)}\nMeasured.\n")
+        self.ok(self.s.mw(*accept), 3)  # Matching report, but a different question from the one issued.
+        self.ok(self.s.mw("read-review", request), 3)
+        request.write_bytes(original)
+        self.ok(self.s.mw(*accept), 3)  # Restoring the template cannot fix a verdict for another request.
+        self.assertFalse((g.d / "accepts.jsonl").exists())
+        seen = self.ok(self.s.mw("read-review", request)).stdout
+        self.assertIn(review_id(request), seen)
+        self.assertIn(original.decode(), seen)
+        report.write_text(f"HANDBACK inline ok\n{candidate}\n{review_id(request)}\nRead calc.py:3.\n")
+        self.ok(self.s.mw(*accept))
+        g.merge("G01-a")
+        g.gate()
+        self.ok(self.s.mw("check-goal", g.path))
+        request.with_suffix(".issued.json").unlink()
+        self.ok(self.s.mw("check-goal", g.path), 1)
 
     def test_not_yet_without_request_is_not_no_review(self):
         g = Goal(self.s)
@@ -997,7 +1058,8 @@ class Review(Case):
         log = g.d / "accepts.jsonl"
         self.ok(self.s.mw(*args, "--once"), 3)
         candidate = f"Candidate: {scope['head']} app/G01-a1 r1"
-        good = f"HANDBACK inline ok\n{candidate}\nRead calc.py:3; x * 0 is zero.\n"
+        request = hb.with_name("review-brief-r1.md")
+        good = f"HANDBACK inline ok\n{candidate}\n{review_id(request)}\nRead calc.py:3; x * 0 is zero.\n"
         for bad in ("HTTP 429", "Summary\n" + good, good.replace("ok", "ok pending"),
                     good.replace(scope["head"], scope["base"]), good.replace("r1", "r2"),
                     good.replace("G01-a1", "G01-a"), good + "HANDBACK inline not_yet\n", good.replace("ok", "not_yet")):
@@ -1067,6 +1129,35 @@ class New(Case):
         self.assertIn("id: G01", text)
         self.assertIn("branch: mw/G01", text)
         self.assertIn("base: main", text)
+
+    def test_auto_handback_uses_only_matching_proof_and_lists_changes(self):
+        g = Goal(self.s)
+        self.s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-a")
+        lane = g.lane("G01-a", asks=[f"A1 multiply — `{GATE_FULL}` (serves D1; proof: receipt)",
+                                     "A2 inspect zero (serves D1; proof: read)"])
+        hb = lane["handback"]
+        hb.unlink()
+        self.ok(self.s.mw("verify", "--gate", "quick", cwd=lane["wt"]))
+        args = ["new", "handback", lane["brief"], "--auto", "--proof", "A2=read:calc.py:3"]
+        self.ok(self.s.mw(*args))
+        text = hb.read_text()
+        self.assertIn(f"A1: met — receipt: {lane['receipt']}", text)
+        self.assertIn("A2: met — read: calc.py:3", text)
+        self.assertIn("status: completed", text)
+        self.ok(self.s.mw("check-handback", hb))  # Includes Git's complete list of changed files.
+        self.ok(self.s.mw(*args), 2)
+        self.assertEqual(hb.read_text(), text)
+
+    def test_auto_handback_leaves_unproved_claims_open(self):
+        g = Goal(self.s)
+        lane = g.lane("G01-a", asks=["A1 outcome (serves D1; proof: receipt)",
+                                     "A2 quick (serves D1; proof: gate.quick)"])
+        hb = lane["handback"]
+        hb.unlink()
+        self.ok(self.s.mw("new", "handback", lane["brief"], "--auto"))
+        self.assertIn("status: partial", hb.read_text())
+        self.assertEqual(hb.read_text().count(": not_checked —"), 2)
+        self.ok(self.s.mw("check-handback", hb))
 
     def test_new_brief_and_handback(self):
         g = Goal(self.s)
@@ -1306,9 +1397,58 @@ class Lifecycle(Case):
         self.ok(self.s.mw("integrate", "G01-a", cwd=g.gwt), 3)
         self.assertFalse((g.gwt / "late.txt").exists())
 
+    def test_bound_peer_owns_submitted_proof_even_after_a_lead_rerun(self):
+        self.bind_lane()
+        s, g = self.s, self.g
+        s.env.update(MW_ROLE="peer", PASEO_AGENT_ID="peer-1")
+        scope = g.lane("G01-a1", serves="A1")
+        with (s.mwh / "guard/agents.jsonl").open("a") as log:
+            log.write(json.dumps(dict(agentId="peer-1", provider="mw-peer", by="lead-G01-a", goal="G01",
+                                      lane="G01-a1", round="1")) + "\n")
+        s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-a")
+        self.ok(s.mw("bind", "G01-a1", "--agent", "peer-1", "--round", "1", cwd=g.repo))
+        hb, wt = scope["handback"], scope["wt"]
+        accept = ["accept", hb, "--decision", "ACCEPT", "--caught-by", "lead-diff"]
+        self.ok(s.mw("check-handback", hb, "--submit"), 3)
+        self.ok(s.mw(*accept), 3)
+        self.ok(s.mw("new", "review", hb, "--question", "Is it correct?"), 3)
+        s.env.update(MW_ROLE="peer", PASEO_AGENT_ID="peer-1")
+        self.ok(s.mw("check-handback", hb, "--submit"), 1)  # This check predated the assignment.
+        current = last_path(self.ok(s.mw("verify", "--", *shlex.split(GATE_FULL), cwd=wt)))
+        self.assertNotEqual(current, scope["receipt"])
+        hb.unlink()
+        self.ok(s.mw("new", "handback", scope["brief"], "--auto"))
+        self.ok(s.mw("check-handback", hb, "--submit"))
+        original = hb.read_text()
+        saved = hb.with_suffix(".submitted.json")
+        snapshot = saved.read_bytes()
+        self.assertEqual(json.loads(snapshot)["handback"], original)
+        self.ok(s.mw("check-handback", hb, "--submit"))
+        s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-a")
+        repeat = self.ok(s.mw("verify", "--again", "independent", "--", *shlex.split(GATE_FULL), cwd=wt))
+        other = last_path(repeat)
+        hb.write_text(original.replace(current, other))
+        self.ok(s.mw("check-handback", hb), 1)
+        self.ok(s.mw(*accept), 1)
+        hb.write_text(original + "another note\n")
+        self.ok(s.mw(*accept), 3)
+        self.assertEqual(saved.read_bytes(), snapshot)
+        self.assertFalse((g.d / "accepts.jsonl").exists())
+        hb.write_text(original)
+        self.ok(s.mw(*accept, "--receipt", other))
+        row = json.loads((g.d / "accepts.jsonl").read_text())
+        self.assertIn(current, row["evidence"]["receipts"])
+        self.assertEqual(row["receipt"], other)
+        saved.write_bytes(snapshot + b"\n")
+        self.ok(s.mw("integrate", "G01-a1", cwd=self.lane["wt"]), 3)
+        saved.write_bytes(snapshot)
+        self.ok(s.mw("integrate", "G01-a1", cwd=self.lane["wt"]))
+
     def test_only_a_bound_lead_can_bind_its_own_peer_before_deciding(self):
         g = self.g
+        self.s.env.update(MW_ROLE="peer", PASEO_AGENT_ID="peer-1")
         scope = g.lane("G01-a1", serves="A1")
+        self.s.env.update(MW_ROLE="supervisor", PASEO_AGENT_ID="sup-1")
         log = self.s.mwh / "guard" / "agents.jsonl"
         log.parent.mkdir(exist_ok=True)
         log.write_text("".join(json.dumps(dict(agentId=agent, provider=provider, by=by, goal="G01", lane=task,
@@ -1327,6 +1467,11 @@ class Lifecycle(Case):
         bind("G01-a1", "wrong", 3)
         bind("G01-a1", "peer-1", 0)
         bind("G01-a1", "peer-2", 3)
+        self.s.env.update(MW_ROLE="peer", PASEO_AGENT_ID="peer-1")
+        current = last_path(self.ok(self.s.mw("verify", "--", *shlex.split(GATE_FULL), cwd=scope["wt"])))
+        scope["handback"].write_text(scope["handback"].read_text().replace(scope["receipt"], current))
+        self.ok(self.s.mw("check-handback", scope["handback"], "--submit"))
+        self.s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-a")
         self.ok(self.s.mw("integrate", "G01-a1", cwd=self.lane["wt"]), 3)
         self.ok(self.s.mw(*accept))
         self.ok(self.s.mw("integrate", "G01-a1", cwd=self.lane["wt"]))
@@ -1347,6 +1492,9 @@ class Lifecycle(Case):
                                       lane="G01-a1", round="1")) + "\n")
         self.s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-a")
         self.ok(self.s.mw("bind", "G01-a1", "--agent", "peer-1", "--round", "1", cwd=self.g.repo))
+        self.s.env.update(MW_ROLE="peer", PASEO_AGENT_ID="peer-1")
+        self.ok(self.s.mw("check-handback", hb, "--submit"))
+        self.s.env.update(MW_ROLE="lead", PASEO_AGENT_ID="lead-G01-a")
         accept = ["accept", hb, "--decision", "ACCEPT", "--caught-by", "lead-diff", "--once"]
         self.ok(self.s.mw(*accept, "--receipt", scope["receipt"]), 3)
         read = ["--takeover", "A2=read:calc.py:3"]

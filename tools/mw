@@ -11,7 +11,7 @@ Python 3.9+. Exit codes: 0 PASS, 1 FAIL, 2 misuse, 3 BLOCKED.
   mw recheck RECEIPT [--head COMMIT] [--rerun] [--with-head COMMIT]...
   mw delta BASE[..HEAD] [--protected]
   mw check-brief FILE
-  mw check-handback FILE [--brief FILE]
+  mw check-handback FILE [--brief FILE] [--submit]
   mw check-goal GOAL
   mw accept HANDBACK --decision ACCEPT|REWORK|BLOCKED --caught-by C [--once] [--preventable-by P] [--label L]...
                      [--takeover A1=receipt:PATH]...
@@ -19,6 +19,7 @@ Python 3.9+. Exit codes: 0 PASS, 1 FAIL, 2 misuse, 3 BLOCKED.
   mw status [--goal ID | --control | --stop-targets]
   mw new goal | mw new brief ID --base REF [--worktree DIR] | mw new handback BRIEF
   mw new review HANDBACK --question TEXT
+  mw read-review REQUEST
   mw profile PROFILE_ID
   mw bind TASK --agent FULL_ID --round N
   mw integrate TASK | mw integrate GOAL [--sync-base]
@@ -59,10 +60,12 @@ ASSERTION = re.compile(r"\b(assert\w*|expect\w*|should\w*|require\.\w+)\s*[(.!]|
 SKIP = re.compile(r"\b(it|test|describe|context|suite)\.(skip|only|todo|fixme)\b|\bx(it|test|describe)\s*\(|"
                   r"\bf(it|describe)\s*\(|\bt\.Skip\w*\(|@Disabled\b|@Ignore\b|pytest\.mark\.(skip|xfail)|\bxfail\b")
 # a FAIL that comes from setting up rather than from the behaviour under test
-SETUP_FAILURE = re.compile(r"command not found|Cannot find module|ModuleNotFoundError|No module named|"
+SETUP_FAILURE = re.compile(r"command not found|Cannot find module|ModuleNotFoundError|ImportError:|No module named|"
                            r"error TS\d{4}|SyntaxError|ECONNREFUSED|EADDRINUSE|cannot find package|"
                            r"compil(e|ation) (error|failed)|failed to compile|no such file or directory|"
                            r"executable file not found|error getting credentials|Cannot connect to the Docker daemon", re.I)
+ASSERTION_FAILURE = re.compile(r"^\s*(?:E\s+)?(?:[\w.]*Assertion(?:Error|FailedError)\b|assertion failed\b|"
+                               r"Error: expect\(.+\)\.|error: expect\(.+\)\.)", re.M)
 # a line that turns a lint rule or the type checker off instead of fixing what it found
 SUPPRESS = re.compile(r"eslint-disable|oxlint-disable|@ts-(ignore|expect-error|nocheck)\b|biome-ignore|"
                       r"#\s*type:\s*ignore|#\s*noqa\b|pylint:\s*disable|//\s*nolint\b|@SuppressWarnings|#!?\[allow\(|"
@@ -576,6 +579,8 @@ def run_at_base(root, cwd, base, argv, inputs, log, timeout):
         subprocess.run(["git", "-C", root, "worktree", "remove", "--force", str(wt)], capture_output=True)
         shutil.rmtree(tmp, ignore_errors=True)
     setup = setup_line(log)
+    if not error and exit_code and not setup and not ASSERTION_FAILURE.search(log.read_text(errors="replace")):
+        error = f"exit {exit_code} without a recognizable assertion failure; inspect {log}"
     outcome = "blocked" if error else "passes" if exit_code == 0 else "setup" if setup else "behaviour"
     return {"base": base, "copied": copied, "linked": linked, "exit": exit_code, "error": error,
             "outcome": outcome, "line": setup, "log": str(log), "log_sha256": file_digest(log)}
@@ -632,14 +637,14 @@ def superseding_failure(r, history):
     return None
 
 
-def identical_pass(folder, want, artifacts, fails_at):
+def identical_pass(folder, want, fails_at):
     """A PASS receipt of the very same check on the very same code that still holds, if one exists."""
     history = receipts_at(folder)
     for f, r in reversed(history):
         got = {k: r.get(k) for k in want}
         got["inputs"] = [i["path"] for i in r.get("inputs", [])]
         same = (got == want and r.get("verdict") == "PASS" and not r.get("pre")
-                and [x["from"] for x in r.get("artifacts", [])] == artifacts
+                and not r.get("artifacts")
                 and (r.get("fails_at") or {}).get("base") == fails_at)
         if same and not receipt_problems(r, history=history):
             return f, r
@@ -664,7 +669,16 @@ def do_verify(p):
     root = toplevel(cwd)
     checkout = main_root(root)
     rid = repo_id_at(root)
-    repo_dir(rid, checkout)
+    d = repo_dir(rid, checkout)
+    actor = os.environ.get("PASEO_AGENT_ID")
+    assignment = None
+    if actor:
+        branch = git_try(root, "symbolic-ref", "--short", "HEAD") or ""
+        task = branch.removeprefix("mw/")
+        if branch.startswith("mw/") and (LANE_ID.fullmatch(task) or SCOPE_ID.fullmatch(task)):
+            binding = task_binding(d, task)
+            if binding and binding["agent"] == actor:
+                assignment = dict(binding, task=task)
     named = [os.path.abspath(i) for i in p["inputs"]]
     found = [x for x in outside_scripts(argv, cwd, root) if x not in named]
     inputs = named + found
@@ -682,10 +696,10 @@ def do_verify(p):
     folder.mkdir(parents=True, exist_ok=True)
     fails_at = (sha(root, p["fails_at"]) or die(f"--fails-at {p['fails_at']} is not a commit")) if p["fails_at"] else None
 
-    if p["kind"] != "runtime" and not p["pre"] and not p["again"]:
+    if p["kind"] != "runtime" and not p["pre"] and not p["again"] and not p["artifacts"]:
         want = {"argv": argv, "cwd": cwd, "kind": p["kind"], "tree_digest": before["digest"], "inputs": inputs,
-                "gate": p["gate"], "with": before_with}
-        old_path, old = identical_pass(folder, want, [os.path.abspath(x) for x in p["artifacts"]], fails_at)
+                "gate": p["gate"], "with": before_with, "by": actor, "assignment": assignment}
+        old_path, old = identical_pass(folder, want, fails_at)
         if old:
             print(f"--- reused: this check passed on this exact code at {old['at']}; `--again <why>` runs it anew")
             return "PASS", old_path, dict(old, reused=True)
@@ -705,21 +719,28 @@ def do_verify(p):
         if pre_error or pre_exit != 0:
             error = f"the precondition failed ({pre_error or f'exit {pre_exit}'}), so the check did not run: {p['pre']}"
             log.write_bytes(b"")
+    outputs = [os.path.abspath(path) for path in p["artifacts"]]
+    previous = {path: file_digest(path) for path in outputs if path not in named}
     if not error:
         exit_code, error = run_check(argv, cwd, log, p["timeout"])
     after = snapshot(cwd, inputs)
     after_with = [snapshot(w, []) for w in others]
     artifacts, missing = [], []
-    for i, path in enumerate(p["artifacts"]):
-        if not os.path.isfile(path):
+    for i, path in enumerate(outputs):
+        if not os.path.isfile(path) or os.path.islink(path):
             missing.append(path)
             continue
         kept = folder / f"{stem}.artifacts" / f"{i}-{Path(path).name}"
         kept.parent.mkdir(exist_ok=True)
         shutil.copy2(path, kept)
-        artifacts.append({"path": str(kept), "from": os.path.abspath(path), "sha256": file_digest(kept)})
+        digest = file_digest(kept)
+        if previous.get(path) == digest:
+            missing.append(path)
+            continue
+        artifacts.append({"path": str(kept), "from": path, "sha256": digest,
+                          "source": "input" if path in named else "output"})
     if missing and exit_code == 0 and not error:
-        error = "it left no artifact " + ", ".join(missing)
+        error = "missing or unchanged artifact; use a fresh output path: " + ", ".join(missing)
     moved = [b["root"] for b, c in zip(before_with, after_with) if b["digest"] != c["digest"]]
     if after["digest"] != before["digest"] or moved:
         verdict = "STALE"
@@ -740,7 +761,7 @@ def do_verify(p):
     receipt = {
         "schema": 1, "repo": rid, "name": name, "kind": p["kind"], "gate": p["gate"], "scope": p["scope"],
         "run_id": stem, "rerun_of": p.get("rerun_of"),
-        "by": os.environ.get("PASEO_AGENT_ID"),
+        "by": actor, "assignment": assignment,
         "verdict": verdict, "head": before["head"], "clean": before["clean"], "tree_digest": before["digest"],
         "argv": argv, "cwd": cwd, "root": before["root"], "checkout": checkout, "exit": exit_code, "error": error,
         "duration_s": round(time.time() - started, 1),
@@ -852,9 +873,15 @@ def receipt_problems(r, want=None, with_heads=(), *, accepted=False, proof_repo=
         problems.append("the log is missing or changed")
     if r.get("pre") and file_digest(r["pre"]["log"]) != r["pre"].get("log_sha256"):
         problems.append("the precondition's log is missing or changed")
-    if r.get("fails_at") and file_digest(r["fails_at"]["log"]) != r["fails_at"].get("log_sha256"):
-        problems.append("the log of the run without the change is missing or changed")
+    if r.get("fails_at"):
+        log = Path(r["fails_at"]["log"])
+        if not log.is_file() or file_digest(log) != r["fails_at"].get("log_sha256"):
+            problems.append("the log of the run without the change is missing or changed")
+        elif setup_line(log) or not ASSERTION_FAILURE.search(log.read_text(errors="replace")):
+            problems.append("no clear assertion failure in the base log")
     for art in r.get("artifacts", []):
+        if art.get("source") not in ("output", "input"):
+            problems.append("unknown artifact provenance; rerun with a fresh output path")
         if file_digest(art["path"]) != art["sha256"]:
             problems.append(f"the artifact {art['path']} is missing or changed")
     return problems
@@ -1108,6 +1135,30 @@ def cmd_check_brief(a):
 
 # ---------------------------------------------------------------- check-handback (§10.2)
 
+def proof_mismatch(r, ask, gates):
+    """Use the same command and named-gate rules for drafting and accepting."""
+    if ask["proof"].startswith("gate."):
+        names = [ask["proof"].split(".", 1)[1]]
+        commands = []
+    else:
+        names, commands = ask["gates"], ask["commands"]
+    if not (names or commands) or r.get("argv") in commands:
+        return None
+    name = (r.get("gate") or {}).get("name")
+    if name in names and gates.get(name) and shlex.split(gates[name]) == r.get("argv"):
+        return None
+    options = [shlex.join(cmd) for cmd in commands] + ["gate." + n for n in names]
+    return f"it ran `{shlex.join(r.get('argv') or [])}`, the brief asks `{'` or `'.join(options)}`"
+
+
+def changed_paths(wt, span, sections):
+    changed = set(git(wt, "diff", "--name-only", "--no-renames", span).splitlines())
+    area = [g.strip("`") for g in entries(sections.get("expected area", []))]
+    outside = sorted(p for p in changed if area and not any(
+        fnmatch.fnmatch(p, g) or p.startswith(g.rstrip("*/") + "/") for g in area))
+    return changed, outside
+
+
 def handback_problems(path, brief_path=None, evidence=None, takeover=None):
     """Return problems, warnings and the candidate checked against the brief, git and receipts."""
     files = evidence["files"] if evidence is not None else None
@@ -1198,46 +1249,38 @@ def handback_problems(path, brief_path=None, evidence=None, takeover=None):
             problems.append(f"{aid}: cannot read receipt {where}: {e}")
             continue
         why = receipt_problems(r, head, proof_repo=rid) if r else ["no such receipt"]
-        if r and takeover and aid in takeover and r.get("by") != os.environ.get("PASEO_AGENT_ID"):
-            why.append("takeover needs your own run; use mw verify --again takeover")
-        if r and ask["proof"].startswith("gate."):
-            name = ask["proof"].split(".", 1)[1]
-            line = gate_lines.get(name)
-            if (r.get("gate") or {}).get("name") != name:
-                why.append(f"the brief asks gate {name}, the receipt ran `{shlex.join(r.get('argv') or [])}`")
-            elif not line or shlex.split(line) != r.get("argv"):
-                why.append(f"it ran `{shlex.join(r.get('argv') or [])}`, gate.{name} at base is `{line}`")
-        elif r and (ask["commands"] or ask["gates"]) and r.get("argv") not in ask["commands"]:
-            name = (r.get("gate") or {}).get("name")
-            if name not in ask["gates"] or not gate_lines.get(name) or shlex.split(gate_lines[name]) != r["argv"]:
-                options = [shlex.join(cmd) for cmd in ask["commands"]] + ["gate." + n for n in ask["gates"]]
-                why.append(f"it ran `{shlex.join(r.get('argv') or [])}`, the brief asks `{'` or `'.join(options)}`")
+        if r:
+            if takeover and aid in takeover:
+                if r.get("by") != os.environ.get("PASEO_AGENT_ID"):
+                    why.append("takeover needs your own run; use mw verify --again takeover")
+            elif binding and SCOPE_ID.fullmatch(front["id"]):
+                if r.get("by") != binding["agent"] or r.get("root") != toplevel(wt):
+                    why.append("use the assigned Peer's own receipt in this worktree, not an independent rerun")
+            mismatch = proof_mismatch(r, ask, gate_lines)
+            if mismatch:
+                why.append(mismatch)
         if why:
             problems.append(f"{aid}: receipt {where}: " + "; ".join(why))
     if status == "completed" and any(s[0][0] != "met" for s in got.values()):
         problems.append("status is completed while a criterion is not met")
 
     span = f"{base}..{head}"
-    changed = set(git(wt, "diff", "--name-only", "--no-renames", span).splitlines())
+    changed, outside = changed_paths(wt, span, bsections)
     listed = []
     for line in sections.get("changed", []):
         if re.match(r"^\s*outside expected area\s*:", line, re.I):
             continue
-        m = re.match(r"^\s*[-*]\s*`?([^`\s]+)`?", line)
-        if m and m.group(1).lower() != "none":
-            listed.append(m.group(1))
+        m = re.match(r"^\s*[-*]\s*(?:`([^`]+)`|(\S+))", line)
+        if m and (m[1] or m[2]).lower() != "none":
+            listed.append(m[1] or m[2])
     unlisted = sorted(p for p in changed if not any(fnmatch.fnmatch(p, g) for g in listed))
     ghost = [g for g in listed if not any(fnmatch.fnmatch(p, g) for p in changed)]
     if unlisted:
         problems.append("Changed leaves out " + ", ".join(unlisted[:10]) + (" …" if len(unlisted) > 10 else ""))
     if ghost:
         problems.append("Changed names what the diff does not change: " + ", ".join(ghost[:10]))
-    area = [g.strip("`") for g in entries(bsections.get("expected area", []))]
-    if area:
-        outside = sorted(p for p in changed if not any(fnmatch.fnmatch(p, g) or p.startswith(g.rstrip("*/") + "/")
-                                                         for g in area))
-        if outside:
-            warnings.append("outside the expected area: " + ", ".join(outside[:10]))
+    if outside:
+        warnings.append("outside the expected area: " + ", ".join(outside[:10]))
     for need in ("verified", "untested", "failed", "unknown"):
         if need not in sections:
             problems.append(f"no `## {need.capitalize()}` list (write `none` when it is empty)")
@@ -1271,8 +1314,67 @@ def check_handback(path, brief=None, evidence=None, takeover=None):
     return checked
 
 
+def submit_peer(path):
+    _, d, _ = repo_of_file(path)
+    front = read_form(path)[0]
+    task = front.get("id", "")
+    scope = SCOPE_ID.fullmatch(task)
+    if not scope or not os.environ.get("PASEO_AGENT_ID"):
+        die("only the assigned Peer submits a scope handback", BLOCKED)
+    lane = scope.group(1)
+    with locked_goal(d, lane.split("-")[0]) as (_, goal, sections):
+        binding, parent = task_binding(d, task), task_binding(d, lane)
+        rows = [r for r in table(sections.get("lanes", [])) if r.get("lane") == lane]
+        if (not binding or not parent or len(rows) != 1 or rows[0].get("status") in ("cancelled", "blocked")
+                or rows[0].get("owner") != parent["agent"] or rows[0].get("round") != str(parent["round"])
+                or binding["by"] != parent["agent"] or binding.get("parentRound") != parent["round"]
+                or latest_brief(d / "lanes" / lane) != d / "lanes" / lane / f"brief-r{parent['round']}.md"
+                or str(binding["round"]) != front.get("round")):
+            die("need the current Peer and parent assignment", BLOCKED)
+        require_control(goal, role="peer", owner=binding["agent"])
+        brief = latest_brief(d / "lanes" / task)
+        if not brief:
+            die("no current brief", BLOCKED)
+        evidence = {"files": {}, "receipts": {}}
+        require_current(str(path), front, read_form(brief, evidence["files"])[0])
+        checked = check_handback(path, brief, evidence)
+        if not checked:
+            return None
+        for receipt in evidence["receipts"]:
+            proof = json.loads(evidence_text(receipt, evidence["receipts"]))
+            if proof.get("assignment") != dict(binding, task=task):
+                print(f"FAIL: {receipt} is not from this assignment; run mw verify again")
+                return None
+        original = {"binding": binding, "head": checked[1], "receipts": evidence["receipts"],
+                    "handback": evidence_text(path, evidence["files"]), "sha256": evidence["files"][str(path)]}
+        saved = path.with_suffix(".submitted.json")
+        try:
+            create_excl(saved, json.dumps(original, ensure_ascii=False, indent=2) + "\n")
+        except FileExistsError:
+            if saved.read_text() != json.dumps(original, ensure_ascii=False, indent=2) + "\n":
+                die(f"{saved} already records a different submission; use a new round", BLOCKED)
+        return checked
+
+
+def require_submission(task, binding, handback, head, evidence):
+    if not binding or not SCOPE_ID.fullmatch(task):
+        return
+    saved = Path(handback).with_suffix(".submitted.json")
+    try:
+        original = json.loads(evidence_text(saved, evidence["files"]))
+        if (original["binding"] != binding or original["head"] != head
+                or original["sha256"] != evidence["files"][handback]
+                or original["handback"] != evidence_text(handback, evidence["files"])
+                or not original["receipts"].items() <= evidence["receipts"].items()):
+            die("handback or evidence changed after Peer submission; preserve the original and rework", BLOCKED)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        die(f"need the Peer's original submission (mw check-handback --submit): {e}", BLOCKED)
+
+
 def cmd_check_handback(a):
-    checked = check_handback(a.file, a.brief)
+    if a.submit and a.brief:
+        die("--submit uses the current assigned brief")
+    checked = submit_peer(Path(a.file).resolve()) if a.submit else check_handback(a.file, a.brief)
     if checked is None:
         return FAIL
     front, head, _ = checked
@@ -1294,6 +1396,11 @@ def accepted_evidence(row, brief, *, archived, parent=None):
     files, receipts = evidence.get("files"), evidence.get("receipts")
     request, report, _ = review_files(brief.parent, row["repo"], row, row["head"])
     expected = {str(brief), row["handback"], str(request), str(report)}
+    issued = request.with_suffix(".issued.json")
+    if isinstance(files, dict) and (files.get(str(request)) or str(issued) in files):
+        expected.add(str(issued))
+    if row.get("binding") and SCOPE_ID.fullmatch(row["id"]):
+        expected.add(str(Path(row["handback"]).with_suffix(".submitted.json")))
     if (not isinstance(files, dict) or set(files) != expected or not isinstance(receipts, dict)
             or not files[str(brief)] or not files[row["handback"]]):
         return "missing or incomplete acceptance evidence", {}
@@ -1304,11 +1411,11 @@ def accepted_evidence(row, brief, *, archived, parent=None):
         version = brief_requirements(brief, *parse_form(documents[path]), parent=parent)[2]
         if version != evidence.get("requirements"):
             return "requirements changed or not versioned; reassess in a new round", documents
-        for path in (str(request), str(report)):
+        for path in expected - {str(brief), row["handback"]}:
             if files[path] is not None:
                 evidence_text(path, files)
             elif os.path.lexists(path):
-                return f"{path} appeared after the review check", documents
+                return f"{path} appeared after acceptance", documents
         for path in receipts:
             why = receipt_problems(json.loads(evidence_text(path, receipts)), row["head"], accepted=archived,
                                    proof_repo=row["repo"])
@@ -1710,7 +1817,27 @@ def review_request(brief, candidate, question, files=None):
         question=question, intent="\n".join(intent), constraints="\n".join(sections.get("must hold", [])) or "none")
 
 
-def review_issue(message, candidate):
+def issued_review(request, files, handback=None):
+    """Read the exact bytes the assigner issued, not a question inferred from the current request."""
+    try:
+        issued = json.loads(evidence_text(request.with_suffix(".issued.json"), files))
+        text = evidence_text(request, files)
+        digest = hashlib.sha256(issued["request"].encode()).hexdigest()
+        if files[str(request)] != digest or (handback and issued["handback"] != handback):
+            die("review request or handback changed since issue; use a new round", BLOCKED)
+        return text, f"Request-SHA256: {digest}"
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        die(f"cannot check the issued review request: {e}", BLOCKED)
+
+
+def cmd_read_review(a):
+    text, identity = issued_review(Path(a.request), {})
+    print(text, end="")
+    print(identity)
+    return PASS
+
+
+def review_issue(message, candidate, identity):
     status = parse_status_line(message) or {}
     verdict = status.get("verdict")
     lines = message.splitlines()
@@ -1720,27 +1847,30 @@ def review_issue(message, candidate):
         return f"expected {candidate} on line 2"
     if verdict == "not_yet":
         return "Reviewer says not_yet; resolve the finding and request a fresh review"
-    if not any(line.strip() for line in lines[2:]) or parse_status_line("\n".join(lines[2:])):
+    if len(lines) < 3 or lines[2] != identity:
+        return "expected the Request-SHA256 line from mw read-review on line 3"
+    if not any(line.strip() for line in lines[3:]) or parse_status_line("\n".join(lines[3:])):
         return "expected one verdict followed by the review findings or reasons"
     return None
 
 
-def require_review(brief, rid, front, head, protected, files):
+def require_review(brief, rid, front, head, protected, files, handback):
     request, report, candidate = review_files(brief.parent, rid, front, head)
+    issued = request.with_suffix(".issued.json")
     mandatory = protected and LANE_ID.fullmatch(front["id"])
-    if not mandatory and not os.path.lexists(request) and not os.path.lexists(report):
-        files[str(request)] = files[str(report)] = None
+    if not mandatory and not any(os.path.lexists(p) for p in (request, report, issued)):
+        files[str(request)] = files[str(report)] = files[str(issued)] = None
         return
     if not request.is_file():
         die(f"missing {request}; run mw new review <handback> --question <text> before asking", BLOCKED)
     if not report.is_file():
         die(f"review pending; save the Reviewer's final message to {report}", BLOCKED)
     try:
-        text = evidence_text(request, files)
+        text, identity = issued_review(request, files, files[handback])
         question = re.search(r"^Question: (\S.*)$", text, re.M)
         if not question or text != review_request(brief, candidate, question[1], files):
             die(f"{request} does not match the current brief and {candidate}", BLOCKED)
-        issue = review_issue(evidence_text(report, files), candidate)
+        issue = review_issue(evidence_text(report, files), candidate, identity)
     except (OSError, ValueError) as e:
         die(f"cannot read review evidence: {e}", BLOCKED)
     if issue:
@@ -1806,8 +1936,18 @@ def cmd_accept(a):
             checked_front, checked_head, protected = checked
             if checked_front != front or checked_head != head:
                 die("handback changed during acceptance", BLOCKED)
-            require_review(brief, rid, front, head, protected, files)
             row.update(schema=3, evidence=evidence, binding=task_binding(d, lid))
+            require_submission(lid, row["binding"], handback, head, evidence)
+            if a.receipt:
+                independent = resolve_path(a.receipt)
+                try:
+                    extra = json.loads(evidence_text(independent, evidence["receipts"]))
+                except (OSError, ValueError) as e:
+                    die(f"invalid independent receipt: {e}", BLOCKED)
+                if extra.get("by") != agent or receipt_problems(extra, head, proof_repo=rid):
+                    die("independent check needs your own PASS on the candidate", BLOCKED)
+                row["receipt"] = independent
+            require_review(brief, rid, front, head, protected, files, handback)
             issue, _ = accepted_evidence(row, brief, archived=False)
             if issue:
                 die(issue, BLOCKED)
@@ -2139,7 +2279,64 @@ def create_excl(path, text):
         f.write(text)
 
 
+def draft_handback(brief, front, sections, head, text, proofs):
+    wt, task = front["worktree"], front["id"]
+    rid, d, _ = repo_of_file(brief)
+    if (not is_git(wt) or latest_brief(d / "lanes" / task) != Path(brief).resolve()
+            or repo_id_at(wt) != rid or git(wt, "status", "--porcelain")
+            or git_try(wt, "symbolic-ref", "--short", "HEAD") != front["branch"]):
+        die("need the current brief and a clean worktree on its branch", BLOCKED)
+    asks, _, version = brief_requirements(brief, front, sections)
+    actor = os.environ.get("PASEO_AGENT_ID")
+    binding = task_binding(d, task)
+    if binding and (binding["agent"] != actor or str(binding["round"]) != front["round"]
+                    or binding.get("requirements") != version):
+        die("not your current assignment", BLOCKED)
+    assignment = dict(binding, task=task) if binding else None
+    selected = {}
+    for item in proofs:
+        aid, _, value = item.partition("=")
+        kind, _, where = value.partition(":")
+        if (aid not in asks or aid in selected or len(item.splitlines()) != 1 or not where
+                or kind not in ("read", "receipt") or (asks[aid]["proof"] == "read") != (kind == "read")):
+            die("give one --proof A1=receipt:PATH or A2=read:PATH:LINE per matching criterion")
+        if kind == "read" and not re.search(r":\d+", where):
+            die(f"{aid} needs a path:line")
+        selected[aid] = resolve_path(where) if kind == "receipt" else where
+    history = receipts_at(receipts_folder(rid, head))
+    gates = config_at(wt, front["base"]).get("gate", {})
+    root = toplevel(wt)
+    lines, missing, verified = [], [], []
+    for aid, ask in asks.items():
+        where = selected.get(aid)
+        kind = "read" if ask["proof"] == "read" else "receipt"
+        if kind == "receipt" and (where or ask["commands"] or ask["gates"] or ask["proof"].startswith("gate.")):
+            match = next((str(path) for path, r in reversed(history)
+                          if (not where or where == str(path)) and r.get("by") == actor and r["root"] == root
+                          and r.get("assignment") == assignment and not proof_mismatch(r, ask, gates)
+                          and not receipt_problems(r, head, proof_repo=rid, history=history)), None)
+            if where and not match:
+                die(f"{aid}: no matching current receipt of yours at {where}", BLOCKED)
+            where = match
+        if where:
+            lines.append(f"- {aid}: met — {kind}: {where}")
+            verified.append(aid)
+        else:
+            lines.append(f"- {aid}: not_checked — no matching proof supplied")
+            missing.append(aid)
+    changed, outside = changed_paths(wt, f"{front['base']}..{head}", sections)
+    if not missing:
+        text = text.replace("status: partial", "status: completed", 1)
+    return (text.split("## Criteria\n")[0] + "## Criteria\n" + "\n".join(lines) + "\n## Changed\n"
+            + "".join(f"- `{path}`\n" for path in sorted(changed))
+            + "outside expected area: " + (", ".join(outside) or "none") + "\n## Verified\n"
+            + ", ".join(verified) + "\n## Untested\n" + ", ".join(missing) + "\n## Failed\n"
+            + text.split("## Failed\n", 1)[1])
+
+
 def cmd_new(a):
+    if (a.auto and a.what != "handback") or (a.proof and not a.auto):
+        die("use --auto and --proof only with mw new handback BRIEF --auto")
     if a.what == "goal":
         rid, d, checkout = here_repo()
         conf = config_at(checkout, "HEAD")
@@ -2187,9 +2384,12 @@ def cmd_new(a):
         head = git(wt, "rev-parse", "HEAD").strip() if is_git(wt) else "<sha>"
         text = fill("handback.md", {"id": bfront.get("id"), "round": bfront.get("round"), "status": "partial",
                                     "base": bfront.get("base"), "head": head, "branch": bfront.get("branch")})
-        asks = criteria(bsections.get("done when", []), "A")
-        lines = "\n".join(f"- {aid}: not_checked — " for aid in sorted(asks, key=lambda x: int(x[1:])))
-        text = re.sub(r"(## Criteria\n)(?:- A\d+:[^\n]*\n)+", lambda m: m.group(1) + lines + "\n", text)
+        if a.auto:
+            text = draft_handback(a.id, bfront, bsections, head, text, a.proof)
+        else:
+            asks = criteria(bsections.get("done when", []), "A")
+            lines = "\n".join(f"- {aid}: not_checked — " for aid in sorted(asks, key=lambda x: int(x[1:])))
+            text = re.sub(r"(## Criteria\n)(?:- A\d+:[^\n]*\n)+", lambda m: m.group(1) + lines + "\n", text)
         path = Path(bfront.get("handback", ""))
         if not path.is_absolute():
             die(f"{a.id} has no absolute handback path")
@@ -2210,20 +2410,26 @@ def cmd_new(a):
         with locked_task(d, lid, deciding=front.get("round", "")):
             brief = latest_brief(d / "lanes" / lid)
             bfront = read_form(brief)[0] if brief else {}
-            require_current(os.path.realpath(a.id), front, bfront)
-            checked = check_handback(a.id, brief)
+            handback = os.path.realpath(a.id)
+            require_current(handback, front, bfront)
+            evidence = {"files": {}, "receipts": {}}
+            checked = check_handback(handback, brief, evidence)
             if checked is None:
                 return FAIL
             current, head, _ = checked
             if current != front:
                 die("handback changed during review request", BLOCKED)
+            require_submission(lid, task_binding(d, lid), handback, head, evidence)
             path, report, candidate = review_files(brief.parent, rid, front, head)
-            text = review_request(brief, candidate, a.question.strip())
+            text = review_request(brief, candidate, a.question.strip(), evidence["files"])
+            issued = path.with_suffix(".issued.json")
+            record = {"request": text, "handback": evidence["files"][handback]}
             try:
                 create_excl(path, text)
+                create_excl(issued, json.dumps(record, ensure_ascii=False) + "\n")
             except FileExistsError:
                 die(f"{path} exists; reuse the request for this candidate", BLOCKED)
-        print(f"Send {path} to the Reviewer; save the final message verbatim to {report}")
+        print(f"Send `mw read-review {shlex.quote(str(path))}` to the Reviewer; save the final message verbatim to {report}")
         return PASS
     die("mw new goal | brief <id> --base <ref> | handback <brief> | review <handback> --question <text>")
 
@@ -2628,7 +2834,7 @@ def main(argv=None):
     v.add_argument("--kind", choices=["test", "runtime", "analysis"], default="test")
     v.add_argument("--scope", choices=["full", "partial"], default="partial")
     v.add_argument("--input", action="append", default=[], help="a regular input file, not a directory or link (repeatable)")
-    v.add_argument("--artifact", action="append", default=[], help="a file the check leaves, kept with the receipt")
+    v.add_argument("--artifact", action="append", default=[], help="a fresh output, or an attachment if also --input")
     v.add_argument("--unverified", action="append", default=[], help="scope the check did not reach (repeatable)")
     v.add_argument("--timeout", type=float, default=3600)
     v.add_argument("--with", dest="with_repo", action="append", default=[], help="another repository the check uses")
@@ -2651,7 +2857,10 @@ def main(argv=None):
     b.add_argument("file")
     h = sub.add_parser("check-handback", help="a handback against its brief, git and its receipts")
     h.add_argument("file")
+    h.add_argument("--submit", action="store_true", help="assigned Peer: preserve this round's original and proofs")
     h.add_argument("--brief", help="default: the newest brief-r<n>.md next to the handback")
+    review = sub.add_parser("read-review", help="read the exact issued request and its digest for the verdict")
+    review.add_argument("request")
     g = sub.add_parser("check-goal", help="every D# met by accepted, merged lanes, its command run at the goal head")
     g.add_argument("goal")
     ac = sub.add_parser("accept", help="append an acceptance decision to accepts.jsonl")
@@ -2661,7 +2870,7 @@ def main(argv=None):
     ac.add_argument("--preventable-by", choices=PREVENTABLE_BY)
     ac.add_argument("--label", action="append", default=[], choices=LABELS)
     ac.add_argument("--once", action="store_true", help="record a notice once per lane, round and commit")
-    ac.add_argument("--receipt")
+    ac.add_argument("--receipt", help="additional check by the assigner; never replaces a worker proof")
     ac.add_argument("--takeover", action="append", metavar="A#=PROOF",
                     help="Lead only: cover each unchecked Peer criterion with receipt:PATH or read:PATH:LINE")
     ac.add_argument("--note")
@@ -2676,6 +2885,8 @@ def main(argv=None):
     n = sub.add_parser("new", help="a goal, brief, handback or review request from its template")
     n.add_argument("what", choices=["goal", "brief", "handback", "review"])
     n.add_argument("id", nargs="?", help="brief: lane or scope id; handback: brief file; review: handback file")
+    n.add_argument("--auto", action="store_true", help="handback: draft Criteria and Changed from Git and current proofs")
+    n.add_argument("--proof", action="append", default=[], metavar="A#=PROOF", help="handback: explicit receipt:PATH or read:PATH:LINE")
     n.add_argument("--question", help="review: one question that could change the decision")
     n.add_argument("--base")
     n.add_argument("--worktree")
@@ -2712,7 +2923,8 @@ def main(argv=None):
         except OSError as e:
             die(f"-C {a.chdir}: {e.strerror}")
     return {"verify": cmd_verify, "recheck": cmd_recheck, "delta": cmd_delta, "check-brief": cmd_check_brief,
-            "check-handback": cmd_check_handback, "check-goal": cmd_check_goal, "accept": cmd_accept,
+            "check-handback": cmd_check_handback, "read-review": cmd_read_review, "check-goal": cmd_check_goal,
+            "accept": cmd_accept,
             "wt-check": cmd_wt_check, "status": cmd_status, "new": cmd_new, "halt": cmd_halt, "push": cmd_push,
             "check-active": cmd_check_active, "takeover": cmd_takeover, "bind": cmd_bind,
             "profile": cmd_profile, "integrate": cmd_integrate, "stats": cmd_stats, "doctor": cmd_doctor}[a.cmd](a)

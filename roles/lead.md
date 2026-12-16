@@ -27,11 +27,11 @@ On `HANDBACK`: `mw check-handback`, `mw recheck --head`, `mw delta`; read the di
 deletion, auth, money, concurrency or migrations change; name the one or two facts safety rests on and how they
 are proven (claimed < cited < walked < ran < reproduced). ACCEPT, REWORK or BLOCKED with one reason. A simpler route that
 keeps the contract and the outcome is not a reason for rework. Only when a question could change the decision,
-run `mw new review <handback> --question "…"` and send that brief to a Reviewer. Save its final message verbatim
-as instructed; only `ok` permits ACCEPT then. Afterwards `git -C <worktree> status --porcelain` must be empty.
-Resolve any REOPEN first. Record with `mw accept` (`--once` for a notice). Merge only after ACCEPT.
+run `mw new review <handback> --question "…"`. Send the printed command unchanged. Save the Reviewer's reply
+verbatim; require `ok` and a clean worktree. Resolve REOPEN first. Never edit Peer submissions. Use `mw accept`
+(`--once` for notices, `--receipt PATH` for your independent check). Merge only after ACCEPT.
 
-If only verification blocked a stopped Peer, preserve its handback. At its commit run `mw verify --again takeover`.
+For a stopped Peer's submitted `blocked` handback, run `mw verify --again takeover` at its commit.
 Supply every unchecked proof to `mw accept` via `--takeover A1=receipt:PATH` or `--takeover A2=read:PATH:LINE`.
 Failed criteria need rework.
 
@@ -49,6 +49,6 @@ Failed criteria need rework.
 
 ## Closing the lane
 On your lane branch, `mw integrate <scope>` for each accepted scope. Run lane checks with `mw verify` after the last merge.
-Run `mw wt-check <worktree> --target <lane-branch>` before archiving each scope workspace. If blocked, keep it and report why. Write the lane handback from the template, run
-`mw check-handback`, and end with `HANDBACK <path> <status>`. Never message your assigner with
-`send_agent_prompt`: Paseo then drops the finish notice that carries your status line.
+Run `mw wt-check <worktree> --target <lane-branch>` before archiving each scope. If blocked, keep it and report why.
+Draft with `mw new handback <brief> --auto`. Check claims, add findings and gaps, run `mw check-handback`.
+End with `HANDBACK <path> <status>`. Never use `send_agent_prompt` to your assigner: it loses the finish notice.

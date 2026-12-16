@@ -1553,3 +1553,9 @@ GIT_ALLOW_PROTOCOL=file PYTHONPATH=tests python3 -B -m unittest test_mw.Push tes
 - T04: `mw verify --gate quick` trong D# đòi đúng gate. Dù `full` qua và đã chạy cùng lệnh thô, thiếu `quick` vẫn `NOT_READY`; có đủ thì đạt. Giữ quy ước các lệnh cùng A# dạng receipt là lựa chọn thay thế.
 - T09: đổi nội dung D1 sau khi nhận, giữ ID và bỏ lệnh kiểm, goal không đạt và đích Git tạm không đổi. Trong goal có D1 và D2 độc lập, D2 vẫn đạt. Kiểm riêng đường `REWORK` → giao vòng mới → nghiệm thu → tích hợp. T16: thiếu hoặc sửa dòng `MUST HOLD` của cha đều bị chặn; sao chép đúng thì qua.
 - **Bộ R nguyên bản: 7/9 qua.** R03 dừng ở bước dựng dữ liệu vì script giả định có thể `ACCEPT` khi goal trùng D1. Đây là chặn sớm hơn chỗ script đặt điều kiện, không tính bài gốc là qua. R06 còn nhận nhầm bằng chứng của Lead thay cho Peer, thuộc D6.5. Chưa đánh giá bằng daemon thật hay mở pilot.
+
+### D6.5 · P1.1 — Giữ nguyên bằng chứng khi bàn giao (ngoại tuyến)
+
+- Tái hiện R06: trước sửa, Lead có thể thay biên nhận trên phiếu `completed` của Peer. Sau sửa, ca R06 của bản review qua. Test `Lifecycle` đi thêm đường dương: từ chối phát hành review trước khi nộp, từ chối kết quả trước phân công dù cùng người và cùng SHA; Peer kiểm lại và nộp, Lead kiểm riêng, giữ cả hai biên nhận rồi tích hợp. Không sửa phiếu gốc để đổi kết quả.
+- `New`, `Review`, `Verify`: tạo nháp không tự điền căn cứ thiếu; thay câu hỏi, dấu băm yêu cầu hoặc phiếu sau phát hành đều bị chặn. Lỗi import và mã thoát không rõ nguyên nhân ở base không chứng minh bản sửa. File đầu ra không đổi cần khai là đầu vào đính kèm.
+- Python 3.9 và 3.12: 142/142 mỗi bản; Guard 28/28; `./install plan` qua, không áp dụng. Chưa thử giao lệnh review qua Paseo hay chạy lại D6.4. Bản lưu và mã băm không xác thực danh tính, không chống sửa đồng bộ toàn bộ hồ sơ.

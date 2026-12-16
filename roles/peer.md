@@ -24,6 +24,7 @@ from console output. A bug fix needs a test that fails on the base for the right
 claim a proof class above what you ran.
 
 ## Handback
-Write the handback at the brief's path from the template. `completed` only when every A# is `met` with the
-proof its brief line asks for (a receipt unless it says `read`). Commit everything, run `mw check-handback` until it
-passes, end with `HANDBACK <path> <status>`.
+Draft with `mw new handback <brief> --auto` (optional `--proof A1=receipt:PATH` or `--proof A2=read:PATH:LINE`).
+Check the draft against the outcome. Explain gaps, failed checks, unknowns and changes outside the expected area.
+Only mark `completed` when every A# is met with your own proof. Run `mw check-handback <path> --submit` once ready,
+including for `blocked`. Never revise a submitted round. End with `HANDBACK <path> <status>`.

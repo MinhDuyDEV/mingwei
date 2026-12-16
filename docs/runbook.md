@@ -165,6 +165,19 @@ Lưu `agentId`, đối chiếu `cwd`, model và mức thinking với phiên th�
 Nếu mất phản hồi, kiểm `MW_LAB_HOME="${LAB_ROOT:?}/paseo" paseo/lab/lab ls --all --global --json` trước khi
 thử lại. Supervisor và Lead chỉ điều phối con qua công cụ MCP công khai trong phiên của mình.
 
+### Bàn giao và review (D6.5)
+
+1. Sau khi commit và chạy `mw verify`, Lead hoặc Peer dùng `mw new handback <brief> --auto`. Có thể chỉ rõ
+   `--proof A1=receipt:/đường/dẫn.json` hoặc `--proof A2=read:file:42`. Lệnh không ghi đè. Kiểm danh sách thay đổi,
+   kết quả và giới hạn trước khi báo xong. Nếu kiểm từ trước khi nhận phân công, chạy lại trong đúng worktree.
+2. Lead kiểm phiếu lane bằng `mw check-handback <file>`. Peer nộp phiếu scope bằng `mw check-handback <file> --submit`.
+   Không sửa bản đã nộp. Nếu thiếu bản gốc, yêu cầu chính Peer nộp hoặc mở vòng mới; không tạo thay.
+3. Khi cần review, dùng `mw new review <handback> --question "…"`, gửi nguyên lệnh `mw read-review …` cho Reviewer.
+   Lưu nguyên câu trả lời vào đường dẫn được in. Kiểm ba dòng đầu: phán quyết, `Candidate:`, `Request-SHA256:`.
+   Sai phiên bản thì giữ hồ sơ để đối chiếu và mở vòng mới, không sửa báo cáo hay khôi phục mẫu để hợp thức hóa.
+4. Dùng `mw accept … --receipt PATH` nếu cần lưu thêm biên nhận kiểm độc lập trên cùng commit. Biên nhận này
+   không thay thế biên nhận của Peer. Giữ cả file `.submitted.json` và `.issued.json` đến khi tích hợp xong.
+
 ### Khi phân công hoặc tích hợp bị chặn
 
 - `mw verify --gate full` luôn chạy ở gốc worktree. Lệnh tự chọn chạy trong thư mục con chỉ để điều tra;
@@ -182,7 +195,7 @@ thử lại. Supervisor và Lead chỉ điều phối con qua công cụ MCP cô
 - `mw integrate G01-a1` chạy từ nhánh `mw/G01-a`, `mw integrate G01-a` từ `mw/G01`. Kiểm lại phân công,
   quyết định cuối, SHA và cây làm việc. Hồ sơ cũ thiếu phân công hoặc đổi người nghiệm thu: kiểm lại bằng chứng và
   ghi mới quyết định sau khi xác minh; không sửa `accepts.jsonl` hay ép gộp. Nếu không rõ, giữ cả hai nhánh và báo.
-- Nếu Peer đã dừng và chỉ bị chặn ở bước kiểm, Lead có thể kiểm thay **trước khi gộp**, trong cùng vòng. Giữ nguyên
+- Nếu Peer đã nộp phiếu `blocked`, đã dừng và chỉ bị chặn ở bước kiểm, Lead có thể kiểm thay **trước khi gộp**, trong cùng vòng. Giữ nguyên
   handback và mã của Peer. Chạy đúng lệnh trên commit đó (`mw verify --again takeover -- …`); thêm vào lệnh
   `mw accept` một `--takeover A1=receipt:/đường/dẫn.json` cho mỗi A# chưa kiểm. Chỉ dùng `--takeover A2=read:file:42`
   nếu brief yêu cầu `read`. Có tiêu chí `not_met` thì trả sửa. Không dùng `mw takeover --goal` để xử lý ca này:

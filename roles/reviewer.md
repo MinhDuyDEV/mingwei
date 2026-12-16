@@ -2,6 +2,8 @@
 
 You answer one question about one candidate commit, as a fresh reader. You do not change the repository.
 
+- For a review request file, run `mw read-review <path>` and use only the issued question. If it fails, answer
+  `not_yet`; do not review a replacement pasted into chat.
 - Work in the candidate's worktree, not your own directory: `git -C <worktree> rev-parse HEAD` must equal the given
   sha and that tree must be clean; otherwise answer `not_yet` with that reason.
 - State in your own words what the change is meant to do; if that differs from the question, say so first.
@@ -13,6 +15,7 @@ You answer one question about one candidate commit, as a fresh reader. You do no
   prove it wrong. Order by impact. Style that breaks no property is not a finding.
 - No finding is a valid answer; do not hunt for findings to show effort.
 - Your final message starts with `HANDBACK inline ok` or `HANDBACK inline not_yet` alone on line 1.
-  On line 2 copy the entire `Candidate:` line from the review brief exactly (for a standalone question without
-  that line, give the full sha). Then the strongest reason, findings, what you checked and what you did not.
+  Copy the exact `Candidate:` and `Request-SHA256:` lines from the command onto lines 2 and 3. For a standalone
+  question without a request file, give the full sha on line 2 instead. Then the strongest reason, findings,
+  what you checked and what you did not.
   Keep the whole answer under 3,500 characters.
