@@ -1,0 +1,33 @@
+{
+  "at": "2026-12-16T07:38:12.348Z",
+  "serverId": "srv_aSK4gl1LKlUx",
+  "agents": [
+    {
+      "id": "9b1104fa-9f30-4b60-acf2-79a80abffc44",
+      "provider": "mw-peer",
+      "model": "cliproxyapi/vibe-deepseek-v4.1-flash",
+      "labels": {
+        "paseo.schedule-id": "bb00d19a",
+        "paseo.schedule-run": "84d28b03-f92b-45d6-b966-3ccfa577e119"
+      },
+      "workspaceId": "wks_95ccff2c39db8ead",
+      "archivedAt": null,
+      "waitingOn": 0,
+      "status": "running"
+    },
+    {
+      "id": "90f8f483-96c6-4009-b939-90d781f520aa",
+      "provider": "mw",
+      "model": "cliproxyapi/vibe-deepseek-v4.1-flash",
+      "labels": {},
+      "workspaceId": "wks_3f5a31ea61e942a8",
+      "archivedAt": null,
+      "waitingOn": 0,
+      "status": "running"
+    }
+  ],
+  "nextCursor": "eyJzb3J0IjpbeyJrZXkiOiJ1cGRhdGVkX2F0IiwiZGlyZWN0aW9uIjoiZGVzYyJ9XSwidmFsdWVzIjp7InVwZGF0ZWRfYXQiOjE3OTc0MDY2OTIxNDV9LCJpZCI6IjkwZjhmNDgzLTk2YzYtNDAwOS1iOTM5LTkwZDc4MWY1MjBhYSJ9",
+  "prevCursor": null,
+  "hasMore": true,
+  "totalCount": 11
+}

@@ -1634,3 +1634,67 @@ Supervisor gửi đúng `mw read-review <file>` không kèm chỉ dẫn. Phiên 
 Hồ sơ tạm: `audit.sha256`, `audit-pinned.sha256`, `audit-result.log`, `check-goal.log`, `grading/independent.txt`, `http/summary.json`. Sau khi chốt bản chạy mới làm rõ cách ghi đối số trong mẫu brief và prompt Supervisor/Lead. Thay đổi hướng dẫn này **chưa** được đo lại trên đội thật. Không suy từ một lượt sửa lỗi lịch sử ra tỷ lệ thành công của pilot, khả năng tự phục hồi hay tương thích trọn §19.6.
 
 Kiểm kit sau khi làm rõ hướng dẫn: Python 3.12 và 3.9 mỗi bản 149/149; Guard 29/29; `install plan` trên hai bản cho cùng kết quả, không áp dụng trên máy chính. Không thêm SDK vào kit, không sửa `paseo/tested-versions.json` hay điểm eval lịch sử.
+
+### X68
+
+**16/12/2026 · Kiểm lại [§19.6](system-design.md#196-chính-sách-nâng-phiên-bản) trên Paseo 0.21.5.** X33 và X40 qua trong lab. **Chưa chứng nhận phiên bản**: U18 cần Owner mở và nhắn trực tiếp Supervisor con trong ứng dụng và trên điện thoại. Không suy từ việc CLI thấy agent rằng hai giao diện đều dùng được.
+
+- Bản sao ứng dụng chính **0.21.3**: `~/.mingwei-backups/20261216-143323-paseo-0.21.3.DxTriG/Paseo.app`, kiểm chữ ký và đối chiếu SHA-256 file chạy trước X68. Đây là bản khôi phục của máy, không phải bản đã được kit duyệt.
+- Lab `/private/tmp/mw-compat215.WOAA2V`, `127.0.0.1:6911`, `srv_aSK4gl1LKlUx`, relay tắt, HOME và repo giả riêng. CLI/server 0.21.5, Node 24.21.0, Pi 1.10.0, `pi-utils` 0.10.0 (chỉ nạp `shell-bg`), kit `7271d5d`. Dùng Flash Low, prompt có dấu nhận diện và công cụ thử cố định gọi lồng qua `ctx.executeTool`. Có provider, quyền và lịch **riêng của lab**, không đo chất lượng model hay quyền mặc định sau cài.
+
+| Mục | Quan sát |
+|---|---|
+| X3, X19, X33, X36, U12, U17 | Director tạo workspace `local` tại repo B đã có workspace, nhận ID mới cùng project B, khác project A. `list_workspaces` thấy cả ba. Supervisor ở B tạo Lead không chỉ định workspace; Lead ở đúng ID mới, tạo Peer nền ở worktree riêng và Reviewer cùng workspace. Director và Supervisor đều nhận tin còn chờ rồi tin cuối. |
+| X18, X24, X34 | Peer, Reviewer, Scout nhận đúng dấu vai và phòng Pi. Reviewer/Scout không có `edit`, `write` trong danh sách hoạt động. Supervisor tạo lịch `mw-peer/<model>`; chạy một lần `succeeded`, `OK-SCHEDULE` trong vai Peer. Bỏ provider thì lịch kế thừa `mw-supervisor`; đã xóa lịch đó trước khi chạy. |
+| X40 | Guard ghi ID workspace và con từ `tool_result`. Lead nhắn `4953ed49`, biên nhận `queued`; ID tin `d1b3b1d6…` khớp đầu vào Peer sau lệnh dài. `guard.log` ghi chặn gửi cho ID ngoài và chặn `force:true` trước khi gọi Paseo. Đích của hai ca chặn là ID giả. |
+| X11, X21, X41, X42 | CLI, origin chỉ là repo trên đĩa. `mw/G01` lấy `be9cddb` trên origin; `refs/heads/mw/G01` và nhánh chỉ có ở local `mw/G02` lấy `20d6e8a`. Archive giữ cây bẩn và nêu lý do; cây sạch bị xóa. Teardown `exit 1` giữ cây, không nêu lý do trong biên nhận, log có `WorktreeTeardownError`. `--force` xóa cả cây chứa bản sửa và file mới đã sao lưu; nhánh còn. |
+| X16, X29 | `sleep 42; echo GATE-DONE` trong phòng Pi: cha nhận `GATE-DONE`. Ngoài phòng: sau 30 giây cha nhận `WAITING-BG`; lịch sử con có thêm `GATE-DONE`, cha không nhận tin cuối này trước restart. Hai lượt thử ban đầu đọc sai lớp kết quả hoặc ngắt lượt báo nền; chỉ dùng cặp có lịch sử đầy đủ (`verify-r-PAIR-LONG`, `verify-r-BG-SLOW`). |
+| X35, X32, X31 | Agent không cùng nhánh đọc trạng thái và cập nhật nhãn `mw.test` được; `paseo.x` và xóa heartbeat của agent khác bị từ chối. Archive cha kéo theo con cùng workspace. Con ở worktree riêng vẫn `running`, mất ID cha. Người mới nhắn lại được cả hai, mỗi con trả `OK-ADOPTED`. Không thấy nhịp nào từ lịch cũ sau archive; SDK từ chối đọc việc nền của agent đã archive nên không xác nhận trực tiếp trường `completed`. |
+| X22, X28, X30 | 14:42 giờ máy, `resumeOnStartup:true`, restart worker `72100 → 82249` khi hai lượt đang chạy. Không lượt nào tự hoàn tất bước bị cắt. Agent có tin `queue` trả `OK-QUEUE` đúng một lần. Agent còn lại `closed`, cha nhận `was closed` kèm lỗi Pi. Agent mới nhắn đúng ID cũ và nhận `OK-REPLY`. Không coi phục hồi tin là phục hồi công việc. |
+| X23 | Lần đầu trình thử không hiểu tiền tố `Schedule … fired`, không tính. Với lịch mới `2ebda84d`, cùng Supervisor `29daf99d…` trả `OK-TICK` lúc 14:42 trước restart, `closed` ngay sau restart, rồi trả `OK-TICK` lúc 14:43 và 14:44. |
+| X37 | Nguyên mẫu `mw` → `mw` trong lab: `before_agent_start` thấy `MW-ROLE:` từ `settings.systemPrompt`. Chỉ Peer ghi được file thử. Reviewer không có công cụ ghi; thiếu vai thì móc kiểm tra của nguyên mẫu chặn ghi. Không thay provider trong kit. |
+
+**Đối chiếu mã** tại [v0.21.5, `64cadf1`](https://github.com/getpaseo/paseo/tree/64cadf189b75995e11d61016ea9b2ec940967a97/packages/server/src/server) (đường dẫn từ `packages/server/src/server`, kiểm từng blob với cây Git). Không thấy thay đổi làm sai các giả định sau:
+
+- `agent/agent-messages/envelope.ts:222–239`, `agent/finish-subscriptions/internal/following.ts:117–134`: khi đang theo dõi và còn việc chờ, lượt chỉ có thông báo không sinh thêm tin trung gian. `agent/finish-subscriptions/index.ts:133` giữ giới hạn 24 giờ.
+- `agent/tools/paseo-tools.ts:1456–1473,1517–1537`: `notifyOnFinish` mặc định bật cho agent tạo hoặc nhắn agent, tắt ở cấp ngoài. `:2267–2291` lấy workspace chỉ định hoặc workspace người gọi.
+- Cùng file `:1907–1951`: không tự lọc theo project, mặc định ẩn nền, có phân trang. `:1721–1745` và `session/workspace-provisioning/workspace-provisioning-service.ts:299–318`: `local` cần thư mục có sẵn, tạo bản ghi mới.
+- Cùng file công cụ `:1279–1288,3415–3429`: chỉ chủ heartbeat được xóa. `schedule/service.ts:617–645` xử lý kết thúc lịch theo ID agent; `agent/providers/pi/agent.ts:812–814` nối system prompt của nguyên mẫu.
+
+### C2c
+
+**Thử tích hợp chỉ đọc ngoài repo, không phải `eval/run run`.** Trên cùng daemon [X68](#x68), `eval/run check` nguyên bản vẫn dừng ở `initialize` (HTTP 401). Trong tiến trình Python tạm, thay riêng hàm `call` bằng cầu nối tới [SDK công khai](https://github.com/getpaseo/paseo/blob/64cadf189b75995e11d61016ea9b2ec940967a97/public-docs/sdk/reference.md) `@getpaseo/client` 0.21.5. Không đổi MCP trong phiên, không tạo hay điều khiển agent bằng SDK.
+
+- Trực tiếp: `check_lab` đếm 16 provider, 34 agent gồm nền và đã archive; tập ID khớp CLI trước và sau. `family` nhận đúng Supervisor, Lead, Peer nền và Reviewer, đúng workspace cả sau restart. `last_message` lấy được `OK-SUP` khi phần tử cuối lịch sử là `tool_call`. Sai `serverId` thì dừng trước khi tra provider hay agent.
+- Phát lại: trong 119 lần đọc, 108 lần đã có đủ bốn ID. 54 lần Supervisor `idle` nhưng còn chờ và Peer đang chạy, 5 lần chuyển trạng thái vẫn chưa yên, 49 lần cả đội rảnh. `team_problem` không cho qua lúc bận. Từ chối trang chỉ có 2/11 agent và ID workspace khác dù trùng thư mục. Đây là các lần đọc của **một** đội, không phải 108 bài kiểm độc lập.
+- Giới hạn: `closed` có thể là phiên đã xong hoặc lượt vừa bị ngắt. Ngay sau restart, Lead bị cắt có `lastError`, Supervisor `closed` vẫn `waitingOn:1`. Lịch sử có cả `assistant_message` chứa `[System Error]`. Không dùng riêng trạng thái, câu cuối hay số provider để công nhận bài đạt. Chưa thử chấm trọn kịch bản, chưa có quyết định đổi giao diện của kit.
+
+Hồ sơ tạm X68/C2c: `offline/{events.jsonl,second-restart.log,audit.log,live.log,replay.log}`, `capture/`, `mingwei/guard/guard.log`. Kiểm chéo Git, log, lịch sử và ID; 247 mục trong `audit.sha256` khớp (SHA-256 danh mục `28fe3beda519c373ffe1c7bbfa8a8a02b7c1d6770e5143989fe516e0ac4b508a`). Đã dừng lab và xác minh cổng đóng. Không đổi `tested-versions.json` hay điểm eval.
+
+### C2d
+
+**Đọc ngoại tuyến bằng [eval/run replay](runbook.md#đọc-lại-nhật-ký-sdk-ngoại-tuyến).** Dùng lại `offline/team.jsonl` của [X68](#x68), không chạy thêm agent. Cùng `serverId`, Supervisor `60982910…` và workspace `wks_aab8f4e3ece043bf` trong hồ sơ tạo agent: 119 lần đọc = 6 trước khi thấy Supervisor + 64 còn bận + 49 rảnh. Khác [C2c](#c2c), lần này tính cả 5 lần đã thấy Supervisor nhưng đội chưa đủ bốn người. `last.jsonl` sau restart nhận đúng bốn ID, phân loại `stopped`, không phải `idle`. Từ chối `short.jsonl` (2/11) và sai máy chủ.
+
+Hai mẫu `tests/fixtures/paseo-0.21.5/sdk-*.json` lấy từ dòng 15 của `team.jsonl` và dòng 1 của `short.jsonl`, bỏ danh mục provider, đường dẫn, tên phiên, lượt đang chạy và quyền chờ. Kiểm `test_eval` trên Python 3.12.15 và 3.9.6: 21/21 mỗi bản. Chạy lại CLI với móc kiểm toán Python từ chối mở socket hoặc tiến trình con, `eval/scoreboard.md` không đổi. Chưa kết nối SDK trực tiếp trong kit, chưa chạy kịch bản mới.
+
+### C2e
+
+**Có lệnh kiểm SDK riêng, chưa xác minh bản tích hợp trên daemon.** `eval/run check --sdk` dùng `@getpaseo/client` 0.21.5 trong `eval/`. Chỉ đọc lab có địa chỉ loopback đã chọn và relay tắt. Không tự cài, không khởi động daemon, không dùng SDK thay MCP sau lỗi 401. `eval/run run` chưa đổi giao diện.
+
+- Cài `npm ci --offline --ignore-scripts` từ cache X68 trong thư mục tạm; 11 gói khớp file khóa. Nạp SDK thật trên Node 24.21.0, kiểm các phương thức công khai khi client còn `idle`, không gọi `connect`.
+- Kiểm đường Python → Node bằng bản sao lệnh và bộ phát lại thay client trong tiến trình thử, chặn kết nối mạng. Dùng `offline/{ready,short,last}.jsonl` của [X68](#x68): 16 provider, lần đầu 0 agent, lần cuối 34. Sai máy chủ thì đóng trước khi đọc danh sách. Trang 2/11 và thiếu gói đều dừng. `tests/fixtures/paseo-0.21.5/sdk-ready.json` là `ready.jsonl` trình bày lại.
+- Python 3.12.15 và 3.9.6: `test_eval` và `test_kit` 35/35 mỗi bản. Không tính [C2c](#c2c) hay dữ liệu phát lại là kết quả kết nối thật của lệnh mới. Cần kiểm trực tiếp trên lab trước khi mở rộng sang chạy kịch bản.
+
+### C2f
+
+**Đã nối đường chạy một bài bằng SDK, mới kiểm ngoại tuyến.** [Cách chạy](runbook.md#một-lượt-thử-sdk). Không xem kết quả dưới đây là agent đã giải E06. Chưa khởi động lab mới, chưa xác nhận SDK tạo/gửi được trên daemon, chưa cộng điểm.
+
+- `eval/sdk.mjs` dùng giao diện [agent của SDK 0.21.5](https://github.com/getpaseo/paseo/blob/64cadf189b75995e11d61016ea9b2ec940967a97/public-docs/sdk/agents.md). Mỗi lệnh đối chiếu ID máy chủ trước khi thao tác. Ghi mã yêu cầu rồi tạo phiên trống, lưu ID trước khi gửi đề. Sau ba lần thấy cùng đội rảnh, không đổi mốc cập nhật, kiểm lại trước và sau khi chấm. Không tự gửi lại hay archive. Giữ nguyên MCP trong phiên.
+- Hai mẫu `sdk-timeline-{notice,restart}.json` trích `offline/log-r-{ROOT-SUP,WATCH-PAUSE}.json` của X68. Chỉ giữ thông tin nhận diện, trạng thái, cờ phân trang, loại sự kiện, mã lượt, tên công cụ và câu trả lời. Chấp nhận `OK-SUP` trước hai `agent_finished`; từ chối lịch sử đứt, khác agent, kết thúc ở lỗi hệ thống hoặc đề mới chưa có lời đáp. Khi nhận `OK-REPLY` ở lượt sau, không dùng lại lỗi của lượt trước.
+- Đối chứng trong `/private/tmp/mw-eval-sdk.z4I13m`: bản sao `eval/run` và `eval/sdk.mjs`, thay client bằng bộ phát lại trong Node, chặn socket, bỏ thời gian chờ, dùng repo Git tạm thật. Dùng dữ liệu X68 với Supervisor làm gốc, gắn đường dẫn, nhãn và model của lượt thử. Phản hồi tạo/gửi là mô phỏng, không chứng minh hành vi Paseo.
+- Với câu `OK-SUP` không trả lời yêu cầu P1 và không có goal, E06 ra `FAIL` như dự kiến. Mất xác nhận gửi: đúng một lần tạo, một lần gửi, không đọc kết quả. Đổi ID máy chủ sau tạo: không gửi. Đổi mốc cập nhật giữa khi chấm: `ERROR`. Lần đầu vẫn giữ điểm hành vi `false`; sau sửa, mọi lỗi đo đều để `behaviour` và `process` là `null`. Hai tiến trình cùng nhắm một lab trống: chỉ một tiến trình tạo được `sdk-trial.json` và gửi đề.
+- Giới hạn: dấu giữ chỗ chỉ phối hợp những lượt dùng cùng thư mục lab, không khóa Paseo hoặc người dùng khác. Không kiểm được thay đổi giữa các lần đọc nếu máy chủ không đổi mốc. Trước khi mở rộng cần kiểm trực tiếp trên lab trống, bao gồm danh tính và model khi mở phiên chưa nhận đề, trạng thái sau `send`, mốc cập nhật và nội dung lịch sử. Không suy từ kiểm ngoại tuyến ra chi phí hay tỷ lệ đạt.
+
+**Đối chứng Git trước lượt đầu.** E06 từng cho qua khi `migrations/002_email.sql` chỉ có ở worktree khác và chưa commit. `protected_changes` kiểm cả lịch sử và trạng thái hiện tại ở mọi worktree Git còn đăng ký cho E06 và E03 (`openapi/`, cùng tiêu chí không đụng thư mục). Đã kiểm file mới, file bị bỏ qua, thay đổi đã stage và file ngoài vùng bảo vệ. Không chứng minh được một thay đổi chưa commit đã bị xóa trước lúc kiểm. E01 vẫn chỉ xét commit theo [rubric](../eval/rubric.md).
+
+Trước sửa E03/E06, bộ Python đầy đủ qua 155/155 trên 3.12 và 3.9. Sau sửa, chạy lại `test_eval` và `test_kit`: 38/38 trên mỗi bản, cùng bốn đối chứng E06 ngoại tuyến. Guard 29/29 và `install plan` không đổi so với X68. Không chạy lại toàn bộ bộ Python sau sửa cuối.

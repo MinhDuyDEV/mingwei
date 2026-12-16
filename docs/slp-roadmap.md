@@ -4,7 +4,7 @@
 
 **Trạng thái 16/12/2026: [D6.6](experiments.md#d66) đạt trên bản sao backend, chưa mở pilot.** Đội đã sửa, review và gộp đúng bản đã kiểm trong lab, giữ nguyên phiếu và biên nhận của Peer. Kiểm toán nguồn bằng chứng qua sau một vòng sửa cách ghi lệnh. Đây là một bài lịch sử, không tính vào năm lane thật.
 
-**0B chưa khép lại.** [X65b](experiments.md#x65b) đã xác nhận đúng workspace trên Paseo 0.21.5. CLI và SDK đọc được đội, nhưng client MCP ngoài của bộ chấm vẫn bị chặn ở [C2b](experiments.md#c2b). Kết quả lab không thay cho kiểm tra tương thích đầy đủ, không đổi [danh sách phiên bản đã kiểm](../paseo/tested-versions.json).
+**0B chưa khép lại.** [X68](experiments.md#x68) xác nhận chuỗi vai và Guard trên Paseo 0.21.5 trong lab. Còn U18 trên ứng dụng và điện thoại. [C2c](experiments.md#c2c) đọc được đội qua SDK trong bản thử ngoài repo; client MCP ngoài của kit vẫn gặp HTTP 401. Chưa đổi [danh sách phiên bản đã kiểm](../paseo/tested-versions.json).
 
 **Kiểm tra bổ sung sau D6.4 (chưa mở pilot):**
 
@@ -65,7 +65,11 @@ Owner xác nhận không dùng bản Mingwei cũ nên phát triển trực tiế
 - [x] **[C1 — kiểm đội ngoại tuyến](research/paseo-pi-slp.md#c1--nhận-diện-và-kiểm-tra-đội-trước-khi-chấm-dọn-15122026).** Bộ chấm dựng cây theo ID cha, yêu cầu ba lần cùng đội đã yên, kiểm lại trước chấm và dọn. Mất ID, danh sách thiếu hoặc có người chờ thì không tự dọn. Kiểm bằng mẫu X54, X55b và phát lại riêng trạng thái X62.
 - [x] **C1 — thu và đối chiếu dữ liệu [X65](experiments.md#x65).** Đúng bốn tập ID trong phiên (2/3/1/1), gồm Lead ở worktree khác và Peer nền. Đã lưu mẫu, sửa `mw-recover` theo phiên bản và kiểm ID workspace từng agent trong bộ chấm. Toàn lượt `BLOCKED`: workspace gốc cùng đường dẫn nhưng khác ID đã đăng ký. Không tính là một lượt đạt.
 - [x] **[X65b](experiments.md#x65b) — kiểm lại C1 trên 0.21.5.** Ghim workspace theo ID trước khi tạo con. Cùng tập ID trên MCP trong phiên, CLI và SDK. Sau restart lúc đội đang rảnh, CLI và SDK vẫn đọc đúng ba agent, gồm Peer nền.
-- [ ] Làm đủ [§19.6](system-design.md) trên daemon lab. Không sửa danh sách phiên bản chỉ để `mw doctor` qua.
+- [x] [X68](experiments.md#x68) — Chạy các phép thử daemon của [§19.6](system-design.md#196-chính-sách-nâng-phiên-bản) và đối chiếu mã 0.21.5. X33, X40 qua; X32 không đọc được trạng thái lịch sau archive.
+- [x] [C2d](experiments.md#c2d) — `eval/run replay` đọc ngoại tuyến các lần quan sát SDK. Tách đội còn chờ, rảnh và đã dừng; không kết nối hay chấm điểm.
+- [ ] [C2e](experiments.md#c2e) — Đã có `eval/run check --sdk` và kiểm ngoại tuyến. Cần chạy lệnh này trên lab thật, so ID và số lượng trước/sau, xác nhận không tạo agent.
+- [ ] [C2f](experiments.md#c2f) — Đã nối `run --sdk` cho một kịch bản, kiểm ngoại tuyến các đường lỗi. Sau C2e, chạy E06 trên lab riêng và đối chiếu kết quả với Git và lịch sử thật. Chưa mở chạy cả bộ hay dọn phiên tự động.
+- [ ] U18 — Trong môi trường thử truy cập được từ cả hai thiết bị, Owner mở cùng Supervisor do Director tạo trên ứng dụng máy tính và điện thoại. Gửi một mã khác nhau từ mỗi nơi, kiểm cả hai câu trả lời trong đúng phiên con, không qua Director. Lab X68 đã dừng và không bật kết nối từ xa.
 - [x] **[X56](experiments.md#x56) — hỏi và chuyển tin.** Peer nêu `QUESTION`, Lead ghi `## Answers` rồi gửi duy nhất một tin `queue` cho đúng Peer đang `idle`. Tin đến cùng phiên, không cần Owner trả lời.
 - [x] **[X56b](experiments.md#x56b) — đọc và bàn giao.** Khi Peer chỉ thấy `read`, đúng phiên Peer đã hỏi đọc file một lần. Cả hai mã và số đếm `3` khớp ở Peer, Lead và Supervisor.
 - [x] **[X57](experiments.md#x57) — phục hồi Peer giữa lượt.** Tin `queue` gửi khi Peer đang chạy đến đúng phiên sau restart. Đã xác nhận tiến trình cũ dừng trước khi Peer đọc lại bước 1 và chỉ ghi bước 2. Lead nhận đúng mã.
@@ -95,7 +99,7 @@ Ghi phiên bản, lệnh, kết quả và phần chưa kiểm vào [nhật ký t
 | B2 — Lời gọi kế tiếp có được phép không? | Giữ `mw-guard` đọc phân công hiện tại, tách quyền làm việc khỏi quyền đọc và dừng đúng đích. [X60b](experiments.md#x60b), [X62](experiments.md#x62)–[X64](experiments.md#x64) | Không thu hồi lệnh đã chạy. Không dùng riêng nhãn, người tạo agent hoặc dòng `working` để cấp quyền |
 | B3 — Đã dừng được ai, giữ được gì? | Giữ thứ tự: đánh dấu dừng → xác định đúng ID → yêu cầu hủy → kiểm từng lượt và bản nháp → mới cập nhật lane. [X61](experiments.md#x61), [X62](experiments.md#x62) | `mw halt` đánh dấu và in hướng dẫn, không tự thực hiện các bước sau. Thiếu ID hoặc xác nhận thì báo chưa rõ, không tạo người ghi thay thế |
 
-**C2 — điều kiện mở lại:** có hướng dẫn kết nối công khai cho client MCP ngoài và đọc được `list_providers`, `list_agents` đúng daemon lab mà không tạo agent. Không lấy X65 hay phát lại dữ liệu thay cho bước này. Giữ nguyên `tested-versions.json` cho tới khi đủ §19.6. Trong khi chờ, có thể chuẩn bị phép kiểm hành trình backend ở Mốc 1 trên bản sao riêng. Đó không phải mốc năng suất của đội, không tính vào pilot và chưa phải thử pstack.
+**C2 — điều kiện mở lại:** có hướng dẫn kết nối công khai cho client MCP ngoài và đọc được `list_providers`, `list_agents` đúng daemon lab mà không tạo agent. [C2c](experiments.md#c2c) kiểm được hai phép đọc tương đương qua SDK, không chứng minh MCP đã hoạt động. [AGENTS.md](../AGENTS.md) đã ghi ngoại lệ SDK công khai cho `eval` trên lab riêng. [Lệnh kiểm](runbook.md#kiểm-kết-nối-lab-bằng-sdk-chỉ-đọc) chỉ đọc. [Lượt thử](runbook.md#một-lượt-thử-sdk) cần chỉ định `--sdk`, không thay lệnh chạy mặc định. Các vai vẫn dùng MCP. Giữ nguyên `tested-versions.json` cho tới khi đủ §19.6.
 
 ## 4. Mốc 1 — một hành trình có thể chạy lại
 

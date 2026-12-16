@@ -60,7 +60,9 @@ before the code exists (§17.1). Paseo behaviour in tests comes from events capt
 
 ## Changing Paseo-facing behaviour
 
-- Touch Paseo only through public MCP tools and documented config keys.
+- Touch Paseo only through public MCP tools and documented config keys. The eval runner alone may also use the
+  official public Paseo SDK against an isolated lab daemon, never the main daemon. Agent orchestration inside
+  Paseo remains MCP-only.
 - A Paseo upgrade: run the checks of §19.6 in a lab daemon (`paseo/lab/`), never on the main daemon, then update
   `paseo/tested-versions.json`.
 - The installer is the only writer of `~/.paseo/config.json` for the kit. It backs up first, keeps the Owner's

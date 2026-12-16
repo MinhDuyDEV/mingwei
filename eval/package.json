@@ -1,0 +1,7 @@
+{
+  "name": "mingwei-eval",
+  "private": true,
+  "dependencies": {
+    "@getpaseo/client": "0.21.5"
+  }
+}

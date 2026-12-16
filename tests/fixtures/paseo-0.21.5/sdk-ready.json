@@ -1,0 +1,75 @@
+{
+  "at": "2026-12-16T07:36:46.451Z",
+  "serverId": "srv_aSK4gl1LKlUx",
+  "providers": [
+    {
+      "id": "claude",
+      "status": "ready"
+    },
+    {
+      "id": "codex",
+      "status": "unavailable"
+    },
+    {
+      "id": "copilot",
+      "status": "unavailable"
+    },
+    {
+      "id": "opencode",
+      "status": "unavailable"
+    },
+    {
+      "id": "pi",
+      "status": "ready"
+    },
+    {
+      "id": "omp",
+      "status": "unavailable"
+    },
+    {
+      "id": "antigravity",
+      "status": "unavailable"
+    },
+    {
+      "id": "muse",
+      "status": "unavailable"
+    },
+    {
+      "id": "mw-supervisor",
+      "status": "ready"
+    },
+    {
+      "id": "mw-lead",
+      "status": "ready"
+    },
+    {
+      "id": "mw-peer",
+      "status": "ready"
+    },
+    {
+      "id": "mw-director",
+      "status": "ready"
+    },
+    {
+      "id": "mw-reviewer",
+      "status": "ready"
+    },
+    {
+      "id": "mw-scout",
+      "status": "ready"
+    },
+    {
+      "id": "mw",
+      "status": "ready"
+    },
+    {
+      "id": "mw-slow",
+      "status": "ready"
+    }
+  ],
+  "agents": [],
+  "nextCursor": null,
+  "prevCursor": null,
+  "hasMore": false,
+  "totalCount": 0
+}

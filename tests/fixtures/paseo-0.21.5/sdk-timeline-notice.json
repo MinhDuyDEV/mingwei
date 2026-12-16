@@ -1,0 +1,75 @@
+{
+  "agentId": "60982910-058c-4ddc-b077-d82a2838a55e",
+  "direction": "tail",
+  "gap": false,
+  "staleCursor": false,
+  "reset": false,
+  "hasOlder": false,
+  "hasNewer": false,
+  "error": null,
+  "agent": {
+    "id": "60982910-058c-4ddc-b077-d82a2838a55e",
+    "workspaceId": "wks_aab8f4e3ece043bf",
+    "status": "idle",
+    "waitingOn": 0,
+    "archivedAt": null,
+    "pendingPermissions": [],
+    "activeTurn": null
+  },
+  "entries": [
+    {
+      "turnId": "37d0304a-1e37-477d-b260-d9eb25d08d8c",
+      "item": {
+        "type": "tool_call",
+        "name": "agent_message"
+      }
+    },
+    {
+      "turnId": "37d0304a-1e37-477d-b260-d9eb25d08d8c",
+      "item": {
+        "type": "user_message"
+      }
+    },
+    {
+      "turnId": "37d0304a-1e37-477d-b260-d9eb25d08d8c",
+      "item": {
+        "type": "reasoning"
+      }
+    },
+    {
+      "turnId": "37d0304a-1e37-477d-b260-d9eb25d08d8c",
+      "item": {
+        "type": "tool_call",
+        "name": "lab_step"
+      }
+    },
+    {
+      "turnId": "37d0304a-1e37-477d-b260-d9eb25d08d8c",
+      "item": {
+        "type": "tool_call",
+        "name": "mcp__paseo__create_agent"
+      }
+    },
+    {
+      "turnId": "37d0304a-1e37-477d-b260-d9eb25d08d8c",
+      "item": {
+        "type": "assistant_message",
+        "text": "OK-SUP"
+      }
+    },
+    {
+      "turnId": "08481b55-f9a9-43c5-afc9-53a1bf53b764",
+      "item": {
+        "type": "tool_call",
+        "name": "agent_finished"
+      }
+    },
+    {
+      "turnId": "eb700e36-4cb0-45fb-a178-3620e647aa15",
+      "item": {
+        "type": "tool_call",
+        "name": "agent_finished"
+      }
+    }
+  ]
+}

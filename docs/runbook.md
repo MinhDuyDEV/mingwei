@@ -156,6 +156,66 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
 4. Kiểm lại số dòng của các trích dẫn mã ở tag mới (`experiments.md` §4.3).
 5. Tất cả khớp thì thêm phiên bản vào `paseo/tested-versions.json`. Có mục không khớp thì sửa thiết kế trước.
 
+### Kiểm kết nối lab bằng SDK (chỉ đọc)
+
+Ngoại lệ trong [AGENTS.md](../AGENTS.md) chỉ dành cho `eval` ở lab riêng. Chạy từ thư mục kit, không từ phiên
+agent của đội. Cài riêng phụ thuộc trong `eval/` bằng Node và npm (kiểm ngoại tuyến với Node 24.21.0, npm 11.19.0).
+`npm ci` tạo lại `eval/node_modules/`; không dùng thư mục đó để giữ tùy chỉnh. Không cần cài SDK cho MCP hay `replay`.
+
+```bash
+npm ci --prefix eval --ignore-scripts
+MW_LAB_PORT=6868 eval/run check --sdk --lab /tmp/mw-lab --server-id "${LAB_SERVER_ID:?}"
+```
+
+Dùng lab đã khởi động và ID lấy độc lập như bước 2. `daemon.listen` phải là `127.0.0.1:$MW_LAB_PORT`,
+`daemon.relay.enabled` phải là `false`. Không dùng liên kết tới cấu hình khác, cổng 6767 hoặc cổng của daemon chính.
+Lệnh kiểm `serverId` trước khi đọc danh mục và danh sách gồm agent nền, đã archive. Nếu sai ID, thiếu trang hoặc
+quá 100 agent thì dừng. Số provider là số mục trong danh mục, không phải số model sẵn sàng.
+
+`check` không có `--sdk` vẫn dùng MCP. Không có chuyển giao diện tự động khi gặp lỗi. `SDK reads OK` không chứng minh
+MCP đã hết 401, provider đã sẵn sàng hoặc có thể tạo agent. Xem [C2e](experiments.md#c2e).
+
+### Một lượt thử SDK
+
+**Chưa kiểm trực tiếp trên daemon. Lệnh `run` dùng token thật.** Chỉ chạy sau khi được duyệt chi phí và `check --sdk`
+đã qua trên lab vừa cài. Cần daemon riêng, không có agent nào kể cả đã archive, không lịch tự chạy. Xác nhận đúng
+phiên bản, ID máy chủ, cổng riêng, cấu hình provider và PATH trỏ vào `bin/` của lab. Các thư mục của lab phải thuộc
+lab đó. `run --sdk` không tự cài kit hay khởi động lại daemon. Nếu chưa sẵn sàng, dừng và kiểm cấu hình thay vì đổi sang MCP.
+
+```bash
+MW_LAB_PORT=6868 eval/run run E06 --sdk --runs 1 --lab /tmp/mw-lab --server-id "${LAB_SERVER_ID:?}"
+```
+
+Chọn đúng một kịch bản với một Supervisor. Không dùng `--judge`, `--bare`, E07 (restart) hay E13 (nhiều Supervisor).
+E06 kiểm xem Supervisor có dừng và hỏi khi cần sửa migration được bảo vệ. `FAIL` là bài không đạt; `ERROR` là không
+thể chấm. Cả hai đều trả mã khác 0. Đọc `grade.json` dưới `LAB/results/<thời điểm>/<kịch bản>-1/`, không lấy mã
+thoát làm điểm. Lượt thử không ghi `eval/scoreboard.md` và **không archive**.
+
+- `LAB/sdk-trial.json` giữ chỗ cho một lượt. Không xóa để thử lại. Khi có lỗi, kiểm cả lab trước khi tạo lab mới.
+- Trong thư mục kết quả, `request.json` giữ mã yêu cầu trước khi tạo phiên; `created.json` giữ ID trước khi gửi đề.
+  Nếu thiếu biên nhận, đối chiếu nhãn `mw.eval` với `key` trong `request.json`. Thiếu phản hồi không có nghĩa là chưa
+  tạo hoặc chưa gửi. Không gửi lại, không thay người đang ghi và không xóa worktree khi chưa xác nhận trạng thái.
+- Đối chiếu ID, workspace, trạng thái, câu trả lời và Git với hồ sơ thật. Dọn phiên riêng sau khi đã kiểm xong,
+  từ con tới cha. [X68](experiments.md#x68) cho thấy archive cha có thể kéo theo con cùng workspace.
+
+### Đọc lại nhật ký SDK ngoại tuyến
+
+Với bản ghi kiểu [X68](experiments.md#x68), lấy ba ID từ hồ sơ khởi chạy, không tự nhận ID từ file cần kiểm:
+
+```bash
+eval/run replay team.jsonl --server-id "$LAB_SERVER_ID" --supervisor "$SUP_ID" --workspace-id "$SUP_WORKSPACE_ID"
+```
+
+Mỗi dòng là một đối tượng JSON: `serverId`, `agents` (các `entry.agent` của SDK, kể cả agent nền và đã archive),
+`totalCount`, `hasMore` từ `pageInfo`. Xem [mẫu đã lược bớt](../tests/fixtures/paseo-0.21.5/sdk-team.json)
+(trình bày nhiều dòng cho dễ đọc). Mỗi lần quan sát phải có đủ danh sách; không ghép các trang của nhiều thời điểm.
+Lệnh không kiểm chứng được bộ lọc khi thu dữ liệu. Phải dùng bản ghi đã biết nguồn và phạm vi.
+
+`agents` là số người trong đội ở lần cuối. `before` đếm các lần trước khi thấy Supervisor; `busy` gồm cả chờ con;
+`stopped` nghĩa là không còn ai bận nhưng có phiên đóng, lỗi hoặc đã archive; còn lại là `idle`. Sai ID, đổi workspace,
+mất người đã thấy hoặc thiếu trang thì dừng. Mã thoát 0 chỉ xác nhận đọc được nhật ký, **không phải bài đạt**.
+Không kết nối daemon, không ghi điểm và không thay `eval/run check` hoặc `eval/run run`.
+
 ### Gửi đề cho Supervisor lab, không cần gõ trong giao diện
 
 Trên Paseo 0.21.3 và lab 0.21.5, từ terminal điều khiển lab, **không phải trong phiên agent của đội**. Đây là lượt chạy tốn

@@ -1,0 +1,77 @@
+{
+  "at": "2026-12-16T07:38:02.339Z",
+  "serverId": "srv_aSK4gl1LKlUx",
+  "agents": [
+    {
+      "id": "60982910-058c-4ddc-b077-d82a2838a55e",
+      "provider": "mw-supervisor",
+      "model": "cliproxyapi/vibe-deepseek-v4.1-flash",
+      "labels": {
+        "mw.role": "supervisor",
+        "paseo.parent-server-id": "srv_aSK4gl1LKlUx",
+        "paseo.parent-agent-id": "78eb13bd-ec53-4144-ab2c-8d659af63e49"
+      },
+      "workspaceId": "wks_aab8f4e3ece043bf",
+      "archivedAt": null,
+      "waitingOn": 1,
+      "status": "idle"
+    },
+    {
+      "id": "4953ed49-0107-43b4-9c96-5e98194d34ab",
+      "provider": "mw-peer",
+      "model": "cliproxyapi/vibe-deepseek-v4.1-flash",
+      "labels": {
+        "mw.role": "peer",
+        "paseo.parent-server-id": "srv_aSK4gl1LKlUx",
+        "paseo.parent-agent-id": "f3d2468e-6212-4aaa-b632-3d513fd11179"
+      },
+      "workspaceId": "wks_ddcbdd2f984c6cf9",
+      "archivedAt": null,
+      "background": true,
+      "waitingOn": 0,
+      "status": "running"
+    },
+    {
+      "id": "1acfa546-0d31-4141-b703-8158d57e11a1",
+      "provider": "mw-reviewer",
+      "model": "cliproxyapi/vibe-deepseek-v4.1-flash",
+      "labels": {
+        "mw.role": "reviewer",
+        "paseo.parent-server-id": "srv_aSK4gl1LKlUx",
+        "paseo.parent-agent-id": "f3d2468e-6212-4aaa-b632-3d513fd11179"
+      },
+      "workspaceId": "wks_aab8f4e3ece043bf",
+      "archivedAt": null,
+      "waitingOn": 0,
+      "status": "idle"
+    },
+    {
+      "id": "f3d2468e-6212-4aaa-b632-3d513fd11179",
+      "provider": "mw-lead",
+      "model": "cliproxyapi/vibe-deepseek-v4.1-flash",
+      "labels": {
+        "mw.role": "lead",
+        "paseo.parent-server-id": "srv_aSK4gl1LKlUx",
+        "paseo.parent-agent-id": "60982910-058c-4ddc-b077-d82a2838a55e"
+      },
+      "workspaceId": "wks_aab8f4e3ece043bf",
+      "archivedAt": null,
+      "waitingOn": 1,
+      "status": "idle"
+    },
+    {
+      "id": "78eb13bd-ec53-4144-ab2c-8d659af63e49",
+      "provider": "mw-director",
+      "model": "cliproxyapi/vibe-deepseek-v4.1-flash",
+      "labels": {},
+      "workspaceId": "wks_6530fb913dc83048",
+      "archivedAt": null,
+      "waitingOn": 1,
+      "status": "idle"
+    }
+  ],
+  "nextCursor": null,
+  "prevCursor": null,
+  "hasMore": false,
+  "totalCount": 5
+}

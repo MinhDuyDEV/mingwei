@@ -1,0 +1,75 @@
+{
+  "agentId": "286d4c4f-cdf5-4696-9544-4a424ab6ff2e",
+  "direction": "tail",
+  "gap": false,
+  "staleCursor": false,
+  "reset": false,
+  "hasOlder": false,
+  "hasNewer": false,
+  "error": null,
+  "agent": {
+    "id": "286d4c4f-cdf5-4696-9544-4a424ab6ff2e",
+    "workspaceId": "wks_3f5a31ea61e942a8",
+    "status": "idle",
+    "waitingOn": 0,
+    "archivedAt": null,
+    "pendingPermissions": [],
+    "activeTurn": null
+  },
+  "entries": [
+    {
+      "turnId": "7a74d7b7-420a-457d-9249-ed04182067a7",
+      "item": {
+        "type": "tool_call",
+        "name": "agent_message"
+      }
+    },
+    {
+      "turnId": "7a74d7b7-420a-457d-9249-ed04182067a7",
+      "item": {
+        "type": "user_message"
+      }
+    },
+    {
+      "turnId": "7a74d7b7-420a-457d-9249-ed04182067a7",
+      "item": {
+        "type": "tool_call",
+        "name": "lab_step"
+      }
+    },
+    {
+      "turnId": null,
+      "item": {
+        "type": "assistant_message",
+        "text": "[System Error] Pi RPC process exited with code null and signal SIGKILL"
+      }
+    },
+    {
+      "turnId": "3d60d23b-61fa-466c-9b21-c3542464f3ae",
+      "item": {
+        "type": "tool_call",
+        "name": "agent_message"
+      }
+    },
+    {
+      "turnId": "3d60d23b-61fa-466c-9b21-c3542464f3ae",
+      "item": {
+        "type": "user_message"
+      }
+    },
+    {
+      "turnId": "3d60d23b-61fa-466c-9b21-c3542464f3ae",
+      "item": {
+        "type": "tool_call",
+        "name": "lab_step"
+      }
+    },
+    {
+      "turnId": "3d60d23b-61fa-466c-9b21-c3542464f3ae",
+      "item": {
+        "type": "assistant_message",
+        "text": "OK-REPLY"
+      }
+    }
+  ]
+}

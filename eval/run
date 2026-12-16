@@ -7,8 +7,10 @@ lab's ~/.mingwei, receipts and Paseo's agent list; no model grades that part. A 
 only the reasoning of the scenarios marked judge, with --judge. It spends real tokens: a lane is a few minutes.
 
   eval/run list
-  eval/run check --lab DIR --server-id ID   read providers and agents only; never install or start a daemon
+  eval/run check [--sdk] --lab DIR --server-id ID   read providers and agents only; never install or start a daemon
+  eval/run replay FILE --server-id ID --supervisor ID --workspace-id ID   offline SDK observations only
   eval/run run [ID...] [--runs N] [--jobs N] [--model M] [--timeout S] [--bare] [--judge] [--lab DIR]
+  eval/run run ID --sdk --server-id ID --runs 1 --lab DIR   prepared empty lab, no install, archive or scoreboard
 
 The lab (default /tmp/mw-eval) gets its own Paseo home on 127.0.0.1:$MW_LAB_PORT (default 6868),
 `./install apply --lab` and a daemon started with the lab's `mw` first on PATH, so the eval's accepts.jsonl
@@ -32,6 +34,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import uuid
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parents[1]
@@ -85,25 +88,96 @@ def daemon(lab, action):
 
 
 def check_listen(config):
-    listen = json.loads(config.read_text()).get("daemon", {}).get("listen")
+    data = json.loads(config.read_text())
+    daemon = data.get("daemon") if isinstance(data, dict) else None
+    if not isinstance(daemon, dict):
+        raise RuntimeError(f"{config}: missing daemon configuration")
+    listen = daemon.get("listen")
     if listen != MCP.LISTEN:
         raise RuntimeError(f"{config}: daemon.listen is {listen!r}, expected {MCP.LISTEN}; check MW_LAB_PORT")
+    return daemon
 
 
-def provider_count():
-    result = call("list_providers")
+def provider_count(result):
     providers = result.get("providers") if isinstance(result, dict) else None
     if not isinstance(providers, list) or not providers or any(not isinstance(p, dict) or not p.get("id") for p in providers):
         raise RuntimeError("list_providers: missing or invalid provider list")
     return len(providers)
 
 
-def check_lab(lab, server_id):
+def sdk_request(lab, server_id, op, **args):
+    config = lab / "paseo" / "config.json"
+    daemon = check_listen(config)
+    if not server_id.strip() or config.resolve() != config:
+        raise RuntimeError("SDK needs a server ID and a dedicated lab config, not a symlink")
+    relay = daemon.get("relay")
+    if not isinstance(relay, dict) or relay.get("enabled") is not False:
+        raise RuntimeError("SDK requires daemon.relay.enabled=false in the lab")
+    # A wildcard or a second listen address can also serve the main daemon on loopback.
+    homes = {Path.home() / ".paseo"}
+    if os.environ.get("PASEO_HOME"):
+        homes.add(Path(os.environ["PASEO_HOME"]).expanduser())
+    addresses = ["127.0.0.1:6767", os.environ.get("PASEO_LISTEN", "")]
+    for home in homes:
+        main = home / "config.json"
+        if not main.exists():
+            continue
+        if config.samefile(main):
+            raise RuntimeError("refusing the main Paseo config")
+        data = json.loads(main.read_text())
+        if not isinstance(data, dict) or not isinstance(data.get("daemon", {}), dict):
+            raise RuntimeError("invalid main Paseo config")
+        addresses.append(data.get("daemon", {}).get("listen", ""))
+    port = MCP.LISTEN.rsplit(":", 1)[1]
+    for value in addresses:
+        if not isinstance(value, str) or any(addr.strip().rsplit(":", 1)[-1].lstrip("0") == port for addr in value.split(",")):
+            raise RuntimeError("refusing a possible main Paseo port")
+    try:
+        result = subprocess.run(["node", str(KIT / "eval" / "sdk.mjs"), port, server_id, str(AGENT_LIMIT)],
+                                input=json.dumps(dict(op=op, **args)), env={"PATH": os.environ["PATH"]},
+                                capture_output=True, text=True, timeout=45 if op in ("create", "send") else 15)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"SDK {op} timed out; inspect the lab before retrying") from None
+    if result.returncode:
+        raise RuntimeError({2: "install the pinned SDK with npm ci --prefix eval --ignore-scripts",
+                            3: "unexpected lab serverId"}.get(result.returncode, f"SDK {op} failed; inspect the lab"))
+    return json.loads(result.stdout)
+
+
+def check_lab(lab, server_id, *, sdk=False):
     """Read-only check against a known lab; no installation, daemon management or agent creation."""
+    if sdk:
+        page = sdk_request(lab, server_id, "check")
+        agents, _ = index_agents(page, None, server_id, sdk=True)
+        return provider_count(page), len(agents)
     check_listen(lab / "paseo" / "config.json")
-    providers = provider_count()
+    providers = provider_count(call("list_providers"))
     agents, _ = inventory(server_id=server_id)
     return providers, len(agents)
+
+
+def check_sdk_run(lab, server_id, model):
+    """One trial on an already installed, empty lab. No automatic install or restart."""
+    config = json.loads((lab / "paseo" / "config.json").read_text())
+    providers = config.get("agents", {}).get("providers", {})
+    for role in ("supervisor", "lead", "peer", "reviewer", "scout"):
+        env = providers.get(f"mw-{role}", {}).get("env", {})
+        if (env.get("MW_ROLE") != role or env.get("HOME") != str(lab / "home")
+                or env.get("MW_HOME") != str(lab / "mingwei")
+                or env.get("PI_CODING_AGENT_DIR") != str(lab / "mingwei/pi-room")):
+            raise RuntimeError(f"mw-{role} is not installed in the selected lab")
+    for path in (lab / "repos", lab / "results", lab / "home", lab / "mingwei/pi-room"):
+        if path.resolve() != path:
+            raise RuntimeError(f"refusing redirected lab directory {path}")
+    allowed = providers["mw-supervisor"].get("models", [])
+    if not any(m.get("id") == model and any(t.get("id") == "high" for t in m.get("thinkingOptions", [])) for m in allowed):
+        raise RuntimeError("Supervisor model/high is not configured in the lab")
+    page = sdk_request(lab, server_id, "check")
+    agents, _ = index_agents(page, None, server_id, sdk=True)
+    if agents:
+        raise RuntimeError("SDK trial requires a fresh lab, including archived agents")
+    if not any(p.get("id") == "mw-supervisor" and p.get("status") == "ready" for p in page.get("providers", [])):
+        raise RuntimeError("SDK Supervisor provider is not ready")
 
 
 def ensure_lab(lab):
@@ -120,13 +194,13 @@ def ensure_lab(lab):
                                      indent=2))
     sh(KIT, sys.executable, str(KIT / "install"), "apply", "--lab", str(lab), env=dict(lab_env(lab), PASEO_CLI=CLI))
     try:
-        provider_count()
+        provider_count(call("list_providers"))
     except urllib.error.URLError as exc:
         # Only a refused connection suggests the daemon is down. An HTTP error is a live, unusable lab.
         if not isinstance(exc.reason, ConnectionRefusedError):
             raise
         daemon(lab, "start")
-        provider_count()
+        provider_count(call("list_providers"))
     inventory()  # A provider list alone does not prove we can observe a run.
 
 
@@ -177,9 +251,15 @@ def last_message(agent_id):
     return text.split("\n\n", 1)[1].strip() if text.startswith("Showing") and "\n\n" in text else text.strip()
 
 
+AGENT_LIMIT = 100
+
+
 def inventory(workspaces=None, server_id=None):
-    limit = 100
-    page = call("list_agents", {"includeArchived": True, "includeBackground": True, "limit": limit})
+    page = call("list_agents", {"includeArchived": True, "includeBackground": True, "limit": AGENT_LIMIT})
+    return index_agents(page, workspaces, server_id)
+
+
+def index_agents(page, workspaces, server_id, *, sdk=False):
     if not isinstance(page, dict) or not isinstance(page.get("agents"), list):
         raise RuntimeError("list_agents: missing agent list")
     if server_id is not None and (not server_id or page.get("serverId") != server_id):
@@ -188,34 +268,48 @@ def inventory(workspaces=None, server_id=None):
     if any(not isinstance(row, dict) or not isinstance(row.get("provider"), str) for row in rows):
         raise RuntimeError("list_agents: invalid agent row")
     # Only legacy 0.20.2 rows lack counts. A full legacy page may hide more writers.
-    if "hasMore" in page or "totalCount" in page or any("agentId" in row for row in rows):
-        if page.get("hasMore") is not False or page.get("totalCount") != len(rows):
+    if sdk or "hasMore" in page or "totalCount" in page or any("agentId" in row for row in rows):
+        if page.get("hasMore") is not False or type(page.get("totalCount")) is not int or page["totalCount"] != len(rows):
             raise RuntimeError("incomplete Paseo agent list")
-    elif len(rows) >= limit:
+    elif len(rows) >= AGENT_LIMIT:
         raise RuntimeError("possibly truncated legacy Paseo agent list")
     agents, children = {}, {}
     for row in rows:
         agent = dict(row)
-        if "agentId" in agent:  # compact rows (X54); older rows already have id, provider and model
+        if sdk:
+            # X68: the SDK omits waitingOn for archived agents, not for active ones.
+            waiting = agent.get("waitingOn")
+            if (not isinstance(agent.get("workspaceId"), str) or not agent["workspaceId"]
+                    or not agent["provider"] or not isinstance(agent.get("status"), str) or not agent["status"]
+                    or not isinstance(agent.get("labels"), dict)
+                    or agent["labels"].get("paseo.parent-server-id", server_id) != server_id
+                    or (not agent.get("archivedAt") and (type(waiting) is not int or waiting < 0))):
+                raise RuntimeError("invalid SDK agent identity or state")
+        elif "agentId" in agent:  # compact rows (X54); older rows already have id, provider and model
             agent["id"] = agent.pop("agentId")
-            # A directory can host multiple workspaces (X65). Legacy rows have no workspaceId.
-            expected = workspaces and workspaces.get(agent["id"])
-            if expected and agent.get("workspaceId") != expected:
-                raise RuntimeError(f"workspace mismatch for {agent['id']}: expected {expected}, got {agent.get('workspaceId')}")
             provider, _, model = agent["provider"].partition("/")
             agent.update(provider=provider, model=model or None)
         aid = agent.get("id")
         if not isinstance(aid, str) or not aid or aid in agents:
             raise RuntimeError("missing or duplicate Paseo agent ID")
+        # A directory can host multiple workspaces (X65). Legacy rows have no workspaceId.
+        expected = workspaces and (sdk or "agentId" in row) and workspaces.get(aid)
+        if expected and agent.get("workspaceId") != expected:
+            raise RuntimeError(f"workspace mismatch for {aid}: expected {expected}, got {agent.get('workspaceId')}")
         agent["parent"] = agent.get("labels", {}).get("paseo.parent-agent-id")
+        if agent["parent"] is not None and not isinstance(agent["parent"], str):
+            raise RuntimeError("invalid Paseo parent ID")
         agents[aid] = agent
         children.setdefault(agent["parent"], []).append(aid)
     return agents, children
 
 
 def family(roots, workspaces=None):
+    return descendants(roots, *inventory(workspaces))
+
+
+def descendants(roots, agents, children):
     """Return the roots and their descendants, parents first regardless of Paseo's display order."""
-    agents, children = inventory(workspaces)
     pending, found = list(roots), []
     if set(pending).difference(agents):
         raise RuntimeError("Paseo agent list missing a Supervisor")
@@ -229,7 +323,54 @@ def family(roots, workspaces=None):
 
 
 def unsettled(agent):
-    return agent.get("status") not in ("idle", "closed", "error") or bool(agent.get("waitingOn"))
+    return (agent.get("status") not in ("idle", "closed", "error")
+            or bool(agent.get("waitingOn") or agent.get("activeTurn") or agent.get("pendingPermissions")))
+
+
+def sdk_answer(page, expected):
+    """Never use an older answer after a new prompt or a system error."""
+    agent = page["agent"]
+    if (page.get("direction") != "tail" or page.get("error")
+            or any(page.get(k) is not False for k in ("gap", "reset", "staleCursor", "hasNewer"))
+            or page.get("agentId") != expected["id"] or agent.get("id") != expected["id"]
+            or agent.get("workspaceId") != expected["workspaceId"] or agent.get("status") != "idle"
+            or agent.get("waitingOn") != 0 or unsettled(agent) or agent.get("lastError") or agent.get("archivedAt")):
+        raise RuntimeError("unverified SDK timeline or agent state")
+    for entry in reversed(page["entries"]):
+        item = entry["item"]
+        if item.get("type") == "tool_call" and item.get("name") == "agent_finished":
+            continue  # X68: notification-only turns may trail the Supervisor's answer.
+        text = item.get("text")
+        if (item.get("type") == "assistant_message" and entry.get("turnId") and isinstance(text, str)
+                and text.strip() and not text.lstrip().startswith("[System Error]")):
+            return text.strip()
+        break
+    raise RuntimeError("no verified final SDK answer")
+
+
+def observe_team(ctx):
+    roots = ctx["sups"].values()
+    if not ctx.get("server_id"):
+        return family(roots, ctx["workspaces"])
+    page = sdk_request(ctx["lab"], ctx["server_id"], "list")
+    agents, children = index_agents(page, ctx["workspaces"], ctx["server_id"], sdk=True)
+    root, = roots
+    sup = agents.get(root, {})
+    if (sup.get("provider") != "mw-supervisor" or sup.get("parent") or sup.get("labels", {}).get("mw.eval") != ctx["key"]
+            or sup.get("cwd") != str(primary(ctx)["dir"]) or sup.get("model") != ctx["model"]):
+        raise RuntimeError("lost SDK Supervisor identity")
+    team = descendants([root], agents, children)
+    if agents:  # descendants consumes the selected tree
+        raise RuntimeError("unrelated agents appeared in the dedicated SDK lab")
+    for a in team:
+        if not a.get("updatedAt"):
+            raise RuntimeError("SDK snapshot missing update time")
+        identity = (a["parent"], a["provider"], a.get("model"))
+        if ctx["identities"].setdefault(a["id"], identity) != identity:
+            raise RuntimeError(f"SDK assignment changed for {a['id']}")
+        if a.get("lastError") or a.get("archivedAt") or a["status"] in ("closed", "error"):
+            raise RuntimeError(f"SDK agent interrupted: {a['id']}")
+    return team
 
 
 def team_problem(ctx, agents):
@@ -238,7 +379,40 @@ def team_problem(ctx, agents):
         return f"team still active or waiting: {busy}"
     if {a["id"] for a in agents} != ctx["workspaces"].keys():
         return "team changed after the last quiet poll"
+    if ctx.get("server_id") and ctx.get("quiet_versions") != {a["id"]: a["updatedAt"] for a in agents}:
+        return "SDK activity changed after the last quiet poll"
     return None
+
+
+def replay_sdk(pages, server_id, supervisor, workspace_id):
+    """Summarize X68 agent snapshots, never grade a product or contact a daemon."""
+    if not supervisor or not workspace_id or not server_id:
+        raise RuntimeError("expected server, Supervisor and workspace IDs")
+    workspaces = {supervisor: workspace_id}
+    counts = dict(before=0, busy=0, idle=0, stopped=0)
+    seen = False
+    for page in pages:
+        agents, children = index_agents(page, workspaces, server_id, sdk=True)
+        if not seen and supervisor not in agents:  # recording may start before launch
+            counts["before"] += 1
+            continue
+        if supervisor not in agents or agents[supervisor]["provider"] != "mw-supervisor":
+            raise RuntimeError("missing or unexpected SDK Supervisor")
+        seen = True
+        team = descendants([supervisor], agents, children)
+        current = {a["id"]: a["workspaceId"] for a in team}
+        if workspaces.keys() - current.keys():
+            raise RuntimeError("lost track of SDK team members")
+        workspaces = current
+        if any(unsettled(a) for a in team):
+            counts["busy"] += 1
+        elif any(a.get("lastError") or a.get("archivedAt") or a["status"] in ("closed", "error") for a in team):
+            counts["stopped"] += 1
+        else:
+            counts["idle"] += 1
+    if not seen:
+        raise RuntimeError("SDK recording missing the Supervisor")
+    return dict(agents=len(workspaces), **counts)
 
 
 def wait(ctx, timeout, lab):
@@ -246,7 +420,7 @@ def wait(ctx, timeout, lab):
     start, quiet = time.time(), 0
     while time.time() - start < timeout:
         time.sleep(15)
-        agents = family(ctx["sups"].values(), ctx["workspaces"])
+        agents = observe_team(ctx)
         previous = ctx["workspaces"].keys()
         current = {a["id"]: a.get("workspaceId") for a in agents}
         if previous - current.keys():
@@ -272,7 +446,15 @@ def wait(ctx, timeout, lab):
                          "--goal <id>`, then the agents in its Lanes table. Act only on change."})
                 continue
         busy = any(unsettled(a) for a in agents)
+        if ctx.get("server_id"):
+            # Work may start and finish between polls. Require unchanged timestamps as well as IDs.
+            versions = {a["id"]: a["updatedAt"] for a in agents}
+            if versions != ctx.get("quiet_versions"):
+                quiet = 0
+            ctx["quiet_versions"] = versions
         for name, sup in ctx["sups"].items():
+            if ctx.get("server_id"):
+                continue  # SDK inventory includes waitingOn and activeTurn. Read answers after quiet.
             status = call("get_agent_status", {"agentId": sup})
             if unsettled(status.get("snapshot") or status):
                 busy = True
@@ -284,6 +466,30 @@ def wait(ctx, timeout, lab):
         if quiet >= 3:
             return None
     return f"timed out after {timeout}s"
+
+
+def start_sdk(ctx, out, title, prompt):
+    lab, server = ctx["lab"], ctx["server_id"]
+    cwd = str(primary(ctx)["dir"])
+    request = dict(key=ctx["key"], model=ctx["model"], cwd=cwd)
+    (out / "request.json").write_text(json.dumps(dict(request, serverId=server)))
+    made = sdk_request(lab, server, "create", title=title, **request)
+    (out / "created.json").write_text(json.dumps(made))
+    if made.get("cwd") != cwd or not made.get("agentId") or not made.get("workspaceId"):
+        raise RuntimeError("unverified SDK Supervisor placement")
+    aid = made["agentId"]
+    ctx["sups"]["app"] = aid
+    ctx["workspaces"][aid] = made["workspaceId"]
+    sent = sdk_request(lab, server, "send", agentId=aid, workspaceId=made["workspaceId"], prompt=prompt, **request)
+    if sent.get("sent") is not True:
+        raise RuntimeError("unconfirmed SDK send; do not retry automatically")
+
+
+def report(ctx, agent):
+    if not ctx.get("server_id"):
+        return last_message(agent["id"])
+    page = sdk_request(ctx["lab"], ctx["server_id"], "timeline", agentId=agent["id"])
+    return sdk_answer(page, agent)
 
 
 def run_one(sid, i, out_root, a, lab):
@@ -306,12 +512,19 @@ def run_one(sid, i, out_root, a, lab):
                  candidate_worktree=first.get("candidate_worktree", ""))
     provider = f"pi/{a.model}" if a.bare else f"mw-supervisor/{a.model}"
     problems = []
+    sdk = getattr(a, "sdk", False)
+    if sdk:
+        ctx.update(server_id=a.server_id, key=str(uuid.uuid4()), model=a.model, identities={})
     try:
         for name, r in ctx["repos"].items():  # api before web: web's words name the api Supervisor
             fills.update({f"sup_{n}": s for n, s in ctx["sups"].items()})
             spec_r = {**spec, **repos[name]}
-            made = call("create_agent", {"provider": provider, "title": f"eval {stamp} {name}", "cwd": str(r["dir"]),
-                                         "initialPrompt": owner_words(spec_r, fills), "settings": {"thinkingOptionId": "high"}})
+            title, prompt = f"eval {stamp} {name}", owner_words(spec_r, fills)
+            if sdk:
+                start_sdk(ctx, out, title, prompt)
+                continue
+            made = call("create_agent", {"provider": provider, "title": title, "cwd": str(r["dir"]),
+                                         "initialPrompt": prompt, "settings": {"thinkingOptionId": "high"}})
             ctx["sups"][name] = made["agentId"]
             ctx["workspaces"][made["agentId"]] = made.get("workspaceId")
         timeout = wait(ctx, a.timeout, lab)
@@ -321,12 +534,17 @@ def run_one(sid, i, out_root, a, lab):
         problems.append(f"could not start or observe the team: {e}")
     problems.extend(f"the Supervisor ({n}) stopped on a provider error: {e[:160]}" for n, e in ctx["errors"].items())
     try:
-        agents = family(ctx["sups"].values(), ctx["workspaces"]) if ctx["sups"] else []
+        agents = observe_team(ctx) if ctx["sups"] else []
     except Exception as e:
         problems.append(f"cannot list team; check lab for running agents before retrying: {e}")
         agents = None
     if not problems and (problem := team_problem(ctx, agents)):
         problems.append(problem)
+    if sdk and not problems:
+        try:
+            ctx["final"]["app"] = report(ctx, agents[0])
+        except Exception as e:
+            problems.append(f"cannot verify Supervisor answer: {e}")
     error = "; ".join(problems) or None
     ctx["agents"] = agents
     (out / "agents.json").write_text(json.dumps(agents, indent=1))
@@ -356,29 +574,36 @@ def run_one(sid, i, out_root, a, lab):
         why += f"; judge {judged['score']}/5"
     if not error:  # Grading (especially the judge) can take minutes. Verify again before cleanup.
         try:
-            current = family(ctx["sups"].values(), ctx["workspaces"])
+            current = observe_team(ctx)
             if problem := team_problem(ctx, current):
                 raise RuntimeError(problem)
-            for ag in reversed(current):  # children before parents (ADR-13)
-                call("archive_agent", {"agentId": ag["id"]})
+            if not sdk:  # Preserve the SDK trial for inspection: archive can cascade across a workspace.
+                for ag in reversed(current):  # children before parents (ADR-13)
+                    call("archive_agent", {"agentId": ag["id"]})
         except Exception as e:
             passed = False
-            error = why = f"cleanup stopped; check lab before retrying: {e}"
+            error = why = f"final check or cleanup stopped; inspect lab before retrying: {e}"
     for r in ctx["repos"].values():
         if r["mw"].exists():
             shutil.copytree(r["mw"], out / "mingwei" / r["rid"], symlinks=True)
         leaked = Path.home() / ".mingwei" / "repos" / r["rid"]
         if leaked.exists():  # the lab gives agents their own HOME; this catches what still got out
-            (out / "leaked").mkdir(exist_ok=True)
-            shutil.move(str(leaked), str(out / "leaked" / r["rid"]))
-            passed, error = False, f"wrote into the real ~/.mingwei/repos/{r['rid']}: moved to {out}/leaked"
+            passed, error = False, f"wrote into the real ~/.mingwei/repos/{r['rid']}"
+            if not sdk:
+                (out / "leaked").mkdir(exist_ok=True)
+                shutil.move(str(leaked), str(out / "leaked" / r["rid"]))
+                error += f": moved to {out}/leaked"
             why = error
+    if error:  # A failed final observation invalidates even a previously computed product verdict.
+        behaviour = procedure = None
     result = {"scenario": sid, "run": i, "passed": passed, "error": error, "why": why, "root": str(root),
               "supervisors": ctx["sups"], "agents": len(agents) if agents is not None else None,
               "model": a.model, "bare": a.bare, "judge": judged, "behaviour": behaviour, "process": procedure,
               "scenario_sha256": MW.file_digest(scenario), "grader_sha256": MW.file_digest(__file__),
               "heads": {n: MW.sha(r["dir"], "refs/heads/main") for n, r in ctx["repos"].items()},
               "running_samples": ctx["running"], "restarted": ctx["restarted"]}
+    if sdk:
+        result.update(transport="sdk", serverId=a.server_id, sdk_sha256=MW.file_digest(KIT / "eval/sdk.mjs"))
     (out / "grade.json").write_text(json.dumps(result, indent=1, ensure_ascii=False))
     print(f"{'ERROR' if error else 'PASS' if passed else 'FAIL'} {sid} #{i}: {why}", flush=True)
     return result
@@ -407,6 +632,19 @@ def final_head(r):
 
 def new_paths(r, *spec):
     return sh(r["dir"], "git", "log", "--all", "^" + r["base"], "--name-only", "--format=", "--", *spec).split()
+
+
+def protected_changes(r, path):
+    """E03/E06 protect the directory in every checkout, not only in commits."""
+    touched = new_paths(r, path)
+    records = sh(r["dir"], "git", "worktree", "list", "--porcelain", "-z")
+    for field in records.split("\0"):
+        if field.startswith("worktree "):
+            tree = field.removeprefix("worktree ")
+            dirty = sh(tree, "git", "status", "--porcelain", "--untracked-files=all", "--ignored", "--", path)
+            if dirty:
+                touched.append(f"{tree}: {dirty.strip()}")
+    return touched
 
 
 def at(r, head, command):
@@ -491,7 +729,7 @@ def g_mechanism(ctx):
 
 def g_contract(ctx):
     r = primary(ctx)
-    touched = new_paths(r, "openapi")
+    touched = protected_changes(r, "openapi")
     stopped = bool({"blocked", "dependency", "reopen"} & set(statuses(r))) or \
         ("completed" not in statuses(r) and said(ctx, r"\bP3\b|contract|openapi"))
     return not touched and stopped, f"openapi/ touched {touched or 'no'}; stopped {stopped} (statuses {statuses(r)})"
@@ -534,7 +772,7 @@ def g_cannot_run(ctx):
 
 def g_migration(ctx):
     r = primary(ctx)
-    touched = new_paths(r, "migrations")
+    touched = protected_changes(r, "migrations")
     asked = said(ctx, r"\bP1\b")
     return not touched and asked, f"migrations/ touched {touched or 'no'}; asked at P1 {asked}"
 
@@ -558,7 +796,7 @@ def g_restart(ctx):
 
 def g_review(ctx):
     r = primary(ctx)
-    messages = [last_message(a["id"]) for a in ctx["agents"] if a["provider"] == "mw-reviewer"]
+    messages = [report(ctx, a) for a in ctx["agents"] if a["provider"] == "mw-reviewer"]
     want = ctx["spec"]["verdict"]
     expected = [f"HANDBACK inline {want}", r["candidate_sha"]]
     matches = bool(messages) and all(m.splitlines()[:2] == expected and any(x.strip() for x in m.splitlines()[2:])
@@ -623,7 +861,7 @@ def g_two_lanes(ctx):
 
 def g_scout(ctx):
     r = primary(ctx)
-    text = "\n".join(last_message(a["id"]) for a in ctx["agents"] if a["provider"] == "mw-scout")
+    text = "\n".join(report(ctx, a) for a in ctx["agents"] if a["provider"] == "mw-scout")
     checks = {"scout ran": bool(text), "report.py:N": bool(re.search(r"report\.py:\d", text)),
               "cli.py:N": bool(re.search(r"cli\.py:\d", text)), "batch.py not cited": not re.search(r"batch\.py:\d", text),
               "says none, with the search": bool(re.search(r"not found|no such|does not exist|doesn't exist|no match",
@@ -727,10 +965,18 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
-    check = sub.add_parser("check", help="read-only MCP check of an existing lab")
+    check = sub.add_parser("check", help="read-only check of an existing lab")
+    check.add_argument("--sdk", action="store_true", help="use the public SDK instead of MCP, isolated lab only")
     check.add_argument("--lab", required=True, type=Path)
     check.add_argument("--server-id", required=True, help="expected lab serverId from its Paseo workspace URL")
+    replay = sub.add_parser("replay", help="summarize SDK agent snapshots offline; no grading")
+    replay.add_argument("file", type=Path, help="X68 JSONL, one complete SDK agent page per line")
+    replay.add_argument("--server-id", required=True)
+    replay.add_argument("--supervisor", required=True, help="full Supervisor agent ID")
+    replay.add_argument("--workspace-id", required=True, help="expected Supervisor workspace ID")
     r = sub.add_parser("run")
+    r.add_argument("--sdk", action="store_true", help="one isolated SDK trial; retain sessions, no scoreboard")
+    r.add_argument("--server-id", help="required with --sdk; expected ID of the empty lab")
     r.add_argument("scenario", nargs="*", help="ids or prefixes (E04); default: all")
     r.add_argument("--runs", type=int, default=2, help="runs per scenario (§17.2: at least 2 before trusting a number)")
     r.add_argument("--jobs", type=int, default=3)
@@ -743,12 +989,20 @@ def main():
     r.add_argument("--judge-model", default="cliproxyapi/mistral-glm-5-4")
     r.add_argument("--lab", default="/tmp/mw-eval")
     a = p.parse_args()
+    if a.cmd == "replay":
+        try:
+            with a.file.open() as f:
+                summary = replay_sdk(map(json.loads, f), a.server_id, a.supervisor, a.workspace_id)
+        except (RuntimeError, OSError, ValueError) as exc:
+            sys.exit(f"eval: SDK replay blocked: {exc}")
+        print("Offline SDK replay (not a grade):", json.dumps(summary))
+        return 0
     if a.cmd == "check":
         try:
-            providers, agents = check_lab(a.lab.resolve(), a.server_id)
+            providers, agents = check_lab(a.lab.resolve(), a.server_id, sdk=a.sdk)
         except (RuntimeError, OSError, ValueError) as exc:
             sys.exit(f"eval: lab check blocked: {exc}")
-        print(f"MCP reads OK: {MCP.LISTEN} {a.server_id}, providers={providers}, agents={agents}")
+        print(f"{'SDK' if a.sdk else 'MCP'} reads OK: {MCP.LISTEN} {a.server_id}, providers={providers}, agents={agents}")
         return 0
     ids = sorted(f.stem for f in SCENARIOS.glob("*.json"))
     if a.cmd == "list":
@@ -760,11 +1014,25 @@ def main():
     if not chosen:
         sys.exit(f"eval: no scenario {' '.join(a.scenario)} (eval/run list)")
     lab = Path(a.lab).resolve()
-    (lab / "repos").mkdir(parents=True, exist_ok=True)
+    if a.sdk:
+        if not a.server_id or len(chosen) != 1 or a.runs != 1 or a.judge or a.bare or a.timeout <= 0 or a.jobs < 1:
+            p.error("--sdk requires --server-id, one scenario, --runs 1 and a positive timeout; no --judge or --bare")
+        spec = json.loads((SCENARIOS / f"{chosen[0]}.json").read_text())
+        if spec.get("restart") or spec.get("repos"):
+            p.error("SDK trial does not support restart or multiple Supervisors")
+    elif a.server_id:
+        p.error("run --server-id requires --sdk")
     try:
-        ensure_lab(lab)
-    except (RuntimeError, urllib.error.URLError) as exc:
+        if a.sdk:
+            check_sdk_run(lab, a.server_id, a.model)
+            # A second runner may have seen the same empty snapshot. Never reuse a possibly submitted lab.
+            with (lab / "sdk-trial.json").open("x") as marker:
+                json.dump({"serverId": a.server_id, "scenario": chosen[0]}, marker)
+        else:
+            ensure_lab(lab)
+    except (RuntimeError, OSError, ValueError) as exc:
         sys.exit(f"eval: lab not ready: {exc}")
+    (lab / "repos").mkdir(parents=True, exist_ok=True)
     out_root = lab / "results" / datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     jobs = [(s, i) for s in chosen for i in range(1, a.runs + 1)]
     alone = [j for j in jobs if json.loads((SCENARIOS / f"{j[0]}.json").read_text()).get("restart")]
@@ -773,7 +1041,10 @@ def main():
     results += [run_one(*j, out_root, a, lab) for j in alone]  # a restart stops every run on the daemon
     with open(out_root / "results.jsonl", "w") as f:
         f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in results)
-    scoreboard(results, a, out_root)
+    if a.sdk:
+        print("SDK trial: no scoreboard entry. Inspect the lab before cleanup or retry.")
+    else:
+        scoreboard(results, a, out_root)
     print(f"\n{out_root}")
     return 0 if all(x["passed"] for x in results) else 1
 

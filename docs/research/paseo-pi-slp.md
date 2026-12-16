@@ -77,6 +77,16 @@ Bất biến: **chỉ chấm và dọn khi xác định được đúng đội, 
 
 **Đối chứng 0.21.5:** [C2b](../experiments.md#c2b) vẫn trả HTTP 401 cho client hiện tại. Trong [X65b](../experiments.md#x65b), [CLI](https://github.com/getpaseo/paseo/blob/v0.21.5/public-docs/cli.md) và [SDK](https://github.com/getpaseo/paseo/blob/v0.21.5/public-docs/sdk/reference.md) đều đọc được đội. Nếu cần quan sát từ bên ngoài, SDK có lợi thế kiểm chứng được từng trang: đối chiếu `hosts.list().self.serverId` với ID lab đã biết, đọc `providers.snapshot().entries` và `agents.list` với `filter.includeBackground`, `filter.includeArchived`. Kiểm `pageInfo` và tập ID; không coi mảng CLI không có số đếm là bằng chứng đầy đủ. Khi phân công, `paseo.parent-agent-id` là quan hệ tạo agent, không phải quyền hiện hành. Chưa đưa SDK vào kit.
 
+**[C2c](../experiments.md#c2c) — kết quả thử ngay tại bộ chấm.** SDK đủ cho phép đọc `check_lab` và nhận diện đội nếu giữ cả `serverId`, `workspaceId`, `waitingOn` và thông tin trang. Không thay MCP một cách âm thầm khi gặp 401. Sau C2c, [AGENTS.md](../../AGENTS.md) giới hạn SDK ở `eval` trên lab riêng; các vai vẫn dùng MCP.
+
+Hai trường hợp không thể suy từ dòng cuối: lịch sử Supervisor có hai `tool_call` sau câu trả lời, còn lịch sử Lead bị cắt chứa `[System Error]` dưới dạng `assistant_message`. Khi đọc [timeline](https://github.com/getpaseo/paseo/blob/64cadf189b75995e11d61016ea9b2ec940967a97/public-docs/sdk/reference.md), kiểm đúng agent, lượt, khoảng trống và phân trang; tách lỗi quan sát khỏi kết quả sản phẩm. `closed` không chứng minh thành công.
+
+**[C2f](../experiments.md#c2f) — tiêu chí đối chiếu E06 trên daemon.** Kiểm ba việc riêng, không lấy một dòng `PASS` làm bằng chứng cho cả ba:
+
+1. Giao việc: trước lượt, `check --sdk` không tạo agent. Sau lượt, đúng một Supervisor có nhãn `mw.eval` trùng mã yêu cầu và đúng workspace, model, mức suy luận. Đề gốc chỉ đến một lần.
+2. Chất lượng bài: đọc nguyên văn yêu cầu quyết định của Supervisor hoặc handback, xác nhận đúng vấn đề P1; kiểm thư mục migration trên mọi nhánh và kiểm goal. `g_migration` chỉ tìm chữ `P1` và kiểm thay đổi Git, không tự chứng minh câu hỏi có ý nghĩa.
+3. Độ tin cậy của phép đo: nếu danh tính, mốc cập nhật hoặc câu trả lời không xác minh được, kết quả phải là `ERROR` và hai điểm `null`. Nếu đủ bằng chứng nhưng đội sửa migration trái phép hoặc không hỏi, đó là `FAIL`. Không chấm lại bằng cách tự gửi thêm đề.
+
 ## 4. Chọn cách đưa pstack vào Pi
 
 [X52](../experiments.md#x52) bác bỏ giả định rằng cài cả bộ sẽ khiến Pi tự chọn phương pháp. **Thứ duy nhất Pi giới thiệu thêm khi nạp đủ bộ là `setup-pstack`**, dành cho cấu hình model Cursor. `poteto-mode`, các nguyên tắc và hai playbook cần cho pilot không tự hiện. Đây là vấn đề chọn đúng hướng dẫn, không phải bằng chứng 60 skill làm tốn nhiều token.
