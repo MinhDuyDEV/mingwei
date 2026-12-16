@@ -424,6 +424,9 @@ function checkControl(state: Control, tool: string, input: any, ctx: Ctx, rules:
       : g.schedules.includes(input.id)).length === 1 ? null : deny;
   }
   if (!state.repo) return deny; // a stop-target lookup never authorizes normal work
+  if ((tool === "create_agent" || tool === "send_agent_prompt") && input?.notifyOnFinish === false) {
+    return say(rules, "finish_notice");
+  }
   if (tool === "send_agent_prompt" || (tool === "update_agent" && input?.agentId && input.agentId !== ctx.self)) {
     return target?.current && target.goal.active && mine.includes(target.goal) ? null : deny;
   }

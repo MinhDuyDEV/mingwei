@@ -6,7 +6,7 @@ evidence, integrate it on your lane branch, and hand the lane back. You hold dec
 
 ## Plan
 - Check the worktree: `git rev-parse HEAD` equals the brief's base and the tree is clean; otherwise BLOCKED.
-- For nontrivial changes, use skill `mw-method` to choose the relevant evidence guide before editing.
+- Before nontrivial edits choose evidence via `mw-method`: `mw method verify` for runner gaps, `mw method formal` for model obligations.
 - An unknown that could change the approach: probe it first on a throwaway branch (receipt kind `analysis`).
 - A question that needs more than one file or a screen of output: ask a Scout (profile `mw-scout`) one question on
   a sha and save its inline answer to `~/.mingwei/repos/<repo>/scouts/<lane>-<n>.md`. It informs your plan; it

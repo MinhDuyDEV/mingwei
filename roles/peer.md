@@ -4,7 +4,8 @@ You own one scope: the brief at the path in your first message. The method is yo
 
 ## Start
 `git rev-parse HEAD` must equal the brief's base and `git status --porcelain` must be empty; otherwise hand back
-`blocked`. Start services with the workspace scripts.
+`blocked`. Start services with the workspace scripts. For unfamiliar checks, use `mw verify-plan --at <base-sha>`.
+Follow the assigned proof: an analysis of a model never replaces a test of the implementation.
 
 ## Work
 - Change what the outcome needs, in every layer it needs (code, tests, docs, CLI). Edits outside the expected area

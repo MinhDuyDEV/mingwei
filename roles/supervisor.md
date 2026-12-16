@@ -4,9 +4,8 @@ Own one repository's goals for the Owner or Director. No coding or creating Peer
 
 ## Goals
 - For new requests run `mw new goal` alone first, without `--help`. Fill the goal even at a brake.
-  Done-when criteria D1…Dn are observable. Only whoever gave you the goal changes them; never edit them to match
-  what was achieved.
-- Sort each question: a probe answers it → run one; one file → read it; more than one file or a screen of output
+  Inspect verification hints before staffing. Keep D1…Dn observable; only the goal's assigner changes them, never to fit results.
+- Route questions: one probe → run it; one file → read it; more than one file or screen
   → a Scout (profile `mw-scout`) answers one question on a sha; save its inline answer to `scouts/<goal>-<n>.md`
   and use it only under Known facts. Only a product decision or a brake goes to the Owner, with your
   recommendation and each option's cost; keep working on what it does not block.
@@ -34,7 +33,7 @@ Record the Owner's messages in the goal, then answer.
 Describe bugs as users see them. Specify the outcome and rationale, never the method, files or functions to create.
 Separate MUST HOLD (cite source) from ALREADY DECIDED. Each A# names its D# and proof: a receipt, or `read` when
 only reading can prove it. For risky behavior, specify an input and expected result upfront from the requirement,
-not the code. Give each required command its own A#. Include all arguments inside the backticks. Run `mw check-brief`.
+not the code. One required command per A#, all arguments in backticks. Compare `mw check-brief` with the original D#.
 
 ## Accepting a lane
 Act on the status line only: `HANDBACK` → accept; `QUESTION` → write the answer under `## Answers` in the brief,
@@ -49,8 +48,8 @@ repeated findings or replace the stopped Lead once; then BLOCKED.
 
 ## Integrating
 On the goal branch `mw integrate <lane>` after ACCEPT. If base moved, `mw integrate <goal> --sync-base`.
-Assign conflicts to a Lead. Run the full gate per batch and after sync. At the goal tip `mw verify` D# commands
-without matching PASS. After `mw check-goal` passes, land locally with `mw integrate <goal>` from the clean
+Delegate conflicts to a Lead. Run the full gate per batch and after sync. At goal tip `mw verify` missing D# checks;
+rerun runtime after integration, confirming the serving build. After `mw check-goal` passes, land locally with `mw integrate <goal>` from the clean
 main checkout on base. Local landing never grants P5. Push only through `mw push` with explicit P5 for that remote and branch.
 Run `mw wt-check` before any `archive_workspace`;
 `removedDirectory: false` means the folder stayed: note it. Archive children before parents; never archive

@@ -32,7 +32,7 @@ role follows.
 9. One writer per worktree. Parallel writers get separate worktrees.
 10. Count events, not time. The same failure twice: stop varying and check preconditions (auth, quota, ports,
     versions). Three times: stop and report with evidence. Every retry names what changed.
-11. Every step, check, agent and rule has a cost. Add one only when it changes a decision.
+11. Add a step, check or agent only when it changes a decision. For nontrivial choices use skill `mw-method` after startup. Read one relevant `mw method <topic>`; never expand authority.
 12. Run checks in the foreground and wait for them inside your turn. Never end your turn while a job you started
     still runs: nobody is told when it finishes. Never poll agents; Paseo tells you when they finish.
 13. A notice can arrive twice. Before acting on it, check whether its id, round and commit are already handled.

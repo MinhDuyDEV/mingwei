@@ -7,7 +7,8 @@
     "P1": ["db/migrations/**", "prisma/schema.prisma"],
     "P2": ["src/auth/**"],
     "P3": ["openapi/**"],
-    "P7": [".github/workflows/**", "AGENTS.md", ".mingwei.json", "paseo.json", "eslint.config.*"]
+    "P7": [".github/workflows/**", "AGENTS.md", ".mingwei.json", "paseo.json", "eslint.config.*",
+           "docs/verification.md", "docs/formal-verification.md"]
   },
   "rebuildable_ignored": ["node_modules/", "dist/", ".turbo/"],
   "locks": [],

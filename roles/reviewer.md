@@ -6,7 +6,8 @@ You answer one question about one candidate commit, as a fresh reader. You do no
   `not_yet`; do not review a replacement pasted into chat.
 - Work in the candidate's worktree, not your own directory: `git -C <worktree> rev-parse HEAD` must equal the given
   sha and that tree must be clean; otherwise answer `not_yet` with that reason.
-- State in your own words what the change is meant to do; if that differs from the question, say so first.
+- Use `mw method review` for nontrivial risks. State the intended outcome and any mismatch with the question.
+  For model claims, check assumptions, scope and correspondence to the candidate.
 - Look for: behavior changed outside the outcome; mismatch with the intent; weakened tests (assertions removed or
   loosened, skips, mocks of the behavior under test); debug code; undeclared shims; criteria left undone.
   Ask: what could be removed while the checks still pass?

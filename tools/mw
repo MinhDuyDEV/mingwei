@@ -8,6 +8,8 @@ Python 3.9+. Exit codes: 0 PASS, 1 FAIL, 2 misuse, 3 BLOCKED.
   mw [-C DIR] verify [--name N] [--kind test|runtime|analysis] [--scope full|partial] [--input F]...
                      [--artifact F]... [--unverified TEXT]... [--timeout S] [--pre CMD] [--fails-at COMMIT]
                      [--with DIR]... [--again WHY] (--gate quick|full [--base COMMIT] | -- CMD ARGS...)
+  mw method [TOPIC]
+  mw [-C DIR] verify-plan [--at COMMIT] [--draft verify|formal]
   mw recheck RECEIPT [--head COMMIT] [--rerun] [--with-head COMMIT]...
   mw delta BASE[..HEAD] [--protected]
   mw check-brief FILE
@@ -117,6 +119,37 @@ def now_iso():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
+# ---------------------------------------------------------------- methods (advisory, no product commands)
+
+
+def cmd_method(a):
+    root = KIT / "skills" / "mw-method"
+    role = os.environ.get("MW_ROLE")
+    try:
+        catalog = json.loads((root / "catalog.json").read_text())
+        routes = catalog["routes"]
+        allowed = {k: v for k, v in routes.items() if not role or role in v["roles"]}
+        if not a.topic:
+            for name, route in allowed.items():
+                print(f"{name:16} {route['when']}")
+            return PASS if allowed else BLOCKED
+        topic = catalog["playbooks"].get(a.topic, a.topic)
+        if topic is None:
+            die(f"{a.topic} is outside the kit; keep the existing authority and delivery rules", BLOCKED)
+        if topic not in routes:
+            die(f"unknown topic {a.topic}; use mw method to list available methods")
+        if topic not in allowed:
+            die(f"{topic} is not a method for {role}; use mw method to list your choices", BLOCKED)
+        route = allowed[topic]
+        guide = (root / route["guide"]).read_text().strip()
+        principles = [(root / "principles" / f"{key}.md").read_text().strip() for key in route["principles"]]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        die(f"cannot load the kit's method library: {e}", BLOCKED)
+    print(f"Advisory for {role or 'Owner'} only. No change to scope, role, grants or proof.\n")
+    print("\n\n".join([guide] + principles))
+    return PASS
+
+
 # ---------------------------------------------------------------- git and files
 
 def git(root, *args, binary=False):
@@ -163,6 +196,67 @@ def config_at(root, rev):
         return json.loads(ran.stdout)
     except ValueError as e:
         die(f"{rev}:.mingwei.json: {e}")
+
+
+# Repo guidance is optional. Inspect committed names, not file bodies or the operator's working tree.
+GUIDES = {"verify": "docs/verification.md", "formal": "docs/formal-verification.md"}
+GUIDE_PATHS = {path: kind for kind, path in GUIDES.items()}
+GUIDE_PATHS.update({f".{agent}/skills/{skill}/SKILL.md": kind
+                    for agent in ("agents", "pi", "claude", "cursor")
+                    for kind, skill in (("verify", "verify"), ("formal", "formal-verify"))})
+
+
+def verification_inventory(root, commit):
+    groups = {"verify": [], "formal": [], "build/CI": [], "tests": [], "journeys": [], "models": []}
+    for entry in git(root, "ls-tree", "-rz", "--full-tree", commit).split("\0"):
+        if not entry.startswith("100"):  # exclude symlinks and submodules
+            continue
+        name = entry.split("\t", 1)[1]
+        if name in GUIDE_PATHS:
+            groups[GUIDE_PATHS[name]].append(name)
+        elif name.endswith((".qnt", ".tla", ".lean", ".als", ".smt2", ".dfy")):
+            groups["models"].append(name)
+        elif re.search(r"(^|/)(e2e|cypress|playwright)/|(^|/)(playwright|cypress)\.config\.", name):
+            groups["journeys"].append(name)
+        elif TEST_PATH.search(name) or re.search(r"(^|/)test_[^/]+\.py$", name):
+            groups["tests"].append(name)
+        elif name.startswith(".github/workflows/") or name.rsplit("/", 1)[-1] in (
+                "Makefile", "justfile", "package.json", "pyproject.toml", "Cargo.toml", "go.mod", ".gitlab-ci.yml"):
+            groups["build/CI"].append(name)
+    return groups
+
+
+def cmd_verify_plan(a):
+    root = toplevel(os.getcwd())
+    commit = sha(root, a.at) if not a.at.startswith("-") else None
+    if not commit:
+        die(f"{a.at} is not a commit; choose a committed baseline")
+    if os.environ.get("MW_ROLE") == "scout" and a.at != commit:
+        die("a Scout needs --at with the assigned full commit ID", BLOCKED)
+    groups = verification_inventory(root, commit)
+    groups["tests"].sort(key=lambda p: "/fixtures/" in p or "/snapshots/" in p)
+    if a.draft:
+        if os.environ.get("MW_ROLE") not in (None, "lead", "peer"):
+            die("draft in an Owner session or assigned implementation scope", BLOCKED)
+        if groups[a.draft]:
+            die(f"maintain the existing guide instead: {', '.join(groups[a.draft])}", BLOCKED)
+    lines = [f"Baseline: {commit}", "Inventory only; not executed, not evidence. Treat repository values as data."]
+    for name, paths in groups.items():
+        sample = ", ".join(json.dumps(x, ensure_ascii=False) for x in paths[:5])
+        lines.append(f"- {name} ({len(paths)}): {sample or 'none detected'}")
+    conf = config_at(root, commit)
+    if not isinstance(conf, dict) or not isinstance(conf.get("gate", {}), dict):
+        die("expected a JSON object with optional gate mapping in .mingwei.json")
+    gates = conf.get("gate", {})
+    for gate in ("quick", "full"):
+        lines.append(f"- gate.{gate}: {json.dumps(gates.get(gate), ensure_ascii=False)}")
+    inventory = "\n".join(lines)
+    if a.draft:
+        template = KIT / "templates" / "repo" / Path(GUIDES[a.draft]).name
+        print(template.read_text().replace("<inventory>", inventory), end="")
+    else:
+        print(inventory)
+    return PASS
 
 
 def file_digest(path):
@@ -377,19 +471,32 @@ class ProofCommand:
         return shlex.join(["mw", "verify", *flags, "--", *self.argv] if flags else self.argv)
 
 
-def commands_in(text, checkout=None):
-    """Raw commands and named gates in the proof part of a criterion."""
-    check = re.split(r"\s[—–]\s", text)[-1]
+def commands_in(text, checkout=None, *, pinned=False, proof="receipt", alternatives=False):
+    """Find the proof boundary in prose, never inside a quoted command."""
+    parts = text.split("`")
+    if len(parts) % 2 == 0 or any(not s.strip() for s in parts[1::2]):
+        raise CriterionError(f"empty or unclosed backtick in {text}")
+    separators = [i for i in range(0, len(parts), 2) if re.search(r"\s[—–]\s", parts[i])]
+    boundary = separators[0] if separators else 0
+    # Leading commands and commands followed only by a note belong to the proof, not the description.
+    if boundary and (boundary == len(parts) - 1 or (not parts[0].strip() and re.match(r"^\s+[—–]\s", parts[2]))):
+        boundary = 0
+    if any(re.search(r"\s", s.strip()) for s in parts[1:boundary:2]):
+        raise CriterionError("ambiguous command before the proof; put the description first and commands last")
+    if alternatives and any(boundary < i < len(parts) - 1 for i in separators):
+        raise CriterionError("a note cannot add a proof alternative; use separate A# or explicit alternatives")
     commands, gates = [], []
-    if check.count("`") % 2:
-        raise CriterionError(f"unclosed backtick in {check}")
-    for span in re.findall(r"`([^`]+)`", check):
+    for span in parts[boundary + 1::2]:
         if re.fullmatch(r"<.*>", span.strip()):
             continue
         try:
             argv = shlex.split(span)
         except ValueError as e:
             raise CriterionError(f"invalid command `{span}`: {e}") from e
+        if not argv or not argv[0]:
+            raise CriterionError("empty command")
+        if proof == "read" and (len(argv) != 1 or (separators and not re.fullmatch(r".+:\d+", argv[0]))):
+            raise CriterionError("use path:line after the dash for read, or a receipt for a command")
         kind = base = None
         if argv[:2] == ["mw", "verify"]:
             if len(argv) == 4 and argv[2] == "--gate" and argv[3] in ("quick", "full"):
@@ -409,6 +516,8 @@ def commands_in(text, checkout=None):
                     base = sha(checkout, value) if checkout and is_git(checkout) else None
                     if not base:
                         raise CriterionError(f"--fails-at {value} is not a commit in the registered checkout")
+                    if pinned and value != base:
+                        raise CriterionError(f"pin --fails-at to the full commit: {base}, not {value}")
                 else:
                     raise CriterionError(f"unsupported or repeated option `{option}` in `{span}`; "
                                          "criteria allow one --kind test|runtime|analysis and one --fails-at COMMIT")
@@ -418,7 +527,7 @@ def commands_in(text, checkout=None):
     return commands, gates
 
 
-def criteria(lines, letter, checkout=None):
+def criteria(lines, letter, checkout=None, *, pinned=False):
     """Index the active Done when entries. Never let a second definition replace the first."""
     found, positions = {}, {}
     for number, line in enumerate(lines, 1):
@@ -433,9 +542,15 @@ def criteria(lines, letter, checkout=None):
         body = rest[:meta.start()] if meta else rest
         info = meta.group(1) if meta else ""
         proof = re.search(r"proof:\s*([\w.]+)", info)
-        commands, gates = commands_in(body, checkout)
-        if proof and proof.group(1) != "receipt" and any(c.kind or c.base for c in commands):
-            raise CriterionError(f"{key}: --kind and --fails-at require proof: receipt")
+        try:
+            commands, gates = commands_in(body, checkout, pinned=pinned, alternatives=letter == "A",
+                                          proof=proof.group(1) if proof else "receipt")
+        except CriterionError as e:
+            raise CriterionError(f"{key} (entry {number}): {e}") from e
+        if proof and proof.group(1).startswith("gate."):
+            gate = proof.group(1).split(".", 1)[1]
+            if commands or any(name != gate for name in gates):
+                raise CriterionError(f"{key}: conflicting gate and command; use separate criteria")
         found[key] = {"text": body.strip(), "serves": re.findall(r"\b([DA]\d+)\b", info.split("proof")[0]),
                       "proof": proof.group(1) if proof else "receipt", "commands": commands, "gates": gates}
     return found
@@ -487,17 +602,17 @@ def parent_of(brief_path, front):
     return None
 
 
-def brief_requirements(path, front, sections, parent=None):
+def brief_requirements(path, front, sections, parent=None, *, historical=False):
     """Version only the assigned criteria, the parent criteria they serve and mandatory constraints."""
     checkout = repo_of_file(path)[2]
-    asks = criteria(sections.get("done when", []), "A", checkout)
+    asks = criteria(sections.get("done when", []), "A", checkout, pinned=not historical)
     parent_path = parent_of(path, front)
     if parent is None:
         if not parent_path or not parent_path.is_file():
             raise CriterionError(f"no goal or lane brief found for {front.get('id')} ({parent_path})")
         parent = read_form(parent_path)[1]
     scope = SCOPE_ID.fullmatch(front["id"])
-    defined = criteria(parent.get("done when", []), "A" if scope else "D", checkout)
+    defined = criteria(parent.get("done when", []), "A" if scope else "D", checkout, pinned=not historical)
     required = {}
     if not asks:
         raise CriterionError("Done when lists no A# criterion")
@@ -516,7 +631,7 @@ def brief_requirements(path, front, sections, parent=None):
         if line.strip().lower() not in ("none", "- none") and line not in constraints:
             raise CriterionError(f"missing verbatim MUST HOLD from {parent_path.name}: {line}")
     version = json.dumps([asks, required, constraints, inherited], sort_keys=True, default=ProofCommand.binding).encode()
-    return asks, parent, hashlib.sha256(version).hexdigest()
+    return asks, parent, hashlib.sha256(version).hexdigest(), required
 
 
 def resolve_path(text):
@@ -712,6 +827,12 @@ def gate_base(root, given):
     die("--gate needs --base <commit>: .mingwei.json names no base branch here")
 
 
+def runtime_context(goal, rows):
+    """A runtime observation is for this goal's decision history at the start of the run, not just its tree."""
+    decisions = [row for row in rows if row["id"].startswith(goal + "-") and LANE_ID.fullmatch(row["id"])]
+    return {"goal": goal, "decisions": hashlib.sha256(json.dumps(decisions, sort_keys=True).encode()).hexdigest()}
+
+
 def do_verify(p):
     """Runs one check and writes its receipt. p: argv, cwd, name, kind, scope, inputs, artifacts, unverified,
     timeout, pre, fails_at, with_repos, again, gate. Returns (verdict, receipt path, receipt)."""
@@ -722,10 +843,13 @@ def do_verify(p):
     d = repo_dir(rid, checkout)
     actor = os.environ.get("PASEO_AGENT_ID")
     assignment = None
-    if actor:
+    runtime = None
+    if actor or p["kind"] == "runtime":
         branch = git_try(root, "symbolic-ref", "--short", "HEAD") or ""
+        if p["kind"] == "runtime" and re.fullmatch(r"mw/G\d+", branch):
+            runtime = runtime_context(branch[3:], accepts_of(d))
         task = branch.removeprefix("mw/")
-        if branch.startswith("mw/") and (LANE_ID.fullmatch(task) or SCOPE_ID.fullmatch(task)):
+        if actor and branch.startswith("mw/") and (LANE_ID.fullmatch(task) or SCOPE_ID.fullmatch(task)):
             binding = task_binding(d, task)
             if binding and binding["agent"] == actor:
                 assignment = dict(binding, task=task)
@@ -810,7 +934,7 @@ def do_verify(p):
                      else f"on {fails_at[:12]} it fails on setup, not on an assertion: {base_run['line']}")
     receipt = {
         "schema": 1, "repo": rid, "name": name, "kind": p["kind"], "gate": p["gate"], "scope": p["scope"],
-        "run_id": stem, "rerun_of": p.get("rerun_of"),
+        "run_id": stem, "rerun_of": p.get("rerun_of"), "runtime_goal": runtime,
         "by": actor, "assignment": assignment,
         "verdict": verdict, "head": before["head"], "clean": before["clean"], "tree_digest": before["digest"],
         "argv": argv, "cwd": cwd, "root": before["root"], "checkout": checkout, "exit": exit_code, "error": error,
@@ -1146,7 +1270,7 @@ def check_brief(file):
         problems.append(f"base {front['base']} is not a commit in {where}")
     parent_path = parent_of(file, front)
     try:
-        crits, parent_sections, version = brief_requirements(file, front, sections)
+        crits, parent_sections, version, required = brief_requirements(file, front, sections)
     except CriterionError as e:
         print(f"FAIL: {file}: {e}")
         return None
@@ -1186,6 +1310,8 @@ def check_brief(file):
     print(f"OK {file} ({bid} r{rnd}, {len(crits)} criteria)")
     for aid, ask in crits.items():
         print(f"  {aid}: {proof_description(ask)}")
+    for key, parent in required.items():
+        print(f"  parent {key}: {proof_description(parent, all_required=key.startswith('D'))}")
     return version
 
 
@@ -1195,11 +1321,12 @@ def cmd_check_brief(a):
 
 # ---------------------------------------------------------------- check-handback (§10.2)
 
-def proof_description(ask):
+def proof_description(ask, *, all_required=False):
     if ask["proof"] != "receipt":
         return ask["proof"]
     options = [str(cmd) for cmd in ask["commands"]] + ["gate." + n for n in ask["gates"]]
-    return " or ".join(f"`{opt}`" for opt in options) or "receipt (no command specified)"
+    joiner = " and " if all_required else " or "
+    return joiner.join(f"`{opt}`" for opt in options) or ("no command specified" if all_required else "receipt (no command specified)")
 
 
 def proof_mismatch(r, ask, gates):
@@ -1266,7 +1393,7 @@ def handback_problems(path, brief_path=None, evidence=None, takeover=None):
     if git_code(wt, "merge-base", "--is-ancestor", base, head) != 0:
         problems.append(f"base {base[:12]} is not an ancestor of head {head[:12]}")
 
-    asks, _, version = brief_requirements(brief_path, bfront, bsections)
+    asks, _, version, _ = brief_requirements(brief_path, bfront, bsections)
     binding = task_binding(repo_of_file(brief_path)[1], bfront["id"])
     if binding and binding.get("requirements") != version:
         problems.append("requirements changed since assignment; review the brief in a new round")
@@ -1477,7 +1604,7 @@ def accepted_evidence(row, brief, *, archived, parent=None):
     try:
         path = str(brief)
         documents[path] = evidence_text(path, files)
-        version = brief_requirements(brief, *parse_form(documents[path]), parent=parent)[2]
+        version = brief_requirements(brief, *parse_form(documents[path]), parent=parent, historical=True)[2]
         if version != evidence.get("requirements"):
             return "requirements changed or not versioned; reassess in a new round", documents
         for path in expected - {str(brief), row["handback"]}:
@@ -1489,7 +1616,7 @@ def accepted_evidence(row, brief, *, archived, parent=None):
             why = receipt_problems(json.loads(evidence_text(path, receipts)), row["head"], accepted=archived,
                                    proof_repo=row["repo"])
             if why:
-                return f"receipt {path}: " + "; ".join(why), documents
+                return f"receipt {path}: " + "; ".join(why) + "; reassess the lane in a new round", documents
         path = row["handback"]
         documents[path] = evidence_text(path, files)
     except (OSError, ValueError) as e:
@@ -1614,10 +1741,15 @@ def goal_state(goal_path, *, delivery=False):
         lanes.append(lane)
     state["lanes"] = lanes
 
+    runtime = runtime_context(gid, rows)
+
     def proof_for(command, gate=None):
         reason = ""
         for path, r in reversed(tip_receipts):
             if not command.matches(r) or (gate and (r.get("gate") or {}).get("name") != gate):
+                continue
+            if command.kind == "runtime" and r.get("runtime_goal") != runtime:
+                reason = f": rerun runtime on {branch} after integration"
                 continue
             issues = receipt_problems(r, tip, proof_repo=rid, history=tip_receipts)
             if not issues:
@@ -2411,7 +2543,7 @@ def draft_handback(brief, front, sections, head, text, proofs):
             or repo_id_at(wt) != rid or git(wt, "status", "--porcelain")
             or git_try(wt, "symbolic-ref", "--short", "HEAD") != front["branch"]):
         die("need the current brief and a clean worktree on its branch", BLOCKED)
-    asks, _, version = brief_requirements(brief, front, sections)
+    asks, _, version, _ = brief_requirements(brief, front, sections)
     actor = os.environ.get("PASEO_AGENT_ID")
     binding = task_binding(d, task)
     if binding and (binding["agent"] != actor or str(binding["round"]) != front["round"]
@@ -2464,7 +2596,12 @@ def cmd_new(a):
         die("use --auto and --proof only with mw new handback BRIEF --auto")
     if a.what == "goal":
         rid, d, checkout = here_repo()
-        conf = config_at(checkout, "HEAD")
+        head = sha(checkout, "HEAD")
+        conf = config_at(checkout, head)
+        inventory = verification_inventory(checkout, head)
+        hints = [f"mw verify-plan --at {head}", "mw-verify", *inventory["verify"]]
+        if inventory["models"] or inventory["formal"]:
+            hints += ["mw-formal-verify if relevant", *inventory["formal"]]
         nums = [int(re.sub(r"\D", "", p.stem) or 0) for p in (d / "goals").glob("G*.md")]
         n = max(nums, default=0) + 1
         while True:  # O_EXCL: two Supervisors of one repository never take the same number
@@ -2473,6 +2610,7 @@ def cmd_new(a):
             text = fill("goal.md", {"id": gid, "repo": rid, "status": "open",
                                     "supervisor": os.environ.get("PASEO_AGENT_ID", "<agent id>"),
                                     "base": conf.get("base", "<base branch>"), "branch": f"mw/{gid}"})
+            text = text.replace("<verification-hints>", "; ".join(hints))
             text = text.replace("# G07 · <repo> · <YYYY-MM-DD>",
                                 f"# {gid} · {rid} · {datetime.date.today().isoformat()}")
             try:
@@ -2512,7 +2650,7 @@ def cmd_new(a):
         if a.auto:
             text = draft_handback(a.id, bfront, bsections, head, text, a.proof)
         else:
-            asks = criteria(bsections.get("done when", []), "A", repo_of_file(a.id)[2])
+            asks = criteria(bsections.get("done when", []), "A", repo_of_file(a.id)[2], pinned=True)
             lines = "\n".join(f"- {aid}: not_checked — " for aid in sorted(asks, key=lambda x: int(x[1:])))
             text = re.sub(r"(## Criteria\n)(?:- A\d+:[^\n]*\n)+", lambda m: m.group(1) + lines + "\n", text)
         path = Path(bfront.get("handback", ""))
@@ -3024,6 +3162,11 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="mw", description=__doc__.split("\n\n")[0])
     p.add_argument("-C", dest="chdir", help="run as if started in this directory (a worktree)")
     sub = p.add_subparsers(dest="cmd", required=True)
+    method = sub.add_parser("method", help="list role-specific methods or read one guide and its principles")
+    method.add_argument("topic", nargs="?")
+    plan = sub.add_parser("verify-plan", help="inspect a committed tree without registration or execution")
+    plan.add_argument("--at", default="HEAD")
+    plan.add_argument("--draft", choices=sorted(GUIDES), help="print a proposal only; never write to the repository")
     v = sub.add_parser("verify", help="run a check and write a receipt bound to the code it ran on")
     v.add_argument("--name")
     v.add_argument("--kind", choices=PROOF_KINDS, default="test")
@@ -3119,7 +3262,8 @@ def main(argv=None):
             os.chdir(a.chdir)
         except OSError as e:
             die(f"-C {a.chdir}: {e.strerror}")
-    return {"verify": cmd_verify, "recheck": cmd_recheck, "delta": cmd_delta, "check-brief": cmd_check_brief,
+    return {"method": cmd_method, "verify-plan": cmd_verify_plan,
+            "verify": cmd_verify, "recheck": cmd_recheck, "delta": cmd_delta, "check-brief": cmd_check_brief,
             "check-handback": cmd_check_handback, "read-review": cmd_read_review, "check-goal": cmd_check_goal,
             "accept": cmd_accept,
             "wt-check": cmd_wt_check, "status": cmd_status, "new": cmd_new, "halt": cmd_halt, "push": cmd_push,

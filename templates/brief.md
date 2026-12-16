@@ -18,6 +18,8 @@ handback: <absolute path>/lanes/G07-a/handback-r1.md
      Put the complete command inside the backticks, including paths and flags. Prose outside them is not matched.
      Use `mw verify --kind runtime -- <command>` or `mw verify --kind test --fails-at <full-base-sha> -- <command>`
      to require those receipt fields. Replace placeholders. No other wrapper flags; specify named gates separately.
+     Use a full commit ID, never a branch. Put notes outside the proof. Check served parent commands in `mw check-brief`.
+     A gate proof stands alone. For read evidence after the dash use `path:line`, not a command.
      Multiple commands on one receipt A# are alternatives. Give each required command its own A#.
      After binding, change criteria only in a new round. A scope copies each parent MUST HOLD line verbatim. -->
 ## MUST HOLD (with source)

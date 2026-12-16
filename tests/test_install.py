@@ -135,7 +135,7 @@ class Install(unittest.TestCase):
         self.assertEqual(os.readlink(self.mw / "kit"), str(KIT))
         self.assertEqual(os.readlink(self.home / ".local" / "bin" / "mw"), str(KIT / "tools" / "mw"))
         self.assertEqual(os.readlink(self.pi / "extensions" / "mw-guard.ts"), str(KIT / "extensions" / "mw-guard.ts"))
-        for skill in ("mw-goal", "mw-recover", "mw-adopt-repo", "mw-method"):
+        for skill in ("mw-goal", "mw-recover", "mw-adopt-repo", "mw-method", "mw-verify", "mw-formal-verify"):
             self.assertEqual(os.readlink(self.home / ".agents" / "skills" / skill), str(KIT / "skills" / skill))
         backups = list((self.mw / "backups").iterdir())
         self.assertEqual(len(backups), 1)
@@ -293,6 +293,8 @@ exit 0
         self.assertEqual(os.readlink(room / "extensions" / "other.ts"), str(self.pi / "extensions" / "other.ts"))
         self.assertEqual(os.readlink(room / "skills" / "mw-goal"), str(KIT / "skills" / "mw-goal"))
         self.assertTrue((room / "skills" / "mw-method" / "references" / "bugfix.md").is_file())
+        for skill in ("mw-verify", "mw-formal-verify"):
+            self.assertTrue((room / "skills" / skill / "SKILL.md").is_file())
         self.assertEqual(os.readlink(lab / "bin" / "mw"), str(KIT / "tools" / "mw"))
         lab_cfg = json.loads((lab / "paseo" / "config.json").read_text())
         peer = lab_cfg["agents"]["providers"]["mw-peer"]

@@ -1,6 +1,6 @@
 ---
 name: mw-adopt-repo
-description: Use when a repository joins mingwei - before its first goal - to take stock of its checks with read-only commands and to draft its .mingwei.json, paseo.json and AGENTS.md block for the Owner to approve. A Supervisor writes no repository files, so give the drafting to a Lead lane or do it in the Owner's own session.
+description: Before the first goal, inventory a repository and propose the three adoption files in the Owner's session. Never enroll from a Supervisor or automatically on entry.
 ---
 
 # Adopting a repository
@@ -10,18 +10,18 @@ means (P7): they are drafts until the Owner approves them.
 
 ## 1. Take stock, read only
 
-Run only commands that change nothing, and write down what each showed:
+Run `mw verify-plan` on the intended base before registration. It reads committed names and gates, not results. Inspect the underlying files; record what is unknown:
 - The commands that build, test and lint (`package.json` scripts, `Makefile`, `justfile`), and which of them pass
   on the base branch now.
 - Types: TypeScript `strict`, `noUncheckedIndexedAccess`; count of `as any`, `@ts-ignore`, `@ts-expect-error`.
 - Lint: the config, custom rules, import-boundary rules (module boundaries, dependency-cruiser), dead code and
   dead export tools. Count suppressions: `rg -c 'eslint-disable|oxlint-disable|biome-ignore|# noqa|# type: ignore'`.
 - CI workflows and git hooks; which checks they run.
-- Find the repository's user-journey runner (e2e, Playwright or scripts). Record its clean start, seed, isolated
-  ports and data, how to check the running build SHA, and cleanup limited to that stack. Propose controls for a
-  known defect, a correct build and missing dependencies. Look for per-case input, expected and actual results,
-  counts and skips. A zero-case run or wrong build proves nothing; record gaps under Not enforced.
-- Formal models or property tests; snapshot or golden files; allowlist files a check skips over.
+- Use skill `mw-verify` to review the runner, setup, serving build, isolated data, case counts, controls and cleanup.
+  If a reusable guide is missing, `mw verify-plan --draft verify` prints a proposal. Record gaps under Not enforced.
+- Check models, property tests, snapshots and allowlists. Use skill `mw-formal-verify` for an existing proof or a
+  high-risk transition property. Consider `mw verify-plan --draft formal` only if justified. Reuse existing guides;
+  present optional drafts separately. No installs, automatic gates or product writes during discovery.
 
 ## 2. Draft `.mingwei.json`
 
@@ -50,9 +50,9 @@ stock-taking above: rules nothing checks yet), Stack.
 
 ## 5. Ask, then commit
 
-- Show the Owner the three diffs and the stock-taking in one decision-needed. Name the checks that are missing and
+- Show the Owner the three diffs, optional guides and inventory in one decision-needed. Name the checks that are missing and
   what adding each would cost; adding or turning on a check is the Owner's call (P7).
-- With the Owner's yes, commit the three files on the base branch, then `paseo.json` takes effect for new
+- With explicit approval, commit only approved files on the base branch. `paseo.json` takes effect for new
   worktrees. Run `mw doctor` and `mw verify --gate quick` in the main checkout.
 - Write `trust level: 0` and the date at the top of `~/.mingwei/repos/<repo_id>/grants.md`. The repository starts at
   level 0 whatever level other repositories reached.

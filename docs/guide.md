@@ -33,7 +33,7 @@ Bộ cài sao lưu vào `~/.mingwei/backups/`. `./install rollback` hoàn tác *
 |---|---|---|
 | CLI `mw` | `~/.local/bin/mw` | symlink tới `tools/mw` |
 | `mw-guard` (chặn lệnh theo vai) | `~/.pi/agent/extensions/mw-guard.ts` | symlink; chỉ tác động agent có `MW_ROLE`, phiên pi thường của bạn không bị đụng |
-| Skill `mw-adopt-repo`, `mw-goal`, `mw-recover`, `mw-method` | `~/.agents/skills/` | symlink; `mw-method` có sau khi cài bản D6 |
+| Skill `mw-adopt-repo`, `mw-goal`, `mw-recover`, `mw-method`, `mw-verify`, `mw-formal-verify` | `~/.agents/skills/` | symlink; skill mới cần chạy lại bộ cài |
 | Provider `mw-<vai>` và profile `mw-*` | `~/.paseo/config.json` | profile là thứ bạn chọn khi tạo agent |
 | Prompt của từng vai | `~/workspace/mingwei/build/<vai>.md` | dựng từ `contract/` + `roles/` lúc `install apply` |
 | Dữ liệu: goal, brief, receipt… | `~/.mingwei/repos/<repo_id>/` | nằm ngoài repo nên còn nguyên khi worktree bị dọn |
@@ -46,7 +46,7 @@ Bộ cài sao lưu vào `~/.mingwei/backups/`. `./install rollback` hoàn tác *
 
 ## 2. Đưa một repo vào mingwei (mỗi repo một lần)
 
-**Có, mỗi repo cần chuẩn bị một lần.** Chưa chuẩn bị thì `mw` từ chối chạy:
+**Có, mỗi repo cần chuẩn bị một lần.** `mw verify-plan` kiểm kê commit trước khi đăng ký; `mw method` chỉ đọc kit. Mở repo không tạo file, chạy test hay cài công cụ. Xem [thời điểm dùng và cách bảo trì hai skill kiểm chứng](methods.md). Chưa chuẩn bị thì các lệnh cần `repo_id` từ chối chạy:
 
 ```text
 mw: ~/vector/vector-hub-web: no repo_id in .mingwei.json at HEAD; commit one first (skill mw-adopt-repo).
@@ -69,8 +69,7 @@ Mẫu: `templates/repo/`. Bạn không cần tự viết; skill `mw-adopt-repo` 
 2. **Mở một agent thường** trong repo: trong app, tạo agent với provider pi mặc định, **không** chọn profile `mw-*`
    (Supervisor bị cấm ghi file của repo). Nói:
    > Dùng skill mw-adopt-repo để đưa repo này vào mingwei.
-3. Agent **chỉ đọc** để kiểm kê (lệnh build/test/lint nào có và đang qua, TypeScript `strict`, số `as any`, CI, hook,
-   e2e), rồi soạn nháp ba file và hỏi bạn **một lần**, kèm diff. Cần xem kỹ:
+3. Agent **chỉ đọc** bằng `mw verify-plan` để tìm đầu mối rồi đối chiếu các tệp thực tế. Chưa chạy không có nghĩa đã qua. Agent soạn nháp ba file, đề xuất riêng hướng dẫn kiểm chứng nếu cần và hỏi bạn **một lần**, kèm diff. Cần xem kỹ:
    - `gate.quick` và `gate.full` phải là lệnh có thật và **đang qua** trên base; không hẹp hơn CI;
    - `protected`: đường dẫn migration/schema (P1), auth (P2), API công khai (P3);
    - dải cổng trong `paseo.json` không trùng app khác.

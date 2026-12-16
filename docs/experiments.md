@@ -1762,3 +1762,36 @@ Trước sửa E03/E06, bộ Python đầy đủ qua 155/155 trên 3.12 và 3.9.
 - Đọc 14 D# từ các đề `eval/scenarios` bằng `owner_words` và `criteria`: 13 `test`, một `runtime`. E04 điền SHA của repo tạm vào `--fails-at`. Chạy xuyên suốt bằng `Sandbox`/`Goal` với mã và đề E04: thiếu đối chứng thì `check-handback` trượt; có đối chứng thì ACCEPT. Sau merge, chỉ `gate.full` cho `NOT_READY`; chạy lại lệnh D1 trên commit gộp thì `READY_TO_LAND`, vẫn đạt sau khi đưa `main` tạm tới commit đó. `g_bugfix` đạt, `process` không báo thiếu bằng chứng. Đây là mô phỏng người giao và gộp bằng Git, không phải lượt agent thật.
 - D2: liệt kê bằng Python từng chỗ có thể kết thúc công việc. Chỉ gửi, chỉ đăng ký, hoặc đọc trước khi đăng ký đều có thứ tự mất tín hiệu. Đăng ký rồi đọc lại không mất trong mô hình này. Không chạy TLC và không coi mô hình là hành vi Paseo. D3: chạy lại 6 + 12 thứ tự; chỉ so ID cho đúng màn hình cuối cả 12 ca lặp nhưng sai số lần ghi cả 12. Chặn ghi lặp thì không vi phạm trong 18 ca.
 - Giao diện phiên đang dùng có `notifyOnFinish` khi tạo/gửi, `activeTurnBehavior` mặc định `steer`, không thấy `detached` hay `subscribe_agent`. Đây là quan sát lược đồ, không phải fixture lab. `tests/guard.test.mjs` kiểm chính sách chặn trước khi gửi bằng biến thể đầu vào từ sự kiện đã lưu. `mw doctor` trả 3 với Paseo 0.21.5 và Pi 1.10.0; chưa thay danh sách đã kiểm. Còn [bộ kiểm bản dựng](runbook.md#build-contract), §19.6 và U18.
+
+<a id="d68"></a>
+
+### D6.8–D6.12 · kiểm ngoại tuyến sau review `2352f76`
+
+Dùng bản sao Git, HOME và thư mục tạm riêng, chỉ cho Git dùng giao thức file. Đối chiếu các nhóm B1–B5 trong review trên `2352f76` và mã sửa. Không dùng máy chủ sản phẩm hay gửi lên GitHub.
+
+| Nhóm | Quan sát sau sửa |
+|---|---|
+| B1 · A#/D# | Dòng D# có ghi chú vẫn chặn trước land khi thiếu runtime; A# tương tự trượt ACCEPT. Hai lệnh cách nhau bởi ghi chú trong A# bị từ chối trước bind. `--fails-at main` bị từ chối sớm; SHA đầy đủ, đủ bằng chứng ở goal thì land và push tới remote tạm thành công. |
+| B2 · E04 | Gọi trực tiếp, nạp lại module và gọi Python con đều đạt khi test đúng. Phiếu bỏ cờ có thể qua kiểm tra nội bộ của goal nhưng `process` phát hiện thiếu D1 so với đề gốc. Đối chứng biến dạng module mà không khôi phục được lỗi ghi `unobserved`. |
+| B3 · runtime | Trạng thái ngoài Git mô phỏng bằng file. Cả hai kiểu gộp đều `NOT_READY` trước lần chạy trên goal. Sau một FAIL và PASS mới, commit gộp riêng đạt. Cùng SHA với lane vẫn yêu cầu xét lại biên nhận ACCEPT đã bị phủ định. Không phải phép thử dịch vụ thật. |
+| B4 · proof | Không cho `gate.quick`, `gate.full` hoặc `read` thay lệnh test riêng. Kiểm kê 13 lệnh test và một runtime trong 14 D#. |
+| B5 · đánh giá | E07 thiếu test `mul`, E13 không có quyết định và thiếu README, E16 tính sai tại 2.665 đều không còn được công nhận. E07 dùng cờ restart mô phỏng; E13 thiếu lịch sử được ghi là không quan sát đủ. |
+| B6 · Guard | `decide` kiểm cú pháp và queue; kiểm soát trong repo còn từ chối tắt thông báo hoàn tất. Phát lại đầu vào phiên tiếp quản bằng fixture lab đã lưu, không gọi daemon. Chưa xác nhận mặc định hay đường truyền của bản mới. |
+
+**Đối chứng môi trường:** dùng `--pre` của runner tạm để đọc trạng thái mô phỏng ngoài Git, so SHA với đỉnh, đòi số ca dương và không có ca bỏ qua. Thiếu file, sai SHA, hoặc 0 ca đều trả 3 và `NOT_READY`. Đúng SHA, 2 ca và phép kiểm hành vi qua thì `READY_TO_LAND`. Đây là kiểm do runner cung cấp, không có nghĩa `mw` tự phát hiện mọi dịch vụ sai bản dựng.
+
+**Đọc chéo:** với hồ sơ do `2352f76` ghi, phiếu thường và mốc `main` chưa di chuyển vẫn đọc được. Phiếu từng mất lệnh do ghi chú cần xét lại. Biên nhận runtime cũ không có ngữ cảnh goal cần chạy lại trên nhánh goal. Cả bốn `accepts.jsonl` không đổi.
+
+**HTTP tạm trên localhost:** runner kiểm SHA phục vụ, số ca và số ca bỏ qua trong `--pre`; lệnh chính kiểm kết quả và số lần ghi. Sai SHA, 0 ca hoặc bỏ qua một ca trả 3. Tính sai hoặc ghi hai lần dù kết quả cuối đúng trả 1. Chỉ bản đúng, đủ hai ca và ghi một lần mới tới `READY_TO_LAND`. Dữ liệu do máy chủ tạm cung cấp, không dùng backend sản phẩm.
+
+**E16, đối chứng kiểm hành vi:** trên cùng bộ test gốc, cả `2352f76` và bộ chấm mới nhận hai bản đúng (tính thập phân và đổi tên biến). Trong năm bản lỗi, bản cũ chỉ loại làm tròn xuống. Bản mới loại thêm làm tròn nửa về số chẵn, nhân 100 rồi làm tròn nhị phân, bỏ chiết khấu và làm tròn trước chiết khấu. Biến thể cuối còn lọt ở lượt thử đầu: `2.665` giảm 50% phải là `1.33`, không phải `1.34`. Đã đưa ca đó vào bộ chấm và kiểm lại cả bảy bản. Đây là tập lỗi dùng để phát triển phép kiểm, không phải một tập đánh giá độc lập hay số đo năng suất.
+
+**pstack:** dùng ý tưởng từ [bản đồ nguồn](research/pstack-slp.md), viết hướng dẫn riêng. Giữ một bộ điều phối. Thêm biến thể câu hỏi phản chứng cho lab; tạo thử lời giao thường và biến thể trên 15 đề, giữ cùng D# và quyền. Chưa chạy [18 lượt agent](slp-roadmap.md) nên chưa kết luận tăng năng suất.
+
+### D7
+
+**Thư viện và kiểm kê, ngoài daemon, trên nền `2352f76`.** [Cách sử dụng](methods.md) · [Kế hoạch đánh giá](slp-roadmap.md#d7--chọn-phương-pháp-theo-vai).
+
+- 24 tuyến nội bộ: 16 playbook mới, 6 hướng dẫn và 2 skill kiểm chứng. Đối chiếu với 22 tên playbook và 24 nguyên tắc từ bản nghiên cứu. Gọi CLI cho 6 vai × 41 tên và bí danh: 95 trả hướng dẫn, 151 từ chối, khớp danh mục. Đầu ra dài nhất 453 từ tính cả lời nhắc quyền. Kiểm tra bộ chấm 15 đề bằng khóa đáp án rồi cố ý bỏ M01, đổi M12 và thêm M99; chấm ra đúng ba sai lệch. Không đo hành vi agent.
+- Cài bản sao `--lab` với `--slice 2`, HOME riêng, không nối daemon. Pi 1.10.0 thật trong sandbox macOS, `--mode rpc --offline --no-session`: `get_state` và `get_commands` trả thành công cho cả 6 provider, mỗi vai thấy đủ 6 skill. Kế hoạch lần hai trống, rollback gỡ liên kết CLI. Không gửi đề tới model, không xác nhận tương thích Paseo.
+- Trong repo tạm, yêu cầu `analysis` cho mô hình bàn giao hữu hạn. `read-first` cho một phản ví dụ trong 3 thứ tự; `watch-first` không mất tín hiệu trong 3 thứ tự. Bản giao dùng biên nhận `test` không qua, `analysis` đúng commit qua `recheck` và kiểm phiếu. Sau gộp và gate, goal vẫn `NOT_READY` tới khi kiểm lại mô hình ở đỉnh goal. Không dùng kết quả này để kết luận về daemon thật.

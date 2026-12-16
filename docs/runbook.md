@@ -11,7 +11,7 @@ Cách dùng kit hằng ngày và xử lý sự cố. Mới dùng thì đọc `gu
 1. Trong thư mục kit, chạy `./install plan` để xem sẽ đổi gì, rồi `./install apply`, rồi `./install verify`.
    Installer tạo `~/.mingwei` và phòng pi, thêm provider `mw-*` và profile vào `~/.paseo/config.json`, cài skill
    `mw-*`, sao lưu trước khi sửa. `./install rollback` hoàn tác lần cài gần nhất (`system-design.md` §19.2).
-2. Chuẩn bị mỗi repo đích (skill `mw-adopt-repo` soạn nháp từ `templates/repo/`). Ba file sau được commit ở nhánh
+2. Chuẩn bị mỗi repo đích (skill `mw-adopt-repo` soạn nháp từ `templates/repo/`). Xem [kiểm kê và chọn phương pháp](methods.md) trước khi bổ sung hướng dẫn kiểm thử hay mô hình. Ba file sau được commit ở nhánh
    base; đổi chúng là phanh P7 nên bạn duyệt:
    - `.mingwei.json`: `repo_id`, `base`, `gate.quick`, `gate.full`, đường bảo vệ (§15.2);
    - `paseo.json`: service, cổng, setup, teardown (§15.3);
@@ -140,6 +140,10 @@ Trước khi giao, bảo đảm mọi vai dùng cùng bản `mw`. Chạy `mw che
 - A2 Kiểm trên ứng dụng đang chạy — `mw verify --kind runtime -- <lệnh-kiểm>` (serves D1; proof: receipt)
 ```
 
+Đọc cả các dòng `parent D…` của `check-brief` và so với lời giao. Dùng một dấu gạch ngoài đoạn mã để mở phần lệnh; đưa ghi chú có backtick sang phần khác. Tách gate và lệnh hành vi thành hai A#. Phiếu mới dùng `--fails-at` với tên nhánh hoặc SHA ngắn sẽ bị từ chối và gợi ý SHA đầy đủ. Lệnh `mw verify` chạy riêng không bị hạn chế này.
+
+Với D# `--kind runtime`, chạy lại trên nhánh goal sau gộp, kể cả fast-forward. Xác nhận phiên bản đang phục vụ, dữ liệu, số ca chạy và ca bỏ qua theo [hướng dẫn hành trình](../skills/mw-method/references/journey.md). Chỉ có nhãn runtime không xác nhận được trạng thái ứng dụng. Nếu FAIL phủ định bằng chứng A# đã nhận, PASS mới không tự sửa ACCEPT cũ; giữ cả hai log, đối chiếu lane và vòng bị nêu trước khi xét lại.
+
 Nếu `check-goal` báo phiên bản yêu cầu cũ, giữ nguyên `accepts.jsonl`, phiếu và biên nhận. Dừng giao, thống nhất cách xét lại với người giao và mở vòng mới theo quy trình hiện có. Không xóa cờ để làm xanh. Khi phải quay lại CLI cũ, dừng các goal phụ thuộc cờ: CLI cũ không kiểm chúng. Không xem việc đổi liên kết cài đặt là cách phục hồi bằng chứng.
 
 ## 7. Nâng Paseo hoặc pi
@@ -185,7 +189,7 @@ Trong **phiên do lab mở**, ghi ngày, mã bản dựng hoặc nguồn cài, `
 | Chuyển chủ | Với giao diện mới, **chỉ trong thử nghiệm tương thích**: xác nhận đúng đích, đăng ký rồi đọc lại trạng thái, hoạt động và phiếu. Cho Lead kết thúc trước, giữa và sau hai bước. Kiểm cả chủ cũ, sai vòng/server/goal và STOP. Nếu không chứng minh giữ được con khi archive, chưa dọn. |
 | Phục hồi | Đối chiếu lại sau restart, khi STOP cắt ngang, khi có hơn 20 phiên, phiên nền và trang thiếu. Không thay writer nếu chưa kiểm được đủ ID. |
 
-Guard hiện từ chối đổi đăng ký và tùy chọn `detached`/`subscribe`. Không tắt Guard trong đội đang làm việc. Thông báo chỉ yêu cầu đọc lại trạng thái, không cấp quyền và không thay biên nhận. Xem [kiểm ngoại tuyến](experiments.md#d67).
+Guard hiện từ chối đổi đăng ký và tùy chọn `detached`/`subscribe`. Trong phiên repo được quản lý, không tắt thông báo bằng `notifyOnFinish: false` khi tạo hoặc nhắn agent. Vẫn phải kiểm định mặc định và đường nhận sau khi chuyển chủ trên đúng bản dựng. Không tắt Guard trong đội đang làm việc. Thông báo chỉ yêu cầu đọc lại trạng thái, không cấp quyền và không thay biên nhận. Xem [kiểm ngoại tuyến](experiments.md#d67).
 
 ### Cách ly tệp khi cài lab trên macOS
 

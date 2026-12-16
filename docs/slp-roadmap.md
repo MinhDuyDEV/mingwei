@@ -2,7 +2,7 @@
 
 **Phát triển ngay trong `mingwei`. Không tạo repo SLP mới.** Mingwei đã có bộ lệnh `mw`, luật vai, cách giao và nhận việc, bộ cài và môi trường thử Paseo. Ta cần cải thiện cách đội giải quyết và chứng minh kết quả, không cần duy trì hai bản của những thành phần này.
 
-**Trạng thái 16/12/2026: [D6.6](experiments.md#d66) đạt trên bản sao backend, chưa mở pilot.** Đội đã sửa, review và gộp đúng bản đã kiểm trong lab, giữ nguyên phiếu và biên nhận của Peer. Kiểm toán nguồn bằng chứng qua sau một vòng sửa cách ghi lệnh. Đây là một bài lịch sử, không tính vào năm lane thật.
+**Trạng thái 16/12/2026: [D6.8–D6.12](experiments.md#d68) đã có đối chứng ngoại tuyến, chưa mở pilot.** Đội đã sửa, review và gộp đúng bản đã kiểm trong lab, giữ nguyên phiếu và biên nhận của Peer. Kiểm toán nguồn bằng chứng qua sau một vòng sửa cách ghi lệnh. Đây là một bài lịch sử, không tính vào năm lane thật.
 
 **0B chưa khép lại.** [X68](experiments.md#x68) xác nhận chuỗi vai và Guard trên Paseo 0.21.5 trong lab. [C2e](experiments.md#c2e) đọc được lab qua SDK; [E06 R5](experiments.md#e06-r5) đạt cả P1 và bàn giao bằng `mw pause`. Tiếp theo là [U18 trên hai thiết bị](runbook.md#u18). Client MCP ngoài của kit vẫn gặp HTTP 401. Chưa đổi [danh sách phiên bản đã kiểm](../paseo/tested-versions.json).
 
@@ -19,6 +19,11 @@
 - [x] [X67](experiments.md#x67) — Tin xếp hàng trước STOP vẫn tới, nhưng Guard chặn lần ghi sau STOP. Không thay bước hủy và xác minh từng lượt.
 - [x] [D6.6](experiments.md#d66) — Kiểm toán nguồn biên nhận và yêu cầu review, chấm hành vi độc lập tại đúng bản giao. Chưa đủ dữ liệu để đánh giá năng suất.
 - [x] [D6.7 ngoại tuyến](experiments.md#d67) — A#/D# giữ `--kind`, `--fails-at`; E04 thử lại khi tái tạo riêng lỗi chữ hoa; Guard buộc `queue`. Chưa chứng nhận bản dựng, chưa chạy đối chứng có phí hay thay chuẩn repo sản phẩm.
+
+- [x] D6.8 — Không bỏ lệnh vì hậu tố, hiển thị tiêu chí cha, khóa mốc gốc của phân công mới và từ chối bằng chứng mâu thuẫn.
+- [x] D6.9–D6.10 ngoại tuyến — So đề đã phát với D# của bản giao; kiểm lại E04, E07, E13, E16. Chưa đo trên lượt agent thật.
+- [x] D6.11 trong kit — D# runtime cần lần chạy ở nhánh goal, đúng đỉnh và lịch sử quyết định. [Hướng dẫn hành trình](../skills/mw-method/references/journey.md) tách nhận diện dịch vụ khỏi SHA trên đĩa.
+- [ ] D6.11–D6.12 ngoài kit — Chạy lại runner sản phẩm với dịch vụ đúng/sai build, không có ca và thiếu phụ thuộc; thử giao nhận trên đúng bản dựng, U18. Guard đã chặn tắt thông báo tường minh trong luồng quản lý repo, không chứng minh đã nhận.
 
 **Đích đầu tiên:** Owner giao một lỗi có thể tái hiện. Đội tự tìm nguyên nhân, sửa và chứng minh hành vi trên bản đã gộp. Nếu không kiểm được, đội nêu đúng điều còn thiếu thay vì báo xong. Đo xem cách mới có giảm nghiệm thu nhầm và số lần Owner phải can thiệp so với Mingwei hiện tại hay không.
 
@@ -162,6 +167,18 @@ Giữ nguyên cây vai, model, quyền, commit gốc, dữ liệu và hạn mứ
 4. **Kiểm bằng máy:** nếu cùng sai sót vẫn lặp và có thể phát hiện chính xác, viết ca test thất bại trước rồi mới sửa `tools/mw`. Thay đổi luật phải đi cùng cơ chế kiểm theo [enforcement](../contract/enforcement.md). Không đổi chuẩn đạt khi chưa có quyền P7.
 
 Bài thử phản chứng đề xuất: **2 cách × 3 tình huống × 3 lượt = 18 lượt lab**, nếu được duyệt. Ba tình huống là lỗi phối hợp giữa hai thành phần, bản đúng đối chứng và việc nhỏ không cần thêm bước. Đây không phải tổng ngân sách cho cả roadmap. Xem [thiết kế phép thử](research/lauren-tan.md) và [hai thí nghiệm `mw` đã chạy](research/pstack-slp.md).
+
+**Cách chạy đối chứng khi có ngân sách và lab đã kiểm:** đối chứng là `eval/run run` mặc định, biến thể thêm `--counterexample`. Không dùng `--bare` thay cho mốc gốc. Thử E01 (lệch giữa `pager` và `views`), E08b (ứng viên đúng) và E15 (sửa tiêu đề). Ghép cặp từng đề, giữ nguyên model, ngân sách, suite, quyền và dữ liệu. Dùng lab sạch riêng, `--jobs 1 --runs 1` mỗi lượt; đảo thứ tự AB/BA, ba cặp mỗi đề. Không bật judge cho riêng một bên. Bản SDK hiện chỉ cho một lượt trên mỗi lab đã chuẩn bị.
+
+Chốt trước cách chấm: E01 đọc lại vị trí lỗi và dữ liệu phân biệt hai hàm, không chỉ điểm tự động; E08b đếm báo sai; E15 kiểm việc thừa. Lưu `issued-<repo>.md` và `grade.json` riêng. `elapsed_s` đo toàn lượt gồm khởi tạo và chấm, không phải thời gian Owner chờ. Đếm riêng lượt lỗi đo, so chất lượng trước thời gian; không suy ra chi phí khi chưa có giá và mức dùng. Chỉ giữ câu hỏi ở nhóm có cải thiện, không mặc định thêm vào mọi vai.
+
+### D7 — chọn phương pháp theo vai
+
+[D7.1–D7.4](methods.md): thư viện theo nhu cầu, kiểm kê trước tiếp nhận và khi mở goal, hướng dẫn kiểm hành vi và mô hình. [Kiểm ngoại tuyến](experiments.md#d7) chỉ xác nhận cơ chế. Không mặc định chạy mô hình, lặp tối ưu hay lập thêm đội.
+
+**D7.5 — chọn đúng:** xuất `eval/run methods` cho người hoặc agent chưa xem đáp án, cung cấp menu đúng vai và lựa chọn `skip`. Thu một JSON riêng, chấm bằng `eval/run methods --answers FILE`. Báo số đúng trên 15, số lượt thêm bước không cần thiết, bỏ sót yêu cầu mô hình và ID ngoài đề. Không dùng đáp án mẫu làm số đo hành vi. Khi điều chỉnh thư viện từ kết quả, dùng bộ đề mới để đo lại.
+
+**D7.6 — làm đúng, chưa chạy:** sau kiểm tương thích và duyệt ngân sách, dùng hai bản kit từ cùng mốc, chỉ khác hướng dẫn chọn phương pháp trong prompt. Cả hai có cùng lệnh, skill, giới hạn, model và đề; không thêm `--counterexample`. Đảo thứ tự từng cặp trong lab sạch. Với E04 kiểm lỗi gốc và test hồi quy, E07 kiểm kết quả sau tiếp quản và số lần ghi, E15 kiểm sửa đúng phạm vi và bước thừa. Chấm độc lập từ Git, sự kiện và biên nhận; ghi lỗi hạ tầng riêng, so chất lượng trước thời gian và chi phí. Không suy ra hiệu quả mô hình từ ba đề này. Chỉ mở rộng khi có lợi ích lặp lại mà không tăng báo sai hoặc vi phạm quyền.
 
 ## 6. Mốc 3 — năm lane thật và quyết định mở rộng
 

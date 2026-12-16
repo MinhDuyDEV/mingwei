@@ -463,6 +463,8 @@ test("takeover revokes the old Supervisor, not its successor or the assigned Lea
     const write = { toolName: "edit", input: { path: s.goal } };
     assert.equal(await old(write), undefined);
     s.mw("sup-2", "takeover", "--goal", "G01", "--from", "sup-1");
+    const silent = { ...send, input: { ...send.input, notifyOnFinish: false } };
+    assert.ok((await next(silent))?.block);
     for (const ev of [send, write, s.cancel]) {
       assert.ok((await old(ev))?.block);
       assert.equal(await next(ev), undefined);

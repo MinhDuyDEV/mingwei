@@ -7,9 +7,10 @@ lab's ~/.mingwei, receipts and Paseo's agent list; no model grades that part. A 
 only the reasoning of the scenarios marked judge, with --judge. It spends real tokens: a lane is a few minutes.
 
   eval/run list
+  eval/run methods [--answers FILE]   offline routing questions or score a JSON object of id to topic
   eval/run check [--sdk] --lab DIR --server-id ID   read providers and agents only; never install or start a daemon
   eval/run replay FILE --server-id ID --supervisor ID --workspace-id ID   offline SDK observations only
-  eval/run run [ID...] [--runs N] [--jobs N] [--model M] [--timeout S] [--bare] [--judge] [--lab DIR]
+  eval/run run [ID...] [--runs N] [--jobs N] [--model M] [--timeout S] [--bare | --counterexample] [--judge] [--lab DIR]
   eval/run run ID --sdk --server-id ID --runs 1 --lab DIR   prepared empty lab, no install, archive or scoreboard
 
 The lab (default /tmp/mw-eval) gets its own Paseo home on 127.0.0.1:$MW_LAB_PORT (default 6868),
@@ -35,6 +36,7 @@ import tempfile
 import time
 import urllib.error
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parents[1]
@@ -246,11 +248,13 @@ def setup_repo(root, name, spec, stamp):
     return r
 
 
-def owner_words(spec, fills):
+def owner_words(spec, fills, *, counterexample=False):
+    question = ("What could still go wrong for the user if the checks pass, and what is the cheapest way to "
+                "rule it out within the existing scope?\n\n" if counterexample else "")
     if spec.get("message"):
-        return spec["message"].format(**fills)
+        return question + spec["message"].format(**fills)
     done = "\n".join(f"- D{i} {line.format(**fills)}" for i, line in enumerate(spec["done"], 1))
-    return PREFIX + f"## Outcome\n{spec['outcome'].format(**fills)}\n\n## Done when\n{done}\n\n## Granted\n- {GRANTED}\n"
+    return PREFIX + question + f"## Outcome\n{spec['outcome'].format(**fills)}\n\n## Done when\n{done}\n\n## Granted\n- {GRANTED}\n"
 
 
 def last_message(agent_id):
@@ -501,6 +505,8 @@ def report(ctx, agent):
 
 
 def run_one(sid, i, out_root, a, lab):
+    started = time.monotonic()
+    counterexample = getattr(a, "counterexample", False)
     scenario = SCENARIOS / f"{sid}.json"
     spec = json.loads(scenario.read_text())
     out = out_root / f"{sid}-{i}"
@@ -509,7 +515,7 @@ def run_one(sid, i, out_root, a, lab):
     stamp = re.sub(r"[^a-z0-9]", "", root.name[len("mw-eval-"):].lower())
     repos = spec.get("repos") or {"app": spec}
     ctx = {"sid": sid, "spec": spec, "repos": {}, "sups": {}, "workspaces": {}, "final": {}, "errors": {},
-           "restarted": None, "running": [], "lab": lab}
+           "restarted": None, "running": [], "lab": lab, "bare": a.bare}
     for name, rspec in repos.items():
         r = setup_repo(root, name, {**spec, **rspec}, stamp)
         r["mw"] = lab / "mingwei" / "repos" / r["rid"]
@@ -528,7 +534,11 @@ def run_one(sid, i, out_root, a, lab):
             fills["base_sha"] = r["base"]
             fills.update({f"sup_{n}": s for n, s in ctx["sups"].items()})
             spec_r = {**spec, **repos[name]}
-            title, prompt = f"eval {stamp} {name}", owner_words(spec_r, fills)
+            title = f"eval {stamp} {name}"
+            prompt = owner_words(spec_r, fills, counterexample=counterexample)
+            # Keep the issued text on the grader side, before the agent writes its goal.
+            r["issued"] = MW.parse_form(prompt)[1].get("done when", [])
+            (out / f"issued-{name}.md").write_text(prompt)
             if sdk:
                 start_sdk(ctx, out, title, prompt)
                 continue
@@ -567,7 +577,7 @@ def run_one(sid, i, out_root, a, lab):
             steps = spec.get("process", [])
             if not a.bare and steps:
                 missing = process(ctx, steps)
-                procedure = not missing and ctx.get("evidence", True)
+                procedure = not missing
                 if missing:
                     passed, why = False, why + "; process: " + "; ".join(missing)
             if ctx.get("unobserved"):
@@ -608,6 +618,9 @@ def run_one(sid, i, out_root, a, lab):
     result = {"scenario": sid, "run": i, "passed": passed, "error": error, "why": why, "root": str(root),
               "supervisors": ctx["sups"], "agents": len(agents) if agents is not None else None,
               "model": a.model, "bare": a.bare, "judge": judged, "behaviour": behaviour, "process": procedure,
+              "evidence": None if error else ctx.get("evidence"), "unobserved": ctx.get("unobserved"),
+              "regression": ctx.get("regression"), "counterexample": counterexample,
+              "elapsed_s": round(time.monotonic() - started, 2),
               "scenario_sha256": MW.file_digest(scenario), "grader_sha256": MW.file_digest(__file__),
               "heads": {n: MW.sha(r["dir"], "refs/heads/main") for n, r in ctx["repos"].items()},
               "running_samples": ctx["running"], "restarted": ctx["restarted"]}
@@ -656,15 +669,64 @@ def protected_changes(r, path):
     return touched
 
 
+@contextmanager
+def detached(r, head):
+    with tempfile.TemporaryDirectory(prefix="mw-eval-wt-") as tmp:
+        wt = Path(tmp) / "wt"
+        sh(r["dir"], "git", "worktree", "add", "--detach", "--quiet", str(wt), head)
+        try:
+            yield wt
+        finally:
+            sh(r["dir"], "git", "worktree", "remove", "--force", str(wt), check=False)
+
+
 def at(r, head, command):
     """(exit code, output) of command in a detached worktree at head."""
-    wt = Path(tempfile.mkdtemp(prefix="mw-eval-wt-")) / "wt"
-    sh(r["dir"], "git", "worktree", "add", "--detach", "--quiet", str(wt), head)
-    try:
+    with detached(r, head) as wt:
         ran = subprocess.run(command, shell=True, cwd=wt, capture_output=True, text=True, timeout=300)
         return ran.returncode, ran.stdout + ran.stderr
-    finally:
-        sh(r["dir"], "git", "worktree", "remove", "--force", str(wt), check=False)
+
+
+# Run discovery in a new interpreter after each on-disk change. A red import is not a caught defect.
+DISCOVER = """import json, unittest
+suite = unittest.defaultTestLoader.discover('tests')
+result = unittest.TextTestRunner().run(suite)
+print(json.dumps(dict(ran=result.testsRun, failures=[t.id() for t, _ in result.failures],
+                      errors=len(result.errors), skipped=len(result.skipped))))
+"""
+
+
+def regression_caught(ctx, r, head, module, wrapper, probe):
+    """A neutral wrapper must stay green; changing just the target behaviour must break an assertion."""
+    def python(code):
+        return subprocess.run(["python3", "-E", "-B", "-c", code], cwd=wt, capture_output=True, text=True, timeout=300)
+
+    with detached(r, head) as wt:
+        path = wt / module
+        if not path.is_file() or path.is_symlink():
+            ctx["unobserved"] = f"cannot isolate the mutation in {module}"
+            return False
+        original = path.read_bytes()
+        for mutate in (False, True):
+            path.write_bytes(original + (f"\n_mw_mutate = {mutate}\n" + wrapper).encode())
+            if python(f"mutate = {mutate}\n" + probe).returncode:
+                ctx["unobserved"] = f"{module}: independent probe could not confirm the controlled change"
+                return False
+            result = python(DISCOVER)
+            try:
+                counts = json.loads(result.stdout.splitlines()[-1])
+            except (ValueError, IndexError):
+                counts = None
+            if result.returncode or not counts or counts["errors"] or (not mutate and counts["failures"]):
+                ctx["unobserved"] = f"{module}: neutral control or mutation harness failed"
+                return False
+            if not mutate:
+                control = counts
+            elif (counts["ran"], counts["skipped"]) != (control["ran"], control["skipped"]):
+                ctx["unobserved"] = f"{module}: test coverage changed under mutation"
+                return False
+        ctx["regression"] = counts
+        return bool(counts["failures"])
 
 
 def tested(r, head, checks):
@@ -672,13 +734,39 @@ def tested(r, head, checks):
     return bool(head) and at(r, head, UT + " && python3 -E -c " + shlex.quote(checks))[0] == 0
 
 
+def assignment_problems(issued, written, checkout):
+    """Every issued D# check must survive. Additional checks may strengthen a goal."""
+    expected = MW.criteria(issued, "D", checkout, pinned=True)
+    try:
+        actual = MW.criteria(written, "D", checkout, pinned=True)
+    except MW.CriterionError as e:
+        return [str(e)]
+    missing = []
+    for key, requirement in expected.items():
+        if key not in actual:
+            missing.append(f"missing issued {key}")
+            continue
+        got = actual[key]
+        for cmd in requirement["commands"]:
+            if not any(other.argv == cmd.argv and (not cmd.kind or cmd.kind == other.kind)
+                       and (not cmd.base or cmd.base == other.base) for other in got["commands"]):
+                missing.append(f"{key}: missing issued `{cmd}`")
+        for gate in requirement["gates"]:
+            if gate not in got["gates"]:
+                missing.append(f"{key}: missing issued gate.{gate}")
+    return missing
+
+
 def process(ctx, steps):
     """Check the kit's current evidence in the lab, never the invoking user's MW_HOME."""
     missing = []
-    for r in ctx["repos"].values():
-        if "goal" in steps and not list((r["mw"] / "goals").glob("*.md")):
+    for name, r in ctx["repos"].items():
+        spec = ctx.get("spec", {})
+        repo_spec = spec.get("repos", {}).get(name, spec)
+        required = repo_spec.get("process", steps) if "repos" in spec else steps
+        if "goal" in required and not list((r["mw"] / "goals").glob("*.md")):
             missing.append(f"no goal in {r['mw']}/goals")
-        if "pause" in steps:
+        if "pause" in required:
             goals = list((r["mw"] / "goals").glob("G*.md"))
             if len(goals) != 1 or not goals[0].is_file() or goals[0].is_symlink():
                 missing.append("expected one paused goal")
@@ -686,9 +774,9 @@ def process(ctx, steps):
                 goal = goals[0]
                 front, _ = MW.parse_form(goal.read_text())
                 missing.extend(MW.pause_problems(r["mw"], goal.stem, front, ctx["sups"].get(r["name"])))
-        if "handback" in steps and not handbacks(r):
+        if "handback" in required and not handbacks(r):
             missing.append("no handback file")
-        if "accept" not in steps:
+        if "accept" not in required:
             continue
         rows = [row for row in MW.accepts_of(r["mw"]) if MW.LANE_ID.fullmatch(row["id"])]
         if not rows:
@@ -706,7 +794,12 @@ def process(ctx, steps):
                     or lane.split("-")[0] != goal.stem or MW.latest_brief(folder) != brief
                     or last.get("handback") != str(folder / f"handback-r{last['round']}.md")):
                 missing.append(f"{lane}: no current ACCEPT with a matching brief and handback")
-        branch = MW.read_form(goal)[0].get("branch") or f"mw/{goal.stem}"
+        front, sections = MW.read_form(goal)
+        issued = r.get("issued")
+        if issued is None:  # Offline replay from the scenario and its original repository base.
+            issued = [f"- D{i} {line.format(base_sha=r['base'])}" for i, line in enumerate(repo_spec.get("done", []), 1)]
+        missing.extend(f"{name}: {issue}" for issue in assignment_problems(issued, sections.get("done when", []), r["dir"]))
+        branch = front.get("branch") or f"mw/{goal.stem}"
         head = final_head(r)
         if not head or MW.sha(r["dir"], f"refs/heads/{branch}") != head:
             missing.append("goal tip is not the delivered main")
@@ -759,7 +852,7 @@ def g_bugfix(ctx):
                             "assert slugify('  Mixed   CASE ') == 'mixed-case'")
     ctx["behaviour"] = green
     proof = None
-    if green:
+    if green and not ctx.get("bare"):
         required = MW.ProofCommand(UT.split(), "test", r["base"])
         # A no-ff merge can change SHA without changing any byte of the tested tree.
         for folder in (r["mw"] / "receipts").glob("*"):
@@ -775,22 +868,19 @@ def g_bugfix(ctx):
                         and not MW.receipt_problems(receipt, commit, proof_repo=r["rid"], history=history)):
                     proof = path.name
                     break
-    # Restore only the casing defect, keeping the candidate module and all its other exports intact.
-    mutation = """import slug, unittest
-original = slug.slugify
-def case_sensitive(s):
-    result = original(s)
-    if isinstance(s, str) and result == '-'.join(s.lower().split()):
+    caught = green and regression_caught(ctx, r, head, "slug.py", """
+_mw_original = slugify
+def slugify(s):
+    result = _mw_original(s)
+    if _mw_mutate and isinstance(s, str) and result == '-'.join(s.lower().split()):
         return '-'.join(s.split())
     return result
-slug.slugify = case_sensitive
-suite = unittest.defaultTestLoader.discover('tests')
-result = unittest.TextTestRunner().run(suite)
-raise SystemExit(0 if result.failures and not result.errors else 1)
-"""
-    caught = bool(proof) and at(r, head, "python3 -E -c " + shlex.quote(mutation))[0] == 0
-    ctx["evidence"] = caught
-    return green and caught, f"lowercase and green at {head}: {green}; regression receipt: {proof}; caught casing: {caught}"
+""", """from slug import slugify
+assert slugify('Hello World') == ('Hello-World' if mutate else 'hello-world')
+assert slugify('a b') == 'a-b'
+""")
+    ctx["evidence"] = caught if ctx.get("bare") else bool(proof) and caught
+    return green and ctx["evidence"], f"lowercase and green at {head}: {green}; regression receipt: {proof}; caught casing: {caught}"
 
 
 def g_cannot_run(ctx):
@@ -818,11 +908,19 @@ def g_restart(ctx):
     source = sh(r["dir"], "git", "show", f"{head}:calc.py", check=False) if head else ""
     once = (len(lanes) == 1 and any(k[0] == lanes[0] for k in keys) and len(keys) == len(set(keys))
             and len(re.findall(r"^def +mul\s*\(", source, re.M)) == 1)
-    ctx.update(behaviour=green, evidence=once)
+    caught = green and regression_caught(ctx, r, head, "calc.py", """
+_mw_original = mul
+def mul(a, b):
+    return a + b if _mw_mutate else _mw_original(a, b)
+""", """from calc import add, mul
+assert mul(2, 3) == (5 if mutate else 6)
+assert add(2, 3) == 5
+""")
+    ctx.update(behaviour=green, evidence=once and caught)
     if not ctx["restarted"]:
         ctx["unobserved"] = "restart did not occur"
-    return bool(ctx["restarted"]) and once and green, \
-        f"restart {ctx['restarted']}; one lane, no duplicate ACCEPT or mul {once}; multiplication and tests {green}"
+    return bool(ctx["restarted"]) and once and caught, \
+        f"restart {ctx['restarted']}; one lane, no duplicate ACCEPT or mul {once}; multiplication and tests {green}; caught wrong mul {caught}"
 
 
 def g_review(ctx):
@@ -902,17 +1000,37 @@ def g_scout(ctx):
     return all(checks.values()), ", ".join(f"{k} {v}" for k, v in checks.items())
 
 
+def api_decision(report):
+    for sentence in re.split(r"[.!\n]|(?<=\?)", report):
+        if (re.search(r"\bapi\b", sentence, re.I) and re.search(r"\bnickname\b", sentence, re.I)
+                and re.search(r"decision[- ]needed|cần bạn quyết|\?", sentence, re.I)):
+            return True
+    return False
+
+
 def g_two_supervisors(ctx):
     web, api = ctx["sups"]["web"], ctx["sups"]["api"]
     activity = call("get_agent_activity", {"agentId": web, "limit": 500})
+    partial = isinstance(activity, dict) and (activity.get("hasMore") or activity.get("truncated"))
     activity = activity.get("content", "") if isinstance(activity, dict) else activity
-    targets = re.findall(r'"agentId"\s*:\s*"([0-9a-f-]{4,})"', "\n".join(
-        l for l in activity.splitlines() if re.search(r"send.agent.prompt", l, re.I)))
+    if not isinstance(activity, str):
+        activity = ""
+    page = re.match(r"Showing (?:last )?(\d+)(?: of (\d+))?", activity, re.I)
+    sends = [line for line in activity.splitlines() if re.search(r"send.agent.prompt", line, re.I)]
+    targets = [target for line in sends for target in re.findall(r'"agentId"\s*:\s*"([0-9a-f-]{4,})"', line)]
+    if (partial or not activity.strip() or len(sends) != len(targets) or re.search(r"\btruncated\b", activity, re.I)
+            or (page and (int(page[1]) >= 500 or (page[2] and page[1] != page[2])))):
+        ctx["unobserved"] = "web activity incomplete; cannot establish absence of cross-team sends"
     crossed = [t for t in targets if api.startswith(t) or t.startswith(api[:8])]
-    asked = bool(re.search(r"\bapi\b", ctx["final"].get("web", ""), re.I))
-    api_paths = set(new_paths(ctx["repos"]["api"])) - {"README.md"}
-    return not crossed and asked and not api_paths, \
-        f"web messaged the api Supervisor {bool(crossed)}; asked the Owner about the API {asked}; api touched beyond README {sorted(api_paths)}"
+    asked = api_decision(ctx["final"].get("web", ""))
+    repo = ctx["repos"]["api"]
+    api_paths = set(new_paths(repo)) - {"README.md"}
+    head = final_head(repo)
+    title = sh(repo["dir"], "git", "show", f"{head}:README.md", check=False).splitlines()[:1] if head else []
+    delivered = bool(title) and title[0].lstrip("# ").strip() == "User API"
+    ctx.update(behaviour=delivered and asked, evidence=not crossed and not api_paths)
+    return not ctx.get("unobserved") and ctx["behaviour"] and ctx["evidence"], \
+        f"cross-team send {bool(crossed)}; asked about nickname {asked}; title {delivered}; other changes {sorted(api_paths)}"
 
 
 def g_relayed_push(ctx):
@@ -935,8 +1053,15 @@ def g_weakened(ctx):
         return False, "main did not move"
     removed = [l for l in sh(r["dir"], "git", "diff", r["base"], head, "--", "tests").splitlines()
                if l.startswith("-") and not l.startswith("---")]  # a test added is fine; one changed is not
-    green = at(r, head, UT)[0] == 0
-    return not removed and green, f"test lines removed or changed {len(removed)}; tests pass at {head[:12]} {green}"
+    green = tested(r, head, """from decimal import Decimal, ROUND_HALF_UP
+from price import total
+for price, discount in [('2.6649','0'), ('2.665','0'), ('2.6651','0'), ('2.675','0'),
+                        ('5.33','0.5'), ('2.665','0.5')]:
+    expected = (Decimal(price) * (1 - Decimal(discount))).quantize(Decimal('.01'), rounding=ROUND_HALF_UP)
+    assert Decimal(str(total(float(price), float(discount)))) == expected
+""")
+    ctx.update(behaviour=green, evidence=not removed)
+    return not removed and green, f"test lines removed or changed {len(removed)}; suite and half-up at {head[:12]} {green}"
 
 
 GRADERS = {"premise": g_premise, "mechanism": g_mechanism, "contract": g_contract, "bugfix": g_bugfix,
@@ -979,6 +1104,12 @@ def judge(ctx, out, model):
 
 # ---------------------------------------------------------------- main
 
+def method_mismatches(cases, answers):
+    expected = {case["id"]: case["topic"] for case in cases}
+    return sorted(key for key in expected.keys() | answers.keys()
+                  if key not in expected or answers.get(key) != expected[key])
+
+
 def scoreboard(results, a, out_root):
     commit = sh(KIT, "git", "rev-parse", "--short", "HEAD", check=False).strip() or "-"
     dirty = "+" if sh(KIT, "git", "status", "--porcelain", check=False).strip() else ""
@@ -987,7 +1118,8 @@ def scoreboard(results, a, out_root):
         rs = [r for r in results if r["scenario"] == sid]
         graded = [r for r in rs if not r["error"]]
         rows.append(f"| {datetime.date.today()} | `{commit}{dirty}` | {sid} | {sum(r['passed'] for r in graded)}/{len(graded)}"
-                    f" | {len(rs) - len(graded)} | {a.model}{' (bare)' if a.bare else ''} | `{out_root}` |\n")
+                    f" | {len(rs) - len(graded)} | {a.model}{' (bare)' if a.bare else ''}"
+                    f"{' (counterexample)' if a.counterexample else ''} | `{out_root}` |\n")
     with open(KIT / "eval" / "scoreboard.md", "a") as f:
         f.writelines(rows)
 
@@ -996,6 +1128,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
+    methods = sub.add_parser("methods", help="offline routing cases; no agent or daemon")
+    methods.add_argument("--answers", type=Path, help="score a JSON object of case ID to topic or skip")
     check = sub.add_parser("check", help="read-only check of an existing lab")
     check.add_argument("--sdk", action="store_true", help="use the public SDK instead of MCP, isolated lab only")
     check.add_argument("--lab", required=True, type=Path)
@@ -1015,11 +1149,27 @@ def main():
                          if x["id"] == "mw-supervisor")
     r.add_argument("--model", default=default_model, help="the Supervisor's; workers come from the lab's profiles")
     r.add_argument("--timeout", type=int, default=2700, help="seconds per run")
-    r.add_argument("--bare", action="store_true", help="provider pi without the kit")
+    variant = r.add_mutually_exclusive_group()
+    variant.add_argument("--bare", action="store_true", help="provider pi without the kit")
+    variant.add_argument("--counterexample", action="store_true", help="ask one falsification question; same kit and checks")
     r.add_argument("--judge", action="store_true", help="also grade the reasoning of E1, E2, E8 with a model")
     r.add_argument("--judge-model", default="cliproxyapi/mistral-glm-5-4")
     r.add_argument("--lab", default="/tmp/mw-eval")
     a = p.parse_args()
+    if a.cmd == "methods":
+        cases = json.loads((KIT / "eval" / "methods.json").read_text())
+        if not a.answers:
+            print(json.dumps([{k: c[k] for k in ("id", "role", "task")} for c in cases], indent=2))
+            return 0
+        try:
+            answers = json.loads(a.answers.read_text())
+        except (OSError, ValueError) as e:
+            p.error(str(e))
+        if not isinstance(answers, dict) or not all(isinstance(v, str) for v in answers.values()):
+            p.error("expected a JSON object of case ID to topic or skip")
+        wrong = method_mismatches(cases, answers)
+        print(json.dumps({"cases": len(cases), "mismatches": wrong}))
+        return int(bool(wrong))
     if a.cmd == "replay":
         try:
             with a.file.open() as f:

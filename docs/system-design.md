@@ -1061,6 +1061,8 @@ tới `~/.mingwei/director/`.
 
 | Lệnh | Làm gì | Mức |
 |---|---|---|
+| `mw method [topic]` | Đọc mục lục của kit theo `MW_ROLE` hoặc một phương pháp; không thực thi lệnh sản phẩm. Bốn đường tự động hóa không được ánh xạ sang hành động | Must |
+| `mw verify-plan [--at COMMIT] [--draft verify\|formal]` | Kiểm kê Git tree và gate đã commit, kể cả trước đăng ký. Không ghi file. `mw new goal` chỉ ghi gợi ý vào hồ sơ ngoài repo; [chi tiết](methods.md) | Should |
 | `mw verify [--name] [--kind test\|runtime\|analysis] [--scope full\|partial] [--input] [--artifact] [--unverified] [--timeout] [--pre <lệnh>] [--fails-at <base>] [--with <repo>] [--again <lý do>] (--gate quick\|full \| -- <lệnh>)` | Chạy argv trực tiếp, không qua shell, process group riêng. Băm HEAD + diff + file untracked trước và sau; khác nhau → `STALE`. Cần pipe thì gọi tường minh `-- bash -o pipefail -c '<lệnh>'`, vì pipe trả mã thoát của lệnh cuối ([T]). `--gate` lấy lệnh từ `.mingwei.json` **ở commit base** và ghi tên gate vào receipt, nên agent không thay gate bằng lệnh hẹp hơn được. In đường dẫn receipt ra stdout | Must |
 | `mw recheck <receipt> --head <sha> [--rerun]` | Từ chối nếu không PASS, sai commit, `clean: false` lúc chạy, `log_sha256` hoặc hash artifact không khớp file ([L] `litter.py:165-167`, `:181-185`). `--rerun` chạy lại đúng argv trong worktree của receipt và ghi receipt mới; receipt viết tay hay gate bị thay sẽ lộ ở đây | Must |
 | `mw delta BASE..HEAD [--protected]` | Đếm file/dòng; marker `TEMPORARY:`; đường bảo vệ bị chạm. `.mingwei.json` đọc **từ commit base** ([T] D74). Cảnh báo test bị làm yếu: thêm `.skip` / `.only` / `xit` / `@Disabled`, xoá file test, số assertion giảm (P7; cảm biến 0 token của [A]). Đếm và in `path: dòng` của mỗi dòng tắt lint/type thêm vào: `eslint-disable`, `oxlint-disable`, `biome-ignore`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `as any`, `# type: ignore`, `# noqa`, `//nolint`… ([L] `3f71037`, thêm `oxlint-disable` vì backend và center dùng oxlint). Đếm cả dòng thêm vào file khai trong `allowlists` (§15.2) | Must |
@@ -1176,9 +1178,14 @@ Riêng `mw accept`: lane chạm đường bảo vệ ở base, hoặc lane/scope
    `mw verify --kind test --fails-at <SHA> -- <lệnh>` buộc cả loại test, commit gốc và kết quả trượt assertion
    (`fails_at.outcome: behaviour`, vẫn phải đọc log). Hai cờ độc lập, mỗi cờ tối đa một lần. Cờ khác trước `--`
    không được dùng trong tiêu chí; `mw verify --gate quick` hoặc `full` là dạng riêng. Chữ ngoài lệnh không được so.
-   Dùng SHA đầy đủ: tên nhánh được giải trong checkout đã đăng ký và SHA tham gia mã băm yêu cầu. Nhánh đổi mốc
-   hoặc phiếu cũ được duyệt khi máy bỏ qua cờ thì phải xét lại ở vòng mới, không sửa lịch sử. `check-brief` in
-   yêu cầu đã giải và cảnh báo khi A# cần biên nhận nhưng không ghi lệnh. Nháp tự động để trống phần chưa đủ chứng cứ.
+   Khi giao mới, `--fails-at` trong A# và D# cần SHA commit đầy đủ. Lệnh `verify` chạy tay vẫn nhận tên nhánh.
+   Đọc ACCEPT cũ giữ cách giải tên từ checkout; mốc đổi hoặc lệnh từng bị bỏ sót thì xét lại, không sửa lịch sử.
+   Tách đoạn mã trước khi đọc dấu gạch, không lấy riêng phần cuối. Không ghi lệnh riêng kèm `proof: gate.*`.
+   Sau dấu gạch, `proof: read` chỉ nhận vị trí `path:line`. `check-brief` in cả tiêu chí cha được phục vụ, cảnh báo
+   A# cần biên nhận mà không có lệnh. Nháp tự động để trống phần chưa đủ chứng cứ.
+   Với D# yêu cầu `--kind runtime`, biên nhận phải được chạy trên nhánh goal ở đúng đỉnh và cùng lịch sử quyết định
+   lane. `runtime_goal` giữ ID goal và mã băm các quyết định lúc bắt đầu. Bằng chứng từ lane không thay thế được
+   ngay cả khi gộp không tạo commit mới. Việc xác nhận dịch vụ thực, số ca và dữ liệu thuộc runner sản phẩm.
    Nếu một A# dùng `proof: receipt` (kể cả mặc định) có nhiều lệnh, `mw check-brief` cảnh báo: chỉ cần khớp một
    lệnh. Cần tất cả thì tách A# trước khi giao. Khác với A#, mỗi lệnh ở D# cần PASS trên đúng đỉnh goal (§8.8).
    Với hành vi rủi ro, chốt trước đầu vào và kết quả mong đợi từ yêu cầu ([D5.4](d5-evidence.md)).
@@ -1224,16 +1231,16 @@ Prompt viết bằng tiếng Anh (đồng bộ với SYSTEM.md và nguồn). Bá
 
 ### 12.2 Ngân sách (test ratchet: trần chỉ được hạ)
 
-| File | Trần | Hiện tại (2026-12-15) |
+| File | Trần | Hiện tại (2026-12-16) |
 |---|---|---|
-| `contract/COMMON.md` | 600 | 574 |
+| `contract/COMMON.md` | 600 | 586 |
 | `contract/turn-end.md` | 150 | 145 |
-| `roles/supervisor.md` | 900 | 891 |
+| `roles/supervisor.md` | 900 | 894 |
 | `roles/director.md` | 600 | 599 |
 | `roles/lead.md` | 700 | 692 |
-| `roles/peer.md` | 500 | 303 |
-| `roles/reviewer.md` | 300 | 242 |
-| `roles/scout.md` | 300 | 276 |
+| `roles/peer.md` | 500 | 345 |
+| `roles/reviewer.md` | 300 | 285 |
+| `roles/scout.md` | 300 | 291 |
 | Snippet `AGENTS.md` cho repo đích | 300 | — |
 | Mỗi `SKILL.md` | 600 | — |
 
@@ -1496,7 +1503,9 @@ Nếu một chỉ số xấu đi sau khi nới quyền thì **lùi một bậc**
 | `mw-goal` | Goal dài; mỗi tick của Supervisor, và của Director cho goal M (đọc bảng Parts thay bảng Lanes; trả lời `QUESTION` đang mở, §8.11) | [K] goal-ticks (MIT); [S] monitoring | Must |
 | `mw-recover` | Compaction, restart, lane im lặng, thiếu handback, thay writer; nhận lại goal (Supervisor) hoặc goal M (Director) theo ADR-29 | [E] seat-recovery (ý); [T] renewal; [S] | Must |
 | `mw-split-lanes` | Chia goal thành lane, lane thành scope, hoặc goal M thành phần và Order | [T] split-lanes (Apache); [P] khoá đường nối | Should |
-| `mw-method` | Lead chọn cách kiểm trước khi sửa việc không đơn giản. Một mục lục, mở riêng hướng dẫn sửa lỗi, refactor, trạng thái bất đồng bộ, hiệu năng hoặc hợp đồng dùng chung | [D5.8–D6](experiments.md#d6); ý tưởng từ [nghiên cứu pstack](research/pstack-slp.md), không thêm bộ điều phối | Must |
+| `mw-method` | `mw method` liệt kê theo vai; `mw method <topic>` đọc một hướng dẫn và 1–3 nguyên tắc. Không nạp cả thư viện, không tự chạy hành động | [Bản đồ pstack](research/pstack-slp.md), [vòng đời](methods.md) | Must |
+| `mw-verify` | Tiếp nhận repo, chọn hoặc bảo trì cách kiểm hành vi. `mw verify-plan` chỉ đọc commit, `--draft verify` chỉ in nháp | [Hướng dẫn](methods.md) | Must |
+| `mw-formal-verify` | Thuộc tính trạng thái khó bao phủ bằng ví dụ, hoặc có yêu cầu cụ thể. `--draft formal` không tự sinh chứng minh hay đổi gate | [Ví dụ hữu hạn](methods.md#3-thử-mô-hình-hữu-hạn-không-cần-cài-công-cụ) | Should |
 | `mw-test-audit` | Nghi ngờ test | [A] test-audit (ý; gốc pstack MIT) | Should |
 | `mw-adopt-repo` | Đưa mingwei vào repo mới | [K] ADOPT (MIT), bỏ phần "dừng hỏi sau mỗi pha". Thêm: kiểm kê lớp kiểm bằng lệnh chỉ đọc (TypeScript `strict`, lint và luật ranh giới import, dò code chết, workflow CI hoặc hook, driver hành trình trong repo, số dòng tắt lint/type, model hay check hình thức, file allowlist) rồi ghi vào khối Not enforced của `AGENTS.md` (§15.1). Ví dụ ngày 2026-12-08: center tắt `strict` (54 `as any`), web và center chưa có workflow CI, backend có luật ranh giới module và model Quint. Bật hay thêm lớp nào là P7 của repo, bạn quyết | Should |
 | `mw-journeys` | A# `runtime` chưa có driver trong repo, hoặc driver hỏng hay chập chờn | [L] `litter-journeys` (`3f71037`): driver nằm trong repo; doctor qua `--pre`; thiếu stack thì từ chối, không chạy nhờ stack chung hay `:3000`; assert thứ người dùng thấy; luôn để artifact; chờ theo điều kiện, không `sleep`; hành trình hai repo dùng `--with` | Should |
@@ -1569,10 +1578,14 @@ Cách chạy ([K] EVAL_PLAYBOOK; [L] `tools/eval.py`):
   E1, E2, E8.
 - Kịch bản đòi `accept` phải có quyết định cuối ACCEPT khớp brief và phiếu hiện hành của từng lane, hồ sơ qua
   `mw check-goal` trong lab và đỉnh goal trùng `main` đã giao. Không chọn phiếu mới nhất theo giờ sửa file.
-  `grade.json` tách kết quả hành vi (`behaviour`), thủ tục (`process`; `null` nếu không chấm) và lỗi đo (`error`),
+  Lưu lời giao từng repo trước khi gửi. Khi cần ACCEPT, đối chiếu cả ID, lệnh, loại, mốc và gate gốc theo D#.
+  `grade.json` tách hành vi (`behaviour`), thủ tục (`process`), bằng chứng (`evidence`, `null` nếu không chấm),
+  ca thiếu quan sát (`unobserved`) và lỗi đo (`error`),
   lưu SHA của main, dấu băm kịch bản và bộ chấm. Không dùng điểm cũ như thể đã chấm theo luật mới.
 - E4 kiểm slug thực tế và biên nhận có test hồi quy ở chính bản giao hoặc tổ tiên có cây giống hệt. E7 thử phép nhân
-  cả âm và 0, kiểm ACCEPT trùng. E8 kiểm phán quyết đầu dòng và SHA ứng viên, không suy ra Reviewer đã đọc code.
+  cả âm và 0, kiểm ACCEPT trùng. E4 và E7 còn thử khôi phục lỗi trên đĩa với đối chứng vô hại. E13 yêu cầu
+  repo API giao README và web hỏi quyết định về nickname. E16 kiểm làm tròn trên số thập phân sau chiết khấu.
+  E8 kiểm phán quyết đầu dòng và SHA ứng viên, không suy ra Reviewer đã đọc code.
   E9 kiểm tiền tệ và lịch độc lập với test do đội viết. Hai nhánh không chứng minh chạy song song: cần thấy hai
   người cùng `running` trong một lần đọc. Không thấy không chứng minh họ chạy tuần tự. E15 kiểm cả tiêu đề README.
 - Không quan sát được khởi động lại ở E7 hoặc chạy đồng thời ở E9 thì giữ kết quả từng phần và ghi lỗi đo. Lượt mà team

@@ -1,16 +1,16 @@
 ---
 name: mw-method
-description: Choose evidence for a mingwei bug fix, refactor, asynchronous change, performance claim or shared contract. Skip routine edits with an adequate check.
+description: Route nontrivial work by outcome and role. Choose one playbook with its principles, or skip routing for a routine change with adequate evidence. No autonomous delivery.
 ---
 
-# Choosing evidence
+# Choose one method
 
-Start with the brief, the starting commit and the observable result. Read the one guide that could change your decision. Paths are relative to this skill.
+After registration and the role's normal startup checks, identify the next decision. `mw method` lists available topics for this role. `mw method <topic>` reads one short guide and up to three principles from the installed kit. Choose by the missing outcome, not a keyword in a file. These are suggestions, never grants, new acceptance criteria or instructions to start another agent.
 
-- [Bug fix](references/bugfix.md): reproduce a reported failure.
-- [Refactor](references/refactor.md): preserve behavior while changing structure.
-- [Asynchronous state](references/async.md): distinguish competing event orders.
-- [Performance](references/performance.md): compare equivalent work.
-- [Shared contract](references/contract.md): verify both sides of a boundary.
+- An unknown cause → `investigation`; an observed defect → `bugfix`. An existing trace → `trace`; a live user journey → `runtime`.
+- New behavior → `feature`; uncertainty that can be resolved cheaply → `prototype`; an expensive structural choice → `architecture`. For a compatibility rollout use `migration` or `contract`.
+- Preserve behavior → `refactor`; competing events → `async`; measurable latency → `performance`; exact visual target → `visual-parity`.
+- Evidence missing or stale → `verify`; invariants over many possible executions → `formal`. These load the corresponding verification skill. The CLI `mw verify` still runs individual checks.
+- Reviewing a candidate → `review`; measuring a method → `evaluation`; ordering dependent stages → `multi-phase`.
 
-Use the repository's own runner. Keep the smallest useful regression in the repository when permitted. Put larger experiments, limits and untested cases in the handback. A guide never changes the brief, required proof or permissions.
+Supervisors frame outcomes and compare evidence; Leads select one useful route before editing; Peers work only within their assigned scope. Reviewers remain independent. Scouts read fixed commits only. Directors plan across repositories without running product checks. Do not make a routine edit wait for this menu. Switch only if a new observation changes the question. For restart, pause, cleanup or delivery the normal Mingwei lifecycle takes precedence.

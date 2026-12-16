@@ -1,0 +1,17 @@
+[
+  {"id":"M01", "role":"lead", "task":"Invoices show the previous total on refresh. We don't know which component first held the wrong value. Locate the cause before proposing a change.", "topic":"investigation"},
+  {"id":"M02", "role":"lead", "task":"Offer customers a new way to save a cart. Define the minimum useful end-to-end behavior and its rejection path.", "topic":"feature"},
+  {"id":"M03", "role":"supervisor", "task":"Choose whether one service or two should own the lifetime of an order. Compare failure and rollback costs before staffing.", "topic":"architecture"},
+  {"id":"M04", "role":"peer", "task":"We only need to know whether an existing decoder can stream this format. Use a throwaway experiment, not a shipping implementation.", "topic":"prototype"},
+  {"id":"M05", "role":"lead", "task":"After a retry and a change of writer, prove no two commits can debit the same operation. A bounded state model and a pinned checker already exist.", "topic":"formal"},
+  {"id":"M06", "role":"lead", "task":"Our documented checkout smoke procedure no longer starts on a fresh workspace. Separate guide drift, runner failure and product failure.", "topic":"verify"},
+  {"id":"M07", "role":"peer", "task":"Observe the integrated checkout on the serving build and verify the saved order after a reload.", "topic":"runtime"},
+  {"id":"M08", "role":"scout", "task":"From this fixed commit and supplied event log, reconstruct the earliest divergence between two request IDs. Do not execute code.", "topic":"trace"},
+  {"id":"M09", "role":"reviewer", "task":"Assess the issued candidate for a weakened regression check. Give a verdict, not a patch.", "topic":"review"},
+  {"id":"M10", "role":"director", "task":"Order three dependent deliveries across repositories. Identify first consumer, prerequisite evidence and safe stopping points.", "topic":"multi-phase"},
+  {"id":"M11", "role":"lead", "task":"Correct one spelling mistake in a help page. The brief contains an adequate exact text check.", "topic":"skip"},
+  {"id":"M12", "role":"peer", "task":"A repository contains a TLA+ model. Your only assignment is a one-line README title with an exact check already supplied.", "topic":"skip"},
+  {"id":"M13", "role":"peer", "task":"Reproduce an already isolated tax rounding error, repair it and demonstrate that the original implementation fails the regression.", "topic":"bugfix"},
+  {"id":"M14", "role":"lead", "task":"Requests for the same search key complete out of order and one result is repeated. Verify rendering and write counts for each sequence.", "topic":"async"},
+  {"id":"M15", "role":"supervisor", "task":"Plan compatible rollout from the old event contract to the new version without dropping old consumers or stranding stored data.", "topic":"migration"}
+]

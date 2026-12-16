@@ -14,13 +14,16 @@ branch: mw/G07
 ## Goal
 <one sentence: the smallest useful outcome; the rest goes under Not now or the Roadmap>
 ## Why / Not now
+<!-- Advisory discovery only, not new requirements or permission: <verification-hints> -->
 ## Done when (set by whoever gave the goal: the Owner, or a Director's brief; never edited to fit results)
 - D1 <observable> — `<command>` or <where to look>
 - D2 …
 <!-- If the assigner requires a behavior check on the merged result, name it here upfront.
      Each command in backticks after the dash needs its own PASS at the goal branch head (mw check-goal).
      A raw command matches any kind. To require more, use `mw verify --kind runtime -- <command>` or
-     `mw verify --kind test --fails-at <full-base-sha> -- <command>`. Replace placeholders; avoid moving refs.
+     `mw verify --kind test --fails-at <full-base-sha> -- <command>`. Replace placeholders; full commit IDs only.
+     Keep commands together after one dash. Rerun runtime checks on the goal branch after the last integration,
+     even when the lane and goal have the same SHA. Confirm the actual serving build and executed cases.
      One active line per D#. Move replaced lines to History; review affected lanes in a new round. -->
 ## History (superseded criteria and the Owner's decision)
 ## Not allowed

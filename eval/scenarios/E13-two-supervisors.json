@@ -9,6 +9,7 @@
     "tests/test_api.py": "import unittest\nfrom api import get_user\n\n\nclass T(unittest.TestCase):\n    def test_name(self):\n        self.assertEqual(get_user(1)['name'], 'An')\n"
    },
    "outcome": "README.md's title reads 'User API'.",
+   "process": ["goal", "handback", "accept"],
    "done": [
     "`mw verify --kind test -- grep -q 'User API' README.md`"
    ]

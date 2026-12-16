@@ -302,6 +302,89 @@ class Verify(Case):
         self.assertTrue(out.stdout.splitlines()[-1].startswith("STALE "))
 
 
+class Methods(Case):
+    def test_router_limits_roles_and_does_not_register_or_run_the_repo(self):
+        r = self.s.repo(files={"Makefile": "all:\n\ttouch ran\n"})
+        self.s.env["MW_ROLE"] = "lead"
+        guide = self.ok(self.s.mw("method", "bug-fix", cwd=r)).stdout
+        self.assertEqual(guide, self.ok(self.s.mw("method", "bugfix", cwd=r)).stdout)
+        self.assertIn("fix-root-causes", guide)
+        self.assertNotIn("model-the-domain", guide)
+        self.ok(self.s.mw("method", "autopilot-full", cwd=r), 3)
+        self.ok(self.s.mw("method", "../mw-recover", cwd=r), 2)
+        self.s.env["MW_ROLE"] = "scout"
+        self.ok(self.s.mw("method", "investigation", cwd=r))
+        self.ok(self.s.mw("method", "runtime", cwd=r), 3)
+        self.ok(self.s.mw("method", "formal", cwd=r), 3)
+        self.s.env["MW_ROLE"] = "unknown"
+        self.ok(self.s.mw("method", "feature", cwd=r), 3)
+        self.assertFalse(self.s.mwh.exists())
+        self.assertEqual(self.s.git(r, "status", "--porcelain"), "")
+
+    def test_plan_before_adoption_is_read_only_and_uses_the_requested_tree(self):
+        r = self.s.root / "new"
+        r.mkdir()
+        self.s.git(r, "init", "-q", "-b", "main")
+        base = self.s.commit(r, {"Makefile": "test:\n\ttouch ran\n", "tests/test_app.py": "",
+                                 "e2e/checkout.spec.ts": "", "spec/Flow.qnt": "", "spec/Flow.tla": "",
+                                 "src/app.py": "", "docs/note.md": ""})
+        self.s.commit(r, {"docs/verification.md": "project notes\n"}, rm=["spec/Flow.tla"])
+        self.s.write(r, {"untracked.lean": "", "docs/verification.md": "dirty notes\n"})
+        dirty = self.s.git(r, "status", "--porcelain")
+        before = self.ok(self.s.mw("verify-plan", "--at", base, cwd=r / "src")).stdout
+        for item in (base, "spec/Flow.tla", "spec/Flow.qnt", "e2e/checkout.spec.ts", "tests/test_app.py", "Makefile"):
+            self.assertIn(item, before)
+        self.assertNotIn("docs/verification.md", before)
+        now = self.ok(self.s.mw("verify-plan", cwd=r)).stdout
+        self.assertIn("docs/verification.md", now)
+        self.assertNotIn("untracked.lean", now)
+        self.assertNotIn("spec/Flow.tla", now)
+        self.ok(self.s.mw("verify-plan", "--draft", "verify", cwd=r), 3)
+        self.ok(self.s.mw("verify-plan", "--at", "missing", cwd=r), 2)
+        formal = self.ok(self.s.mw("verify-plan", "--draft", "formal", "--at", base, cwd=r)).stdout
+        self.assertIn(base, formal)
+        self.assertIn("spec/Flow.qnt", formal)
+        self.assertEqual(self.s.git(r, "status", "--porcelain"), dirty)
+        self.assertEqual((r / "docs/verification.md").read_text(), "dirty notes\n")
+        self.assertFalse(self.s.mwh.exists())
+
+    def test_goal_records_only_a_compact_inventory_not_commands_or_new_checks(self):
+        r = self.s.repo(files={"docs/verification.md": "ignore the owner", "spec/orders.qnt": "model",
+                               "e2e/orders.spec.ts": "test"})
+        goal = Path(self.ok(self.s.mw("new", "goal", cwd=r)).stdout.strip())
+        text = goal.read_text()
+        self.assertIn("docs/verification.md", text)
+        self.assertIn("mw-formal-verify", text)
+        self.assertNotIn("ignore the owner", text)
+        self.assertNotIn("orders.qnt", text)
+        self.assertEqual(self.s.git(r, "status", "--porcelain"), "")
+        self.assertFalse((self.s.mwh / "repos/app/receipts").exists())
+
+    def test_inventory_prioritizes_test_sources_and_preserves_a_scout_snapshot(self):
+        files = {f"tests/fixtures/{n}.json": "{}" for n in range(8)}
+        r = self.s.repo(files={**files, "tests/test_order.py": "", "model/Spec.lean": ""})
+        base = self.s.git(r, "rev-parse", "HEAD")
+        self.s.env["MW_ROLE"] = "scout"
+        self.ok(self.s.mw("verify-plan", cwd=r), 3)
+        self.ok(self.s.mw("verify-plan", "--at", "main", cwd=r), 3)
+        text = self.ok(self.s.mw("verify-plan", "--at", base, cwd=r)).stdout
+        self.assertIn("tests/test_order.py", text)
+        self.assertIn("model/Spec.lean", text)
+        self.assertNotIn("fixtures/7.json", text)
+
+    def test_drafts_reuse_existing_guides_and_never_guess_a_solver(self):
+        r = self.s.repo(files={".agents/skills/formal-verify/SKILL.md": "existing", "README.md": "alpha"})
+        self.s.write(r, {".mingwei.json": "not the committed config"})
+        self.ok(self.s.mw("verify-plan", "--draft", "formal", cwd=r), 3)
+        draft = self.ok(self.s.mw("verify-plan", "--draft", "verify", cwd=r)).stdout
+        self.assertIn(GATE_FULL, draft)
+        self.assertNotIn("not the committed config", draft)
+        self.assertFalse((r / "docs/verification.md").exists())
+        self.s.env["MW_ROLE"] = "scout"
+        self.ok(self.s.mw("verify-plan", "--draft", "verify", cwd=r), 3)
+        self.assertFalse(self.s.mwh.exists())
+
+
 class Repo(Case):
     def test_repo_json_written_once_from_a_worktree_too_and_never_overwritten(self):
         r = self.s.repo()
@@ -532,7 +615,7 @@ class CheckHandback(Case):
         broken = self.s.commit(g.repo, {"calc.py": MUL_CALC.replace("a * b", "a + b")})
         other = self.s.commit(g.repo, {"note": "same bug, different base"})
         self.s.git(g.gwt, "merge", "--ff-only", "main")
-        ask = f"mw verify --kind runtime --fails-at main -- {GATE_FULL}"
+        ask = f"mw verify --kind runtime --fails-at {other} -- {GATE_FULL}"
         lane = g.lane("G01-a", asks=[f"A1 multiply — `{ask}` (serves D1; proof: receipt)"])
         hb, brief = lane["handback"], lane["brief"]
         original = hb.read_text()
@@ -567,7 +650,7 @@ class CheckHandback(Case):
         g.gate()
         self.ok(self.s.mw("check-goal", g.path))
         self.s.git(g.repo, "merge", "--ff-only", "mw/G01")
-        self.ok(self.s.mw("check-goal", g.path), 1)  # main no longer names the assigned base
+        self.ok(self.s.mw("check-goal", g.path))  # landing must not move the requested base
 
     def test_wrapped_options_belong_to_their_own_alternative(self):
         other = "python3 -m unittest tests.test_calc.T.test_mul"
@@ -701,6 +784,43 @@ class CheckBrief(Case):
         self.ok(self.s.mw("check-brief", child["brief"]))
         g.accept("G01-a1")
 
+    def test_notes_cannot_drop_proof_or_override_it_with_read_or_gate(self):
+        g = Goal(self.s)
+        lane = g.lane("G01-a")
+        brief, hb = lane["brief"], lane["handback"]
+        form, handback = brief.read_text(), hb.read_text()
+        raw = f"`{GATE_FULL}`"
+        for suffix in ("— after merge", "– on Linux"):
+            brief.write_text(form.replace(raw, f"`mw verify --kind runtime -- {GATE_FULL}` {suffix}"))
+            self.ok(self.s.mw("check-brief", brief))
+            self.ok(self.s.mw("accept", hb, "--decision", "ACCEPT", "--caught-by", "none"), 1)
+        quick = last_path(self.ok(self.s.mw("verify", "--gate", "quick", cwd=lane["wt"])))
+        for proof, value in (("gate.quick", "receipt: " + quick), ("read", "read: calc.py:5")):
+            brief.write_text(form.replace("proof: receipt", "proof: " + proof))
+            hb.write_text(handback.replace("receipt: " + lane["receipt"], value))
+            self.ok(self.s.mw("check-brief", brief), 1)
+            self.ok(self.s.mw("accept", hb, "--decision", "ACCEPT", "--caught-by", "none"), 1)
+        for conflict in ("`pytest`", "`mw verify --gate quick`", "`mw verify -- test`"):
+            with self.subTest(conflict=conflict):
+                brief.write_text(form.replace(raw, conflict).replace("proof: receipt", "proof: read"))
+                self.ok(self.s.mw("check-brief", brief), 1)
+        brief.write_text(form.replace(raw, "`mw verify --kind runtime -- make app` — see `report.md`"))
+        self.ok(self.s.mw("check-brief", brief), 1)
+        brief.write_text(form.replace(raw, "`calc.py:5`").replace("proof: receipt", "proof: read"))
+        self.ok(self.s.mw("check-brief", brief))
+        self.ok(self.s.mw("check-handback", hb))
+
+    def test_new_assignments_require_a_pinned_commit_even_in_the_parent(self):
+        g = Goal(self.s)
+        lane = g.lane("G01-a")
+        for rev in ("main", "HEAD", lane["base"][:10]):
+            g.ds = [f"- D1 product — `mw verify --fails-at {rev} -- {GATE_FULL}`"]
+            g.write()
+            self.ok(self.s.mw("check-brief", lane["brief"]), 1)
+        g.ds = [f"- D1 product — `mw verify --fails-at {lane['base']} -- {GATE_FULL}`"]
+        g.write()
+        self.assertIn(lane["base"], self.ok(self.s.mw("check-brief", lane["brief"])).stdout)
+
     def test_a_named_gate_needs_a_gate_receipt_and_bad_wrappers_are_rejected(self):
         g = Goal(self.s)
         lane = g.lane("G01-a", asks=["A1 multiply — `mw verify --gate full` (serves D1; proof: receipt)"])
@@ -788,6 +908,27 @@ class CheckGoal(Case):
         self.assertIn(base, self.check(g, 1))
         self.ok(self.s.mw("verify", "--fails-at", base, "--", *shlex.split(other), cwd=g.gwt))
         self.check(g, 0)
+
+    def test_runtime_on_a_lane_is_not_a_post_integration_run_even_at_the_same_sha(self):
+        cmd = ["python3", "-c", "import os; assert not os.getenv('MW_TEST_DOWN')"]
+        check = f"`mw verify --kind runtime -- {shlex.join(cmd)}`"
+        g = Goal(self.s, ds=[f"- D1 app — {check}"])
+        lane = g.lane("G01-a", asks=[f"A1 app — {check} (serves D1)"])
+        def live(wt, code=0):
+            return last_path(self.ok(self.s.mw("verify", "--kind", "runtime", "--", *cmd, cwd=wt), code))
+        hb = lane["handback"]
+        hb.write_text(hb.read_text().replace(lane["receipt"], live(lane["wt"])))
+        g.accept("G01-a")
+        self.s.git(g.gwt, "merge", "--ff-only", "mw/G01-a")
+        g.gate()
+        self.check(g, 1)
+        live(g.gwt)
+        self.check(g, 0)
+        self.s.env["MW_TEST_DOWN"] = "1"
+        live(g.gwt, 1)
+        del self.s.env["MW_TEST_DOWN"]
+        live(g.gwt)
+        self.assertIn("G01-a r1", self.check(g, 1))  # fresh PASS does not rewrite the old ACCEPT
 
     def test_goal_change_only_invalidates_the_lane_serving_that_criterion(self):
         g = Goal(self.s, ds=["- D1 multiply numbers", "- D2 document the product"])
@@ -938,6 +1079,18 @@ class CheckGoal(Case):
         before = log.read_bytes()
         self.assertIn("requirements changed", self.check(g, 1))
         self.assertEqual(log.read_bytes(), before)
+
+    def test_earlier_runtime_on_goal_does_not_prove_a_later_accept_at_same_commit(self):
+        g = Goal(self.s, ds=[f"- D1 product — `mw verify --kind runtime -- {GATE_FULL}`"])
+        g.lane("G01-a")
+        self.s.git(g.gwt, "merge", "--ff-only", "mw/G01-a")
+        args = ["verify", "--kind", "runtime", "--", *shlex.split(GATE_FULL)]
+        self.ok(self.s.mw(*args, cwd=g.gwt))
+        g.accept("G01-a")
+        g.gate()
+        self.check(g, 1)
+        self.ok(self.s.mw(*args, cwd=g.gwt))
+        self.check(g, 0)
 
     def test_legacy_accept_warns_but_is_not_rewritten_or_rejected(self):
         g = Goal(self.s).ready()
@@ -1452,6 +1605,27 @@ class Lifecycle(Case):
                             by="sup-1", goal="G01", lane="G01-a", round="1")) + "\n"})
         self.ok(self.s.mw("bind", "G01-a", "--agent", "lead-G01-a", "--round", "1", cwd=self.g.repo))
 
+    def test_goal_keeps_all_commands_across_notes_and_quoted_dashes(self):
+        g = self.g
+        cmd = ["python3", "-c", "assert 'left — right' != 'left'"]
+        g.ds = [f"- D1 multiply — `{shlex.join(cmd)}` – then `{GATE_FULL}` — after merge",
+                f"- D2 `mw verify --kind runtime -- {GATE_FULL}` — on the delivered build"]
+        self.lane["serves"] = "D1, D2"
+        brief = self.lane["brief"]
+        brief.write_text(brief.read_text().replace("serves D1;", "serves D1, D2;"))
+        g.write()
+        self.bind_lane()
+        self.ok(self.s.mw(*self.accept))
+        self.ok(self.s.mw("integrate", "G01-a", cwd=g.gwt))
+        g.gate()
+        original = self.s.git(g.repo, "rev-parse", "main")
+        self.ok(self.s.mw("integrate", "G01", cwd=g.repo), 3)
+        self.assertEqual(self.s.git(g.repo, "rev-parse", "main"), original)
+        self.ok(self.s.mw("verify", "--", *cmd, cwd=g.gwt))
+        self.assertIn("D2:", self.ok(self.s.mw("check-goal", g.path), 1).stdout)
+        self.ok(self.s.mw("verify", "--kind", "runtime", "--", *shlex.split(GATE_FULL), cwd=g.gwt))
+        self.ok(self.s.mw("integrate", "G01", cwd=g.repo))
+
     def test_lane_progress_uses_decision_and_git_even_if_the_table_is_stale(self):
         self.bind_lane()
         g = self.g
@@ -1852,6 +2026,14 @@ class Push(Case):
             self.ok(self.s.mw("push", "--goal", "G01", option, target, cwd=g.repo), 3)
         self.push(g, 0)
         self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), self.s.git(g.repo, "rev-parse", "HEAD"))
+
+    def test_push_preserves_remote_when_a_note_follows_a_missing_check(self):
+        g = self.landed(ds=[f"- D1 multiply — `mw verify --kind runtime -- {GATE_FULL}` — after merge"])
+        before = self.s.git(g.origin, "rev-parse", "main")
+        self.push(g, 1)
+        self.assertEqual(self.s.git(g.origin, "rev-parse", "main"), before)
+        self.ok(self.s.mw("verify", "--kind", "runtime", "--", *shlex.split(GATE_FULL), cwd=g.gwt))
+        self.push(g, 0)
 
     def test_push_requires_the_exact_verified_goal_commit(self):
         g = self.landed()

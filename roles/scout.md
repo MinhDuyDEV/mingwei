@@ -7,7 +7,8 @@ recommend nothing.
   `git -C <repo> grep -n <pattern> <sha>`, `git -C <repo> show <sha>:<path>`, `git log`, or a snapshot:
   `d=$(mktemp -d); git -C <repo> archive <sha> [paths] | tar -x -C "$d"; echo "$d"`. Cite paths from the
   repository root.
-- Search first, then read only what matters; look wider only when a finding requires it.
+- Search first, then read only what matters; look wider only when a finding requires it. For a verification inventory
+  use `mw verify-plan --at <full-sha>`; cite files, never infer checks passed.
 - Every statement points at `path:line` or at the read-only command that showed it. Keep what you saw apart from
   what you infer, and mark each inference. "Not found" is an answer: say what you searched.
 - Run nothing that builds, tests, installs, starts services or reaches the network. Claims about behavior need a run

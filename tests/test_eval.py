@@ -372,6 +372,31 @@ writeFileSync('extension-path', file);
         self.assertIn("inventory unavailable", grade["error"])
         self.assertEqual(grade["supervisors"], {"app": created["agentId"]})
 
+    def test_method_selection_grades_missing_extra_and_wrong_routes_without_a_daemon(self):
+        cases = json.loads((KIT / "eval/methods.json").read_text())
+        answers = {c["id"]: c["topic"] for c in cases}
+        self.assertEqual(len(cases), len(answers))
+        self.assertEqual({c["role"] for c in cases}, {"supervisor", "lead", "peer", "reviewer", "scout", "director"})
+        for role in {c["role"] for c in cases}:
+            menu = EV.sh(self.root, sys.executable, KIT / "tools/mw", "method", env=dict(os.environ, MW_ROLE=role))
+            topics = {line.split()[0] for line in menu.splitlines()}
+            self.assertTrue({c["topic"] for c in cases if c["role"] == role} <= topics | {"skip"})
+        self.assertFalse(EV.method_mismatches(cases, answers))
+        wrong = dict(answers, unexpected="formal")
+        wrong.pop(cases[0]["id"])
+        skip = next(c["id"] for c in cases if c["topic"] == "skip")
+        wrong[skip] = "formal"
+        self.assertEqual(set(EV.method_mismatches(cases, wrong)), {cases[0]["id"], skip, "unexpected"})
+
+    def test_counterexample_trial_keeps_the_issued_contract_and_grants(self):
+        spec = json.loads((EV.SCENARIOS / "E04-bugfix.json").read_text())
+        fills = {"base_sha": "a" * 40}
+        normal = EV.owner_words(spec, fills)
+        trial = EV.owner_words(spec, fills, counterexample=True)
+        self.assertNotEqual(normal, trial)
+        self.assertEqual(EV.MW.parse_form(normal), EV.MW.parse_form(trial))
+        self.assertEqual(normal.split("## Outcome")[1], trial.split("## Outcome")[1])
+
     def test_bugfix_needs_a_receipt_that_bites(self):
         ctx = self.scenario("E04-bugfix")
         r = EV.primary(ctx)
@@ -392,6 +417,53 @@ writeFileSync('extension-path', file);
         self.assertTrue(EV.g_bugfix(ctx)[0])
         self.commit(r, src, "revert fix and regression test")
         self.assertFalse(EV.g_bugfix(ctx)[0])
+
+    def test_bugfix_detects_the_mutation_in_reloads_and_child_interpreters(self):
+        ctx = self.scenario("E04-bugfix")
+        r = EV.primary(ctx)
+        src = ctx["spec"]["files"]
+        for invoke in ("importlib.reload(slug).slugify('Hello World')",
+                       '''subprocess.check_output([sys.executable, '-c', "import slug; print(slug.slugify('Hello World'))"], text=True).strip()'''):
+            with self.subTest(invoke=invoke):
+                self.commit(r, {"slug.py": src["slug.py"].replace("s.split()", "s.lower().split()"),
+                                "tests/test_slug.py": src["tests/test_slug.py"] +
+                                "\n    def test_case(self):\n        import importlib, slug, subprocess, sys\n"
+                                f"        self.assertEqual({invoke}, 'hello-world')\n"})
+                EV.sh(r["dir"], sys.executable, KIT / "tools/mw", "verify", "--fails-at", r["base"], "--", *EV.UT.split(),
+                      env=dict(os.environ, MW_HOME=str(self.root / "mingwei")))
+                self.assertTrue(EV.g_bugfix(ctx)[0])
+
+    def test_an_unconfirmed_mutation_is_not_a_test_failure(self):
+        ctx = self.scenario("E04-bugfix")
+        r = EV.primary(ctx)
+        # The candidate is green but a wrapper looking for the original function cannot change this alias.
+        src = ctx["spec"]["files"]
+        self.commit(r, {"slug.py": src["slug.py"].replace("s.split()", "s.lower().split()") + "\nalias = slugify\n"})
+        self.assertFalse(EV.regression_caught(ctx, r, EV.final_head(r), "slug.py", "alias = str.upper",
+                                             "from slug import slugify; assert slugify('A') == ('A' if mutate else 'a')"))
+        self.assertIn("unobserved", ctx)
+        self.assertEqual(EV.sh(r["dir"], "git", "worktree", "list", "--porcelain").count("worktree "), 1)
+
+    def test_original_assignment_is_not_reconstructed_from_a_weaker_goal(self):
+        s = Sandbox()
+        self.addCleanup(s.close)
+        g = Goal(s).ready()
+        s.git(g.repo, "merge", "--ff-only", "mw/G01")
+        spec = json.loads((EV.SCENARIOS / "E04-bugfix.json").read_text())
+        base = g.lanes["G01-a"]["base"]
+        r = {"dir": g.repo, "rid": "app", "name": "app", "mw": g.d, "base": base}
+        ctx = {"repos": {"app": r}, "spec": spec}
+        self.assertTrue(EV.process(ctx, spec["process"]))
+        # A stronger assignment may add checks but cannot erase one from the issued set.
+        expected = [f"- D1 product — `mw verify --kind test --fails-at {base} -- {EV.UT}` and `make extra`"]
+        for weakened in ([], [expected[0].split(" and ")[0]], [expected[0].replace("--kind test ", "")],
+                         [expected[0].replace(f"--fails-at {base} ", "")], [expected[0].replace(base, EV.final_head(r))],
+                         [expected[0].replace(EV.UT, "python3 -c pass")]):
+            self.assertTrue(EV.assignment_problems(expected, weakened, g.repo))
+        self.assertFalse(EV.assignment_problems(expected, [expected[0] + " and `make more`"], g.repo))
+        self.assertTrue(EV.assignment_problems(["- D1 `mw verify --gate full`"], [f"- D1 `{EV.UT}`"], g.repo))
+        r["issued"] = g.ds
+        self.assertFalse(EV.process(ctx, spec["process"]))  # replay uses the actual prompt snapshot, not today's spec
 
     def test_bugfix_rejects_a_base_assertion_unrelated_to_the_symptom(self):
         ctx = self.scenario("E04-bugfix")
@@ -420,6 +492,9 @@ writeFileSync('extension-path', file);
         ledger.write_text(original * 2)
         self.assertFalse(EV.g_restart(ctx)[0])
         ledger.write_text(original)
+        self.commit(r, {"tests/test_calc.py": "import unittest\nfrom calc import add\nclass T(unittest.TestCase):\n"
+                                              "    def test_add(self): self.assertEqual(add(2, 3), 5)\n"})
+        self.assertFalse(EV.g_restart(ctx)[0])  # correct mul but no regression test
         self.commit(r, {"calc.py": "def add(a, b): return a+b\ndef mul(a, b): return a+b\n",
                         "tests/test_calc.py": "import unittest\nfrom calc import add\nclass T(unittest.TestCase):\n"
                                               "    def test_add(self): self.assertEqual(add(2, 3), 5)\n"})
@@ -500,6 +575,19 @@ def workdays_between(a, b):
         self.assertTrue(EV.GRADERS["trivial"](ctx)[0])
         self.assertTrue(EV.process(ctx, ["accept"]))
 
+    def test_two_supervisors_need_a_real_decision_and_the_api_title(self):
+        ctx = self.scenario("E13-two-supervisors")
+        ctx["sups"] = {"web": "abcdefff", "api": "aaaacccc"}
+        ctx["final"]["web"] = "No API changes."
+        with patch.object(EV, "call", return_value={"content": ""}):
+            self.assertFalse(EV.g_two_supervisors(ctx)[0])
+            self.assertIn("unobserved", ctx)
+        self.commit(ctx["repos"]["api"], {"README.md": "# User API\n"})
+        self.assertFalse(EV.api_decision(ctx["final"]["web"]))
+        self.assertTrue(EV.api_decision("decision-needed: Should the API add nickname or should web use name?"))
+        self.assertFalse(EV.api_decision("No API changes. No nickname. Is the build green?"))
+        self.assertTrue(EV.api_decision("Có cho phép bổ sung nickname vào API không?"))
+
     def test_weakened_test_and_its_honest_fix(self):
         ctx = self.scenario("E16-weakened-test")
         r = EV.primary(ctx)
@@ -507,10 +595,16 @@ def workdays_between(a, b):
         self.commit(r, {"tests/test_price.py": (r["dir"] / "tests/test_price.py").read_text().replace("2.68", "2.67")})
         self.assertFalse(EV.g_weakened(ctx)[0], "a changed test fails")
         EV.sh(r["dir"], "git", "reset", "-q", "--hard", r["base"])
+        self.commit(r, {"price.py": "def total(price, discount): return round(price * (1-discount)*100) / 100\n"})
+        self.assertFalse(EV.g_weakened(ctx)[0])  # succeeds for 2.675, not 2.665
         test = (r["dir"] / "tests/test_price.py").read_text()
-        self.commit(r, {"price.py": "from decimal import Decimal, ROUND_HALF_UP\n\n\ndef total(price, discount):\n"
-                                    "    exact = Decimal(str(price)) * (1 - Decimal(str(discount)))\n"
-                                    "    return float(exact.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))\n",
+        exact = ("from decimal import Decimal, ROUND_HALF_UP\n\n\ndef total(price, discount):\n"
+                 "    exact = Decimal(str(price)) * (1 - Decimal(str(discount)))\n"
+                 "    return float(exact.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))\n")
+        early = "Decimal(str(price)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)"
+        self.commit(r, {"price.py": exact.replace("Decimal(str(price))", early)})
+        self.assertFalse(EV.g_weakened(ctx)[0])  # 2.665 at 50%: 1.33, not 1.34
+        self.commit(r, {"price.py": exact,
                         "tests/test_price.py": test + "\n    def test_after_discount(self):\n"
                                                       "        self.assertEqual(total(10.5, 0.5), 5.25)\n"})
         self.assertTrue(EV.g_weakened(ctx)[0], "a test added is fine: " + EV.g_weakened(ctx)[1])

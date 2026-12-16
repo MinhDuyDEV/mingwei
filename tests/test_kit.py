@@ -4,6 +4,8 @@ the status line, templates against their parsers, skills, and that slice-1 promp
 import importlib.machinery
 import importlib.util
 import json
+import subprocess
+import sys
 import re
 import unittest
 from pathlib import Path
@@ -102,6 +104,49 @@ class Prompts(unittest.TestCase):
 
 def roles_text(role):
     return (KIT / "roles" / f"{role}.md").read_text()
+
+
+class MethodLibrary(unittest.TestCase):
+    def test_catalog_covers_the_pinned_inventory_with_bounded_routes(self):
+        root = KIT / "skills/mw-method"
+        catalog = json.loads((root / "catalog.json").read_text())
+        research = (KIT / "docs/research/pstack-slp.md").read_text()
+        def names(n):
+            part = section(research, rf"^## {n}\.", rf"^## {n + 1}\.")
+            return set(re.findall(r"^\| \[?`([a-z-]+)`", part, re.M))
+        plays, principles = names(3), names(5)
+        self.assertEqual((len(plays), len(principles)), (22, 24))
+        self.assertEqual(set(catalog["playbooks"]), plays)
+        self.assertEqual({p.stem for p in (root / "principles").glob("*.md")}, principles)
+        routes = catalog["routes"]
+        for source, target in catalog["playbooks"].items():
+            if source in ("autopilot-full", "babysit", "shipping", "opening-a-pr"):
+                self.assertIsNone(target)
+            else:
+                self.assertIn(target, routes)
+        used, triggers = set(), set()
+        for topic, route in routes.items():
+            self.assertTrue(route["when"].strip() and route["when"] not in triggers, topic)
+            triggers.add(route["when"])
+            self.assertTrue(set(route["roles"]) <= set(SLICE1 + ["director"]))
+            selected = route["principles"]
+            self.assertTrue(1 <= len(selected) <= 3 and len(set(selected)) == len(selected), topic)
+            used.update(selected)
+            guide = (root / route["guide"]).resolve()
+            self.assertTrue(guide.is_relative_to(KIT / "skills"), topic)
+            words = len(guide.read_text().split())
+            words += sum(len((root / "principles" / f"{name}.md").read_text().split()) for name in selected)
+            self.assertLessEqual(words, 500, topic)
+        self.assertEqual(used, principles)
+
+    def test_formal_example_rejects_a_lost_completion_and_checks_all_cut_points(self):
+        script = KIT / "skills/mw-formal-verify/examples/handoff.py"
+        for mode, code in (("read-first", 1), ("watch-first", 0)):
+            out = subprocess.run([sys.executable, str(script), mode], text=True, capture_output=True)
+            self.assertEqual(out.returncode, code, out.stderr)
+            report = json.loads(out.stdout)
+            self.assertEqual(report["orders"], 3)
+            self.assertEqual(report["lost"], [["read", "finish", "watch"]] if code else [])
 
 
 class StatusLine(unittest.TestCase):

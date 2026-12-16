@@ -5,6 +5,9 @@
 - Run them with `mw verify --gate quick|full`; never loosen, skip or replace them with a narrower command.
 
 ### Verification
+- For unfamiliar checks, `mw verify-plan --at <full-base-sha>` lists committed evidence sources. Use `mw method verify`
+  for missing or stale procedures and `mw method formal` for a relevant invariant or required model. Keep existing
+  guides; discovery neither installs tools nor proves a claim.
 - A claim needs a receipt from `mw verify` on the committed head. When a check cannot run here, hand back
   `blocked` with the reason; never write "should work".
 - For a bug fix: `mw verify --kind test --fails-at <full-base-sha> -- <test>`. Read the base log to confirm
