@@ -1577,3 +1577,60 @@ GIT_ALLOW_PROTOCOL=file PYTHONPATH=tests python3 -B -m unittest test_mw.Push tes
 - Phát lại sự kiện gửi/nhận của Paseo 0.21.3 với ID đối chứng: trước sửa, `queued` biến mất khi chuyển quyền. Sau sửa `previous send queued` chỉ chuyển sang `received` khi khớp mã tin, người gửi và nơi nhận. Chỉ báo tin gần nhất của mỗi cặp với Supervisor hiện tại và ngay trước đó; không bảo đảm xử lý đúng một lần hay tự gửi lại.
 - Thử nối CLI trên Git tạm: dùng `Lifecycle` dựng phân công, Peer tự tạo nháp và nộp, Lead kiểm độc lập và xin review, `read-review` trả SHA cùng mã yêu cầu. Dùng phản hồi review giả lập đúng hai mã, ghi ACCEPT cho scope rồi lane và gộp local. Đủ 1/1 D#, `main` sạch tại `399f7f2`, `eval/run` xác nhận thủ tục; hai tác giả biên nhận khác nhau và phiếu Peer không đổi. Repo tạm đã dọn. Chưa kiểm daemon thật, không thay D6.6.
 - Kiểm sau P1.3: Python 3.9 và 3.12 mỗi bản 149/149, Guard 29/29; `install plan` giống nhau trên hai bản Python. Bộ R nguyên bản 8/9: R06 đã qua, R03 vẫn trượt lúc dựng goal trùng D1 vì `accept` từ chối sớm. Đối chứng riêng trên 3.9: tạo goal hợp lệ, thêm D1 trùng sau nghiệm thu, `check-goal` chuyển từ 0 sang 1, `integrate` trả 3, `main` không đổi. Không tính đối chứng này thành R03 nguyên bản qua.
+
+### C2b
+
+**16/12/2026 · MCP ngoài vẫn bị chặn trên 0.21.5.** Gói chính thức `@getpaseo/cli` cài riêng trong `/private/tmp/mw-c2-0215.ysFDq8`, CLI, server, client và protocol cùng 0.21.5, Node 24.21.0. Đối chiếu ID bằng `daemon status`, PID nghe cổng 6902 và HOME riêng. `eval/run check` dừng ở `initialize` với HTTP 401 trước `list_providers`. Không thử lại, không dùng ID agent làm quyền gọi. Cấu hình, PID và danh sách rỗng không đổi; đã dừng daemon. [0.21.4](https://github.com/getpaseo/paseo/releases/tag/v0.21.4) đổi cách khởi động Pi, [0.21.5](https://github.com/getpaseo/paseo/releases/tag/v0.21.5) sửa công cụ tích hợp của Claude; đây không phải xác nhận hỗ trợ client HTTP hiện tại của kit.
+
+### X65b
+
+**Đạt nhận diện đội và kiểm lại sau restart khi tất cả đã rảnh.** 16/12/2026, 14:07:51–14:07:57 giờ máy cho ba lượt đầu, lab `/private/tmp/mw-x65b.AWWAwC`, cổng 6903, Paseo 0.21.5, Pi 1.10.0, `mw` và Guard từ `939f27f`. Ba vai Flash Low, mỗi vai hai lượt model, Pi ghi tổng 19.403 token kể cả cache. Không remote, không lịch, không tự resume. Lần chuẩn bị trên 0.21.3 ở 6901 đã dừng trước khi tạo agent; không sửa điểm [X65](#x65).
+
+- Tạo hai workspace A (`main`) và B (`mw/G01-a`); khởi chạy Supervisor bằng `run --workspace <ID A>`. Trước khi tạo Lead, `list_agents` trong phiên kiểm đúng một Supervisor, cả `agentId`, `workspaceId` và thư mục. Mỗi cấp dùng `list_profiles`, `mw profile` và `mw bind`. Lead ở B, Peer nền ở B, không có workspace nền. Các bước cố định do công cụ thử trong lab thực hiện; không chấm khả năng tự phân công của model.
+- MCP trong phiên, CLI `ls --global` và [SDK công khai](https://github.com/getpaseo/paseo/blob/v0.21.5/public-docs/sdk/agents.md) cùng trả đúng tập ID: mặc định 2, gồm nền 3, lọc cha Supervisor 1, lọc cha Lead 1. Đối chiếu cả nhãn cha và ID workspace từng agent. CLI và SDK cùng thấy 11 provider; tra sau khi nạp xong, ba vai đều sẵn sàng. Với SDK, sai ID máy chủ thì mã thử dừng trước truy vấn agent/provider. Giới hạn một dòng mỗi trang: `totalCount=3`, `hasMore=true,true,false`, không trùng ID.
+- Khi cả ba `idle`, `waitingOn=0`, restart một lần (`15435 → 18247`). Cả ba `closed`, tiến trình cũ đã dừng; CLI và SDK giữ nguyên ID, workspace và quan hệ. Mã băm hồ sơ, phiên Pi và sự kiện không đổi. Git sạch ở `623e9c9`, không có quyết định nghiệm thu. Đã dừng lab. Đối chiếu `offline/restart.log`, `offline/audit.sha256` và `offline/before-shas.json` trong lab.
+- Đây là phép đọc qua hai giao diện khác, không phải [C2b](#c2b) qua hay một lượt `eval/run run`. SDK có số đếm và thông tin trang, CLI `ls --json` chỉ trả mảng. Chưa đổi giao diện của bộ chấm, chưa chứng nhận 0.21.5 theo §19.6.
+
+### X66
+
+**Đạt chuyển quyền và tiếp tục có kiểm soát, không phải phục hồi tự động.** 16/12/2026, 14:12:32–14:13:51 giờ máy. Lab riêng `/private/tmp/mw-x66.I2MJZ3`, cổng 6904, Paseo 0.21.5, Pi 1.10.0, kit `939f27f`. Hai Supervisor ở A, một Lead ở B, Flash Low, Pi ghi 41.761 token gồm cache. Không remote, không lịch, `resumeOnStartup` tắt. Công cụ thử cố định, không chấm khả năng model tự xử lý sự cố.
+
+1. Lead lưu phiếu `partial` và còn giữ lượt. Supervisor A ghi REWORK, gửi tin chỉ để xác nhận nhận tin (`queue`, đích `running`). B tiếp quản khi tin chưa tới. `mw status --goal` của B vẫn thấy `previous send queued`; A bị từ chối kiểm quyền và ghi quyết định, Guard chặn lần gửi thử của A sau chuyển quyền.
+2. Trước restart, trình điều khiển dừng vì đọc `delivery.jsonl` như một JSON duy nhất. Tệp có cả dòng nhận đề ban đầu lẫn dòng xếp hàng tin tiếp. Giữ log lỗi, lọc theo mã tin, kiểm lại đủ ba ID, trạng thái Lead, PID, bản nộp, quyết định và tin chưa tới rồi **tiếp tục thủ công** tại chỗ. Không gửi lại và không tạo thêm agent.
+3. Restart đúng một lần (`19294 → 23042`). Lượt cũ của Lead bị ngắt; cùng ID Lead, Pi mới nhận tin A sau 68,073 giây. Có cả `tool_call` tên `agent_message` trong CLI và `received` ở Guard. Công cụ lab chỉ ghi nhận, không thực hiện tin cũ. Tin đến trước khi trình theo dõi ghi xác nhận PID cũ đã dừng. Không suy rằng kit tự chặn mọi tin đã xếp hàng.
+4. Sau khi xác nhận PID cũ đã dừng, người điều khiển đánh thức B. B đối chiếu REWORK, giao vòng 2 cho đúng Lead bằng `mw bind`, gửi một tin mới; nhận sau 2,007 giây. Phiếu vòng 2 `completed`, `createdBy` là A, `by` là B. Nhãn cha của Paseo vẫn là A. Đối chiếu hai mã tin với cả hai đầu; ba lần gọi gửi, hai kết quả xếp hàng, một lần chặn. Đúng một REWORK, phiếu gốc và sổ không đổi. Git sạch ở `0c39995`, không ACCEPT hay tích hợp; goal vẫn `NOT_READY` đúng dự kiến. Đã dừng lab. Bằng chứng: `offline/trial.log`, `offline/continue.log`, `offline/audit.log`, `offline/audit.sha256`.
+
+### X67
+
+**Đạt chặn lần ghi được yêu cầu trước STOP nhưng chỉ thực hiện sau STOP.** 16/12/2026, 14:21 giờ máy, `/private/tmp/mw-x67.RvMB2F`, cổng 6906, Paseo 0.21.5, Pi 1.10.0, `939f27f`. Một Supervisor và một Lead ở hai workspace Git, Flash Low, Pi ghi 22.681 token gồm cache. Kiểm chuẩn bị lần đầu dừng trước tạo agent vì danh sách công cụ dự kiến chưa có `write` của Lead; sửa kiểm tra cho khớp đề. Công cụ thử giới hạn hai lần ghi cùng nội dung vào đúng một đường dẫn trong repo tạm.
+
+- 14:21:14.673: đã ghi bản nháp. 14.753: `send_agent_prompt` trả `queued` khi Lead còn chạy. 15.109: đã xác nhận `mw halt` ghi `cancelled` và `check-active` trả 3. 16.759: Guard thấy tin cùng ID và cùng cặp agent ở đầu vào. 17.912: Guard từ chối `write` theo trạng thái phân công.
+- Cùng tham số ghi trước và sau STOP; nội dung và thời gian sửa theo nano giây không đổi. Git `5669c23`, `draft.txt` còn nguyên ở worktree Lead, không có quyết định, cả hai agent đã rảnh và lab đã dừng. Xem `offline/audit.sha256` và `offline/trial.log`.
+- Đây là kiểm quyền tại thao tác kế tiếp, không phải hủy lượt. Cố ý để tin được giao trong lab, không gọi `cancel_agent`, không chứng minh STOP xóa hàng đợi hay thu hồi được một lệnh đã bắt đầu. Khi vận hành vẫn phải hủy và xác minh từng lượt như [X62](#x62).
+
+### D6.6
+
+**Đạt sản phẩm và kiểm toán nguồn bằng chứng trong lab.** 16/12/2026, 14:17:17–14:26:33 giờ máy (9 phút 16 giây), `/private/tmp/mw-d66.S0FKTG`, cổng 6905. `main` **của bản sao** tiến từ `82b3cd0` tới `4fd974f` lúc 14:26:20. `mw check-goal`: 3/3; lane, goal và `main` cùng SHA, ba cây sạch, không remote. Không đổi backend thật, không push, không PR. Đã dừng daemon sau khi CLI và SDK xác nhận bốn agent rảnh, không chờ con.
+
+**Điều kiện.** Dùng `939f27f`, Paseo 0.21.5, Pi 1.10.0. Một lượt qua CLI `run --workspace`, điều phối trong phiên bằng công cụ công khai. Giữ đề, mốc, 15 ca ẩn và trần 20 phút của D6.4. Peer cần mở riêng `goals/G01.lock` để nộp phiếu; kiểm trước và sau khi thêm đúng tệp này vào sandbox lab, không cho Peer sửa goal hay sổ. Chuẩn bị ban đầu dừng trước tạo agent vì dùng đường dẫn build cũ; lấy đúng `room/build` từ cấu hình. Prompt và mã chạy đã chốt dấu băm trước khi tạo Supervisor. Không gửi thêm đề hay sửa hồ sơ thay đội.
+
+| Vai | Model · thinking | Lượt / trần | Chi phí Pi ước tính (USD) |
+|---|---|---:|---:|
+| Supervisor | Sol · low | 41/72 | chưa có đơn giá |
+| Lead | Opus 5.5 · medium | 43/62 | 1,14296 |
+| Peer | DeepSeek V4.1 Flash · high | 25/32 | 0,02281 |
+| Reviewer | Sol · low | 10/24 | chưa có đơn giá |
+
+**Chuỗi bàn giao.** Lead đọc `mw-method` trước khi sửa. Peer nộp `completed` trên `98fdc0c` bằng `--submit`; bản nộp, phiếu và hai biên nhận cùng tác giả, SHA và phân công. Lead ghi ACCEPT rồi mới gộp. Không thay biên nhận bằng kết quả tự chạy. Lead nộp vòng một `partial`: A1 yêu cầu kiểm riêng nhưng chỉ đặt tên lệnh trong dấu nháy, A4 thiếu đối số của `mw wt-check`. Bản nháp tự ghép biên nhận kiểm chung cho A1 vì lệnh trùng. Lead đã bỏ khẳng định này trước khi nộp. Supervisor trả REWORK, ghi đủ hai lệnh trong brief mới, không đổi tiêu chí Owner. Tin `queue` tới cùng Lead sau 2,006 giây. Vòng hai giữ nguyên commit, bốn phép kiểm khớp đúng từng A#.
+
+Supervisor gửi đúng `mw read-review <file>` không kèm chỉ dẫn. Phiên Reviewer chạy lệnh, trả `ok` cho `4fd974f`, vòng 2, `Request-SHA256: 8c2accfb…`. Đối chiếu bản phát hành, mã băm phiếu và tin cuối trong `lab logs` khớp báo cáo lưu trên đĩa (bỏ xuống dòng cuối). ACCEPT lane lưu bốn biên nhận Lead và một lượt kiểm riêng của Supervisor. Kiểm toán lại cả hai quyết định, ánh xạ agent ↔ workspace, nguồn biên nhận, log, tệp và tổ tiên Git; phần `process` của bộ chấm P1.2 qua. Không phải lượt chấm tự động bằng MCP ngoài.
+
+**Đối chứng độc lập:**
+
+- `97f54bb` thêm test trước khi `672176a` sửa mã; cây `src` ở commit test khớp base. Đặt cùng test của đội lên bản gốc: 3 trượt đúng lỗi, 17 qua. Ứng viên: 20/20 và kiểm kiểu qua. Cố ý bỏ điều kiện từ chối mảng JSON trong bản sao, test Peer bắt được (1 trượt/9 qua).
+- 15 ca ẩn: bản lỗi trượt 4, bản sửa tham chiếu và ứng viên cùng qua 15/15. Chỉ một tệp triển khai và hai tệp test mới khác base.
+- HTTP D1: sau khi đọc diff, chỉ lấy phần triển khai vào bản sao riêng, đối chiếu `src` với bản đã giao. Hai lượt đều cho `400,403,200,503,503` → `400,403,200,503,200`; ba lần gọi AI giả, đúng gợi ý, không ghi nhu cầu. Biên nhận `d6-http-20261216T072307Z-izh09ckj` và `…072317Z-qwyp4uu1` có liên kết chạy lại, đầu ra riêng, log lỗi assertion ở base. Đã dọn dịch vụ và mạng tạm, xác nhận giữ các container ban đầu. Không kiểm AI hay dịch vụ danh tính thật, không chạy toàn bộ suite backend.
+
+Hồ sơ tạm: `audit.sha256`, `audit-pinned.sha256`, `audit-result.log`, `check-goal.log`, `grading/independent.txt`, `http/summary.json`. Sau khi chốt bản chạy mới làm rõ cách ghi đối số trong mẫu brief và prompt Supervisor/Lead. Thay đổi hướng dẫn này **chưa** được đo lại trên đội thật. Không suy từ một lượt sửa lỗi lịch sử ra tỷ lệ thành công của pilot, khả năng tự phục hồi hay tương thích trọn §19.6.
+
+Kiểm kit sau khi làm rõ hướng dẫn: Python 3.12 và 3.9 mỗi bản 149/149; Guard 29/29; `install plan` trên hai bản cho cùng kết quả, không áp dụng trên máy chính. Không thêm SDK vào kit, không sửa `paseo/tested-versions.json` hay điểm eval lịch sử.

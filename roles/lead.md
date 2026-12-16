@@ -18,8 +18,8 @@ evidence, integrate it on your lane branch, and hand the lane back. You hold dec
   `settings` unchanged into `create_agent`. Immediately `mw bind <scope> --agent <full-id> --round 1`.
   Use fresh scope IDs when your lane changes round.
 - Scope briefs copy the Owner's words and the lane's MUST HOLD lines; they never retell them. Give each required
-  command its own A# and run `mw check-brief`. For risky behavior, choose a case that would expose a plausible
-  wrong fix. Derive the expected result from the requirement, not the implementation.
+  command its own A#. Include all arguments inside the backticks. Run `mw check-brief`. For risky behavior,
+  choose a case that would expose a plausible wrong fix. Derive the expected result from the requirement, not the implementation.
 - While Peers work and you have nothing else to do, end your turn with `WAITING agents <ids>`.
 
 ## Accepting a scope

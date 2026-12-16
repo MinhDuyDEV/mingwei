@@ -2,20 +2,22 @@
 
 **Phát triển ngay trong `mingwei`. Không tạo repo SLP mới.** Mingwei đã có bộ lệnh `mw`, luật vai, cách giao và nhận việc, bộ cài và môi trường thử Paseo. Ta cần cải thiện cách đội giải quyết và chứng minh kết quả, không cần duy trì hai bản của những thành phần này.
 
-**Trạng thái 16/12/2026: chưa mở pilot.** Đã hoàn tất 0A và thử các mốc 1–2 trong lab. Ở [D6.4](experiments.md#d64), đội đã sửa, review và gộp bản sửa trên bản sao backend. Kiểm thử kỹ thuật qua nhưng kiểm toán không đạt: Lead thay biên nhận của Peer bằng biên nhận tự chạy lại. Cần giữ nguyên bằng chứng của từng người khi sửa định dạng.
+**Trạng thái 16/12/2026: [D6.6](experiments.md#d66) đạt trên bản sao backend, chưa mở pilot.** Đội đã sửa, review và gộp đúng bản đã kiểm trong lab, giữ nguyên phiếu và biên nhận của Peer. Kiểm toán nguồn bằng chứng qua sau một vòng sửa cách ghi lệnh. Đây là một bài lịch sử, không tính vào năm lane thật.
 
-**0B chưa khép lại.** [X65](experiments.md#x65) còn vướng nhận diện workspace và [C2](experiments.md#c2) bị chặn khi kết nối từ bên ngoài. Kết quả lab không thay cho kiểm tra tương thích đầy đủ, không đổi [danh sách phiên bản đã kiểm](../paseo/tested-versions.json).
+**0B chưa khép lại.** [X65b](experiments.md#x65b) đã xác nhận đúng workspace trên Paseo 0.21.5. CLI và SDK đọc được đội, nhưng client MCP ngoài của bộ chấm vẫn bị chặn ở [C2b](experiments.md#c2b). Kết quả lab không thay cho kiểm tra tương thích đầy đủ, không đổi [danh sách phiên bản đã kiểm](../paseo/tested-versions.json).
 
-**Kiểm tra bổ sung sau D6.4 (ngoại tuyến, chưa mở pilot):**
+**Kiểm tra bổ sung sau D6.4 (chưa mở pilot):**
 
 - [x] P0.2 — Chỉ gửi đúng SHA đã kiểm; từ chối nếu checkout dịch chuyển trong khi chuẩn bị. Thử với Git cục bộ (`tests/test_mw.py`, `Push`).
 - [x] P0.3 — Kiểm thư mục chạy, hiệu lực PASS sau lần kiểm lại, ghi đồng thời, đầu vào dạng file và nhật ký đứt dòng (`Verify`, `CheckHandback`, `CheckGoal`).
 - [x] P0.4 — Bộ cài giữ bản gốc khi cấu hình lỗi, tách các lần sao lưu, bảo toàn phiên và dữ liệu chỉnh sau cài. Kiểm trong HOME tạm với Paseo giả lập (`tests/test_install.py`).
 - [x] P0.5 — Chặn mã tiêu chí trùng và gate không rõ nghĩa, gắn phiên bản yêu cầu với phân công và nghiệm thu, kiểm `MUST HOLD` từ lane xuống scope (`CheckBrief`, `CheckGoal`, `Lifecycle`).
-- [x] P1.1 / D6.5 — CLI tạo nháp, giữ phiếu Peer, tách kiểm độc lập và đối chiếu phiên bản yêu cầu review. Đã thử ngoại tuyến; chưa xác nhận trên daemon thật.
+- [x] [P1.1 / D6.5](experiments.md#d65--p11--giữ-nguyên-bằng-chứng-khi-bàn-giao-ngoại-tuyến) — CLI tạo nháp, giữ phiếu Peer, tách kiểm độc lập và đối chiếu phiên bản yêu cầu review. Đã xác nhận trên đội thật ở D6.6.
 - [x] P1.2 — Đối chứng bộ chấm T10–T15 trong repo tạm. Tách kết quả hành vi, thủ tục và lỗi đo; sửa mẫu số thống kê. Chưa chấm lại trên daemon.
 - [x] P1.3 ngoại tuyến — Chặn giao khi lane `blocked` hoặc base đi trước, giữ đúng Lead sau chuyển giao REWORK và tách tin gửi của hai Supervisor. Không tính phát lại sự kiện là thử khởi động lại thật.
-- [ ] Trước khi mở pilot: kiểm dừng và phục hồi trên Paseo, chạy lại toàn trình D6.6 với kiểm toán nguồn biên nhận. Không dùng điểm eval cũ làm căn cứ duy nhất.
+- [x] [X66](experiments.md#x66) — Chuyển quyền giữa lượt sau REWORK, khởi động lại lab khi còn tin chờ, giao vòng 2 cho đúng Lead. Có bước kiểm thủ công; chưa chứng minh tự phục hồi.
+- [x] [X67](experiments.md#x67) — Tin xếp hàng trước STOP vẫn tới, nhưng Guard chặn lần ghi sau STOP. Không thay bước hủy và xác minh từng lượt.
+- [x] [D6.6](experiments.md#d66) — Kiểm toán nguồn biên nhận và yêu cầu review, chấm hành vi độc lập tại đúng bản giao. Chưa đủ dữ liệu để đánh giá năng suất.
 
 **Đích đầu tiên:** Owner giao một lỗi có thể tái hiện. Đội tự tìm nguyên nhân, sửa và chứng minh hành vi trên bản đã gộp. Nếu không kiểm được, đội nêu đúng điều còn thiếu thay vì báo xong. Đo xem cách mới có giảm nghiệm thu nhầm và số lần Owner phải can thiệp so với Mingwei hiện tại hay không.
 
@@ -58,10 +60,11 @@ Owner xác nhận không dùng bản Mingwei cũ nên phát triển trực tiế
 - [x] **0B.2 — [phân loại thành phần và tách hai đường kiểm](research/paseo-pi-slp.md).** Đã sửa kiểm nhóm công cụ, lệch cổng lab và chấm khi chưa quan sát xong ([X53](experiments.md#x53)).
 - [x] **0B.2 — đọc trong phiên.** [X54](experiments.md#x54): `list_providers`, `list_profiles`, `list_agents` đều thành công, không tạo con. Đã lưu mẫu thật và sửa bộ chấm để đọc `agentId` cùng provider kèm model.
 - [x] **[C2 — kiểm tra chỉ đọc](experiments.md#c2):** `eval/run check --lab DIR --server-id ID` kiểm địa chỉ, hai lệnh đọc, ID máy chủ và độ đầy đủ của danh sách. Đã kiểm ngoại tuyến, không phải kết quả đọc thành công từ daemon.
-- [ ] **Client ngoài:** cần đường MCP công khai được hỗ trợ. Client cũ gặp 401 ở `initialize` trên 0.21.3, trước khi gọi công cụ; chưa có mốc chấm tự động.
+- [ ] **Client MCP ngoài:** cần đường công khai được hỗ trợ. Client cũ gặp 401 ở `initialize` trên 0.21.3 và [0.21.5](experiments.md#c2b), trước khi gọi công cụ; chưa có mốc chấm tự động.
 - [x] **0B.3 — chuỗi giao việc trong cùng workspace.** [X55](experiments.md#x55) dừng ở Lead; [X55b](experiments.md#x55b) xác nhận Supervisor → Lead → Peer, quan hệ cha–con, thông báo trung gian và mã bàn giao đi ngược đủ hai cấp. Đã thu cả danh sách bị cắt và danh sách đủ.
 - [x] **[C1 — kiểm đội ngoại tuyến](research/paseo-pi-slp.md#c1--nhận-diện-và-kiểm-tra-đội-trước-khi-chấm-dọn-15122026).** Bộ chấm dựng cây theo ID cha, yêu cầu ba lần cùng đội đã yên, kiểm lại trước chấm và dọn. Mất ID, danh sách thiếu hoặc có người chờ thì không tự dọn. Kiểm bằng mẫu X54, X55b và phát lại riêng trạng thái X62.
 - [x] **C1 — thu và đối chiếu dữ liệu [X65](experiments.md#x65).** Đúng bốn tập ID trong phiên (2/3/1/1), gồm Lead ở worktree khác và Peer nền. Đã lưu mẫu, sửa `mw-recover` theo phiên bản và kiểm ID workspace từng agent trong bộ chấm. Toàn lượt `BLOCKED`: workspace gốc cùng đường dẫn nhưng khác ID đã đăng ký. Không tính là một lượt đạt.
+- [x] **[X65b](experiments.md#x65b) — kiểm lại C1 trên 0.21.5.** Ghim workspace theo ID trước khi tạo con. Cùng tập ID trên MCP trong phiên, CLI và SDK. Sau restart lúc đội đang rảnh, CLI và SDK vẫn đọc đúng ba agent, gồm Peer nền.
 - [ ] Làm đủ [§19.6](system-design.md) trên daemon lab. Không sửa danh sách phiên bản chỉ để `mw doctor` qua.
 - [x] **[X56](experiments.md#x56) — hỏi và chuyển tin.** Peer nêu `QUESTION`, Lead ghi `## Answers` rồi gửi duy nhất một tin `queue` cho đúng Peer đang `idle`. Tin đến cùng phiên, không cần Owner trả lời.
 - [x] **[X56b](experiments.md#x56b) — đọc và bàn giao.** Khi Peer chỉ thấy `read`, đúng phiên Peer đã hỏi đọc file một lần. Cả hai mã và số đếm `3` khớp ở Peer, Lead và Supervisor.
@@ -77,7 +80,7 @@ Owner xác nhận không dùng bản Mingwei cũ nên phát triển trực tiế
 - [x] **B3 — [X62](experiments.md#x62), STOP cả Lead và Peer.** Guard chặn lần ghi tiếp theo của Peer trước khi gửi lệnh hủy. Xác minh riêng hai lượt, cập nhật lane sau xác nhận, giữ bản nháp và từ chối dọn worktree. Chuỗi điều phối mới chạy trong lab.
 - [x] **B3 — [X63](experiments.md#x63), chuyển quyền khi Lead đang rảnh.** B nhắn đúng Lead do A tạo, Lead đọc lại bản nháp trong phiên cũ. A vẫn mở nhưng bị chặn gửi cùng tin và ghi quyết định. Không tạo Lead khác, không đổi lịch sử.
 - [x] **B3 — [X64](experiments.md#x64), nhịp hẹn muộn sau STOP và restart.** Đúng phiên Supervisor thức dậy trong tiến trình mới. `mw` chặn ghi quyết định, guard chặn gửi việc và tạo Lead. Goal vẫn `cancelled` dù lane còn `working`.
-- [ ] **Trước khi mở rộng tự động hóa:** kiểm phát lại và hai đường đánh thức đồng thời trên daemon, đếm cả lần thử lẫn kết quả. Chưa kiểm chuyển quyền giữa lượt, tin giao việc đã xếp hàng trước STOP, A tạo agent sau chuyển quyền hay STOP khi chưa nhận phản hồi tạo. X64 không thay cho các ca này.
+- [ ] **Trước khi mở rộng tự động hóa:** kiểm phát lại và hai đường đánh thức đồng thời trên daemon, đếm cả lần thử lẫn kết quả. [X66](experiments.md#x66) đã kiểm chuyển quyền giữa lượt với một tin chỉ báo nhận. [X67](experiments.md#x67) kiểm lần ghi do tin đã xếp hàng trước STOP. Chưa kiểm A tạo agent sau chuyển quyền hay STOP khi chưa nhận phản hồi tạo. X64 không thay cho các ca này.
 - [ ] Chạy bản Mingwei chưa thay đổi để có mốc so sánh. Ghi riêng lỗi khởi chạy và lượt chấm được; kết quả lịch sử X47–X49 không thay thế lần đo này.
 
 Ghi phiên bản, lệnh, kết quả và phần chưa kiểm vào [nhật ký thí nghiệm](experiments.md); kết quả kịch bản vào [scoreboard](../eval/scoreboard.md). Nếu chuỗi giao việc, quyền hoặc phục hồi hỏng, xử lý tương thích trước khi thử phương pháp mới. Không đổi daemon chính để vượt qua một bước lab thất bại.
@@ -141,6 +144,8 @@ Ghi phiên bản, lệnh, kết quả và phần chưa kiểm vào [nhật ký t
 **[D6.4](experiments.md#d64):** cùng trả `queued`, bốn tin không chọn chế độ đều tới Lead, tin `sessionMode: resume` không thấy ở phía nhận. Guard chặn chọn chế độ Pi trước khi gửi. `mw status --goal` tách `queued` và `received`; chưa rõ đã giao thì không gửi lại. Đã thử ngắt một lượt rồi gửi tiếp đúng một lần, chưa chứng minh phục hồi tự động khi daemon khởi động lại.
 
 **[Backend D6.4](experiments.md#d64):** `95b254d` đã gộp vào `main` lab, 3/3, 30/30 test tập trung, kiểm kiểu, 15/15 ca ẩn và hai lượt HTTP. Kiểm toán nguồn biên nhận không qua: Lead sửa mục Criteria và thay biên nhận Peer bằng lượt chạy lại của mình. Bản sao chỉ sửa định dạng, giữ đường dẫn của Peer, đã đủ qua. Ưu tiên ngăn sai định dạng ngay khi tạo phiếu; giữ bản gốc và yêu cầu review đã gửi.
+
+**[Backend D6.6](experiments.md#d66):** `4fd974f` ở `main` lab, 3/3 tiêu chí, 20/20 test tập trung, kiểm kiểu, 15/15 ca ẩn và hai lượt HTTP. Giữ hai biên nhận của Peer, bốn của Lead và một lượt kiểm riêng của Supervisor. Reviewer đọc đúng bản phát hành; tin gốc khớp báo cáo. Đã làm rõ cách ghi đối số trong brief sau lượt thử; chưa đo lại tác dụng của hướng dẫn mới.
 
 Giữ nguyên cây vai, model, quyền, commit gốc, dữ liệu và hạn mức giữa các lần so sánh. Dùng một phép kiểm độc lập trên kết quả cuối, không chấm bằng lời agent tự nhận đã làm đúng.
 

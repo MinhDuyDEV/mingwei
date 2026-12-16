@@ -50,6 +50,8 @@ Với Supervisor:
   mã tin và hai ID khớp tại đầu vào Pi. `previous send` là tin gần nhất của Supervisor ngay trước khi chuyển quyền.
   Đây là lịch sử của cặp agent, không xác nhận vòng hiện tại hoặc đã chạy xong.
   Không có dòng này cũng không chứng minh mất tin. Khi nghi ngờ, đối chiếu ID trong lịch sử Lead, không tự gửi lại.
+  Trên 0.21.5, tìm cả `type: tool_call`, `name: agent_message`, `callId: paseo-agent-message:<id>` trong log JSON.
+  Sau chuyển quyền, nhãn cha của Lead vẫn có thể là Supervisor cũ; kiểm phân công hiện tại, không suy quyền từ nhãn ([X66](experiments.md#x66)).
 - File là nguồn sự thật: goal, brief, handback, receipt nằm dưới `~/.mingwei/repos/<repo_id>/`; goal M và brief của
   phần nằm dưới `~/.mingwei/director/`. Danh sách agent trong app chỉ là phản chiếu.
 - Nói chuyện với người nhận việc: Supervisor, hoặc Director cho goal M. Nhắn thẳng cho Lead, Peer hay Scout sẽ làm lệch
@@ -156,7 +158,7 @@ repo nên không bị archive theo Director cũ, chỉ bị tách ra; Director m
 
 ### Gửi đề cho Supervisor lab, không cần gõ trong giao diện
 
-Trên Paseo 0.21.3, từ terminal điều khiển lab, **không phải trong phiên agent của đội**. Đây là lượt chạy tốn
+Trên Paseo 0.21.3 và lab 0.21.5, từ terminal điều khiển lab, **không phải trong phiên agent của đội**. Đây là lượt chạy tốn
 token đã được Owner duyệt, không phải phép thử kết nối hay `eval/run`. Kiểm tra `MW_LAB_HOME`, cổng riêng,
 workspace, checkout, profile và giới hạn của đề trước. `LAB_PROVIDER` là cặp `provider/model` của Supervisor lab,
 `LAB_THINKING` lấy từ cùng profile. Chỉ dùng mã đề ngắn nếu lab đã cài bộ chuyển mã thành đề.
@@ -171,6 +173,10 @@ Nếu mất phản hồi, kiểm `MW_LAB_HOME="${LAB_ROOT:?}/paseo" paseo/lab/la
 thử lại. Supervisor và Lead chỉ điều phối con qua công cụ MCP công khai trong phiên của mình.
 
 ### Bàn giao và review (D6.5)
+
+Khi giao việc, đặt toàn bộ lệnh và đối số trong cùng cặp dấu nháy ngược. Ví dụ, ghi `mw wt-check /tmp/peer --target mw/G01-a`,
+không ghi `mw wt-check` rồi mô tả đường dẫn và nhánh bằng lời. `mw check-brief` không chạy thử lệnh. Nếu đã giao
+sai lệnh, dùng REWORK và brief vòng mới, không sửa phiếu cũ hoặc giảm yêu cầu để khớp biên nhận.
 
 1. Sau khi commit và chạy `mw verify`, Lead hoặc Peer dùng `mw new handback <brief> --auto`. Có thể chỉ rõ
    `--proof A1=receipt:/đường/dẫn.json` hoặc `--proof A2=read:file:42`. Lệnh không ghi đè. Kiểm danh sách thay đổi,

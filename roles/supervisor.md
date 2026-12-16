@@ -34,7 +34,7 @@ Record the Owner's messages in the goal, then answer.
 Describe bugs as users see them. Specify the outcome and rationale, never the method, files or functions to create.
 Separate MUST HOLD (cite source) from ALREADY DECIDED. Each A# names its D# and proof: a receipt, or `read` when
 only reading can prove it. For risky behavior, specify an input and expected result upfront from the requirement,
-not the code. Give each required command its own A#. Run `mw check-brief`.
+not the code. Give each required command its own A#. Include all arguments inside the backticks. Run `mw check-brief`.
 
 ## Accepting a lane
 Act on the status line only: `HANDBACK` → accept; `QUESTION` → write the answer under `## Answers` in the brief,

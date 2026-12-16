@@ -1,6 +1,6 @@
 # D5 — Bằng chứng nào cho phép nghiệm thu?
 
-**Đã triển khai D5.1–D5.4b trong kit. D5.4b thêm cảnh báo và hướng dẫn, không đổi điều kiện nghiệm thu. Chưa đo trên lab với agent thật.** [Đối chứng trước khi sửa](experiments.md#d5) cho thấy một phiếu thiếu biên nhận vẫn có thể được ghi `ACCEPT` và đi đến `READY_TO_LAND` sau khi bộ kiểm chung qua. Phải phân biệt ba câu hỏi: phiếu có hợp lệ không, có ý kiến phản đối chưa giải quyết không, và hành vi được yêu cầu có thực sự được kiểm không?
+**Đã triển khai D5.1–D5.4b trong kit. D5.4b thêm cảnh báo và hướng dẫn, không đổi điều kiện nghiệm thu.** [D6.6](experiments.md#d66) đã kiểm chuỗi bàn giao trên đội thật trong lab, chưa tách riêng tác dụng của cảnh báo. [Đối chứng trước khi sửa](experiments.md#d5) cho thấy một phiếu thiếu biên nhận vẫn có thể được ghi `ACCEPT` và đi đến `READY_TO_LAND` sau khi bộ kiểm chung qua. Phải phân biệt ba câu hỏi: phiếu có hợp lệ không, có ý kiến phản đối chưa giải quyết không, và hành vi được yêu cầu có thực sự được kiểm không?
 
 ### D5.1 — Kiểm phiếu tại điểm ghi quyết định
 
