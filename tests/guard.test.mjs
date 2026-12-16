@@ -361,7 +361,16 @@ test("goal status distinguishes a queue receipt from matching input at the assig
     next.input.agentId = recipient;
     await sup(next);
     await lead(input);
-    assert.ok(status().includes(`queued ${next.structuredContent.structuredContent.messageId}`));
+    const pending = next.structuredContent.structuredContent.messageId;
+    assert.ok(status().includes(`queued ${pending}`));
+    s.mw("sup-2", "takeover", "--goal", "G01", "--from", sender);
+    const after = () => s.mw("sup-2", "status", "--goal", "G01");
+    assert.ok(after().includes(`previous send queued ${pending}`));
+    const delayed = input.text.replace(id, pending);
+    await lead({ ...input, text: delayed.replace(sender, s.lead) });
+    assert.ok(after().includes(`previous send queued ${pending}`));
+    await lead({ ...input, text: delayed });
+    assert.ok(after().includes(`previous send received ${pending}`));
     assert.ok(!readFileSync(join(s.home, "guard", "delivery.jsonl"), "utf8").includes(send.input.prompt));
   } finally { s.done(); }
 });
@@ -419,6 +428,30 @@ test("takeover revokes the old Supervisor, not its successor or the assigned Lea
       assert.equal(await next(ev), undefined);
     }
     assert.equal(await s.session("lead", s.lead)({ toolName: "write", input: { path: "calc.py" } }), undefined);
+  } finally { s.done(); }
+});
+
+test("only the successor can resume the same Lead after a transferred REWORK", async () => {
+  const s = controlRoom();
+  try {
+    const old = s.session("supervisor", "sup-1");
+    const next = s.session("supervisor", "sup-2");
+    const lead = s.session("lead", s.lead);
+    const first = s.mw("sup-1", "new", "brief", "G01-a", "--base", "HEAD", "--worktree", s.repo);
+    await old(s.leadReceipt());
+    s.mw("sup-1", "bind", "G01-a", "--agent", s.lead, "--round", "1");
+    const hb = s.mw("sup-1", "new", "handback", first);
+    s.mw("sup-1", "accept", hb, "--decision", "REWORK", "--caught-by", "review");
+    s.mw("sup-2", "takeover", "--goal", "G01", "--from", "sup-1");
+    s.mw("sup-2", "new", "brief", "G01-a", "--base", "HEAD", "--worktree", s.repo);
+    const edit = { toolName: "edit", input: { path: "calc.py" } };
+    assert.ok((await lead(edit))?.block);
+    s.mw("sup-2", "bind", "G01-a", "--agent", s.lead, "--round", "2");
+    const send = s.call("result-send_agent_prompt");
+    send.input.agentId = s.lead;
+    assert.ok((await old(send))?.block);
+    assert.equal(await next(send), undefined);
+    assert.equal(await lead(edit), undefined);
   } finally { s.done(); }
 });
 

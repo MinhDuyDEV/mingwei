@@ -765,6 +765,9 @@ Bạn        Supervisor                    Lead                          Peer
   bằng chứng còn nguyên và hai worktree sạch. Hồ sơ cũ thiếu phân công cần nghiệm thu lại. Khi hai nhánh phân kỳ,
   kiểm trước bằng `git merge-tree --write-tree`; nếu xung đột hoặc Git không hỗ trợ thì dừng trước khi gộp.
   Guard chặn `git merge` (trừ `--abort`) và `git pull` trong lệnh phân tích được, không phải khóa mọi cách ghi Git.
+- **Quyết định giao:** `blocked` ở lane chặn cả goal, kể cả lane đã gộp và test xanh. Không nhầm với phiếu
+  `blocked` của Peer được Lead kiểm thay (§10.2). Base tiến trước điểm rẽ thì `status --goal` và `check-goal`
+  cùng báo `NOT_READY`; sau `--sync-base` phải kiểm lại trên đỉnh mới.
 - **Hạ cánh:** khi `mw check-goal` qua, Supervisor đưa `mw/G07` vào base ở local (goal đến từ Director: chỉ khi
   Director bảo, §8.10):
   - chỉ khi checkout chính của bạn **đang ở base và sạch**: `mw integrate G07` kiểm lại goal, chỉ tiến thẳng
@@ -1073,7 +1076,7 @@ tới `~/.mingwei/director/`.
 | `mw integrate <scope, lane hay goal> [--sync-base]` | Gộp phần việc đã nhận vào nhánh cha; với goal, hạ cánh cục bộ hoặc đồng bộ từ base (§8.9) | Must |
 | `mw bind <lane hay scope> --agent <id> --round N` | Khóa goal, kiểm người giao, biên nhận tạo Lead hoặc Peer và brief mới nhất. Vòng kế cần REWORK vòng trước; cùng người hoặc người mới tạo đúng vòng. Chạy lại cùng phân công không mở vòng mới | Must |
 | `mw check-active --goal <id>` | Goal repo `open` hoặc `running`; khi agent gọi phải đúng Supervisor. Chỉ kiểm tại thời điểm gọi, không cấp quyền lâu dài | Must |
-| `mw takeover --goal <id> --from <id-cũ>` | Supervisor mới chỉ gọi khi Owner chỉ định. Khóa theo goal, đối chiếu ID cũ rồi thay bằng `PASEO_AGENT_ID` của người gọi. Không đổi trạng thái. Từ chối goal đã kết thúc hoặc khi người khác đã nhận. Không tự archive agent | Must |
+| `mw takeover --goal <id> --from <id-cũ>` | Supervisor mới chỉ gọi khi Owner chỉ định. Khóa theo goal, đối chiếu ID cũ, lưu lần chuyển gần nhất ở `goals/<id>.takeover.json` rồi thay bằng `PASEO_AGENT_ID` của người gọi. Chỉ kế thừa REWORK khớp toàn bộ quyết định, phân công, người tạo và đúng Lead khi giao vòng kế. `by` là người giao vòng mới, `createdBy` giữ người tạo nếu khác. Không đổi trạng thái. Từ chối goal đã kết thúc hoặc khi người khác đã nhận. Không tự archive agent | Must |
 | `mw halt --goal <id>` | STOP (§9): đánh dấu trước rồi in hai bộ lệnh. Lặp lại cùng trạng thái không sửa goal; không đưa `cancelled` về `waiting_owner`. Cho agent chủ (MCP): `delete_heartbeat`, `pause_schedule`, `cancel_agent` theo ID trong bảng Lanes hoặc Parts. Cho bạn ở terminal, khi agent chủ không trả lời: `paseo stop <id>` từng agent con cháu, `paseo schedule pause <id>`, rồi `paseo archive <id chủ>`, vì chỉ agent chủ xoá được heartbeat và archive làm heartbeat kết thúc (X32). Đánh dấu goal `cancelled` hoặc `waiting_owner` | Should |
 | `mw new handback <brief> --auto [--proof A1=receipt:PATH]…` | Ghép biên nhận và danh sách thay đổi thành bản nháp; không ghi đè (§10.2) | Should |
 | `mw new review <handback> --question <text>` | Kiểm quyền, phiếu hiện hành và tạo yêu cầu có bản phát hành không ghi đè (§8.7) | Must |

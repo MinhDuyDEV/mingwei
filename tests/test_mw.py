@@ -1250,6 +1250,27 @@ class Lifecycle(Case):
         self.assertFalse(self.lane["brief"].with_name("brief-r2.md").exists())
         self.assertFalse((g.d / "accepts.jsonl").exists())
 
+    def test_takeover_continues_only_the_transferred_lead_and_rework(self):
+        self.bind_lane()
+        s, g = self.s, self.g
+        self.ok(s.mw("accept", self.lane["handback"], "--decision", "REWORK", "--caught-by", "review"))
+        s.env["PASEO_AGENT_ID"] = "sup-2"
+        self.ok(s.mw("takeover", "--goal", "G01", "--from", "sup-1", cwd=g.repo))
+        brief = self.lane["brief"]
+        brief.with_name("brief-r2.md").write_text(brief.read_text().replace("round: 1", "round: 2")
+                                                  .replace("handback-r1", "handback-r2"))
+        args = ["bind", "G01-a", "--agent", "lead-G01-a", "--round", "2"]
+        ledger = g.d / "accepts.jsonl"
+        original = ledger.read_text()
+        ledger.write_text(original.replace(self.lane["head"], self.lane["base"]))
+        self.ok(s.mw(*args, cwd=g.repo), 3)
+        ledger.write_text(original)
+        self.ok(s.mw(*args, cwd=g.repo))
+        self.ok(s.mw(*args, cwd=g.repo))
+        self.assertEqual(ledger.read_text(), original)
+        s.env["PASEO_AGENT_ID"] = "sup-1"
+        self.ok(s.mw(*args, cwd=g.repo), 3)
+
     def test_takeover_does_not_resume_a_paused_goal(self):
         g = self.g
         self.ok(self.s.mw("halt", "--goal", "G01", "--mark", "waiting_owner", cwd=g.repo))
@@ -1390,7 +1411,10 @@ class Lifecycle(Case):
         tip = self.s.git(g.gwt, "rev-parse", "HEAD")
         integrate(0)
         self.assertEqual(self.s.git(g.gwt, "rev-parse", "HEAD"), tip)
+        g.gate()
+        self.ok(self.s.mw("check-goal", g.path))
         self.s.commit(g.repo, {"other.txt": "owner's change"})
+        self.ok(self.s.mw("check-goal", g.path), 1)
         self.ok(self.s.mw("integrate", "G01", cwd=g.repo), 3)
         self.ok(self.s.mw("integrate", "G01", "--sync-base", cwd=g.gwt))
         self.ok(self.s.mw("integrate", "G01", cwd=g.repo), 3)
@@ -1398,6 +1422,18 @@ class Lifecycle(Case):
         self.ok(self.s.mw("integrate", "G01", cwd=g.repo))
         self.assertEqual(self.s.git(g.repo, "rev-parse", "main"), self.s.git(g.gwt, "rev-parse", "HEAD"))
         self.assertEqual((g.repo / "other.txt").read_text(), "owner's change")
+
+    def test_blocked_lane_stops_delivery_even_when_merged_and_verified(self):
+        self.bind_lane()
+        g, s = self.g, self.s
+        self.ok(s.mw(*self.accept))
+        self.ok(s.mw("integrate", "G01-a", cwd=g.gwt))
+        g.gate()
+        self.ok(s.mw("check-goal", g.path))
+        g.path.write_text(g.path.read_text().replace("| merged |", "| blocked |"))
+        self.ok(s.mw("check-goal", g.path), 1)
+        self.ok(s.mw("integrate", "G01", cwd=g.repo), 3)
+        self.assertEqual(s.git(g.repo, "rev-parse", "main"), self.lane["base"])
 
     def test_integrate_refuses_conflicts_and_an_unaccepted_new_tip(self):
         self.bind_lane()

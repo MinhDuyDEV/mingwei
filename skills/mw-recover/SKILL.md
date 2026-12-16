@@ -43,10 +43,10 @@ Only on explicit Owner instruction. Read `mw status --goal <id>`.
 1. `mw takeover --goal <id> --from <old-id>`. On failure stop; never retry with a different id or edit
    `supervisor:` directly. Record success in `decisions.md`.
 2. Before archiving the old Supervisor to end its heartbeat, confirm by workspace ID that continuing lanes are elsewhere. Otherwise stop and report.
-3. Require `mw check-active --goal <id>` before resuming. Set up ticks per skill `mw-goal`.
-4. Send each lane agent one message with behavior `queue`: "Your assigner is now `<your id>`. When you finish,
-   repeat your status line as the first line of your final message." The final message of work in progress reaches
-   nobody otherwise.
+3. Require `mw check-active --goal <id>` and check `mw status --goal <id>` for previous sends. If delivery is
+   uncertain, stop and report. Set up ticks per `mw-goal`.
+4. Queue one message per continuing Lead: "Your assigner is now `<your id>`. Start your final message with your
+   status line." After REWORK, bind the same Lead for the next round first.
 5. A lane agent that was deleted cannot come back: the lane needs a new Lead, which hands back `blocked` on the
    unfinished tree; the Owner decides whether to keep or drop that work.
 

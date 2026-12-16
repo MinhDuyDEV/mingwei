@@ -11,13 +11,14 @@ Python 3.9+. Exit codes: 0 PASS, 1 FAIL, 2 misuse, 3 BLOCKED.
   mw recheck RECEIPT [--head COMMIT] [--rerun] [--with-head COMMIT]...
   mw delta BASE[..HEAD] [--protected]
   mw check-brief FILE
-  mw check-handback FILE [--brief FILE] [--submit]
+  mw check-handback FILE [--brief FILE | --submit]
   mw check-goal GOAL
   mw accept HANDBACK --decision ACCEPT|REWORK|BLOCKED --caught-by C [--once] [--preventable-by P] [--label L]...
-                     [--takeover A1=receipt:PATH]...
+                     [--receipt PATH] [--takeover A1=receipt:PATH]...
   mw wt-check WORKTREE --target BRANCH
   mw status [--goal ID | --control | --stop-targets]
-  mw new goal | mw new brief ID --base REF [--worktree DIR] | mw new handback BRIEF
+  mw new goal | mw new brief ID --base REF [--worktree DIR]
+  mw new handback BRIEF [--auto [--proof A1=receipt:PATH]...]
   mw new review HANDBACK --question TEXT
   mw read-review REQUEST
   mw profile PROFILE_ID
@@ -1469,7 +1470,13 @@ def goal_state(goal_path, *, delivery=False):
         state["problems"].append(f"no base branch {base_branch!r} in {checkout}")
         return state
     state["tip"] = tip
-    goal_base = git(checkout, "merge-base", tip, base_ref).strip()
+    base_tip = sha(checkout, base_ref)
+    goal_base = git_try(checkout, "merge-base", tip, base_tip) if base_tip else None
+    if not goal_base:
+        state["problems"].append(f"cannot establish the common base of {branch} and {base_branch}")
+        return state
+    if goal_base != base_tip:
+        state["problems"].append(f"{base_branch} advanced; run mw integrate {gid} --sync-base and verify again")
     try:
         ds = criteria(sections.get("done when", []), "D")
     except CriterionError as e:
@@ -1516,6 +1523,8 @@ def goal_state(goal_path, *, delivery=False):
         else:
             bsections = read_form(brief)[1] if brief and brief.is_file() else {}
         status, merged = lane_progress(row, last, checkout, tip)
+        if status == "blocked":
+            state["problems"].append(f"{lid} is blocked; resolve the stop before delivery")
         try:
             asks = criteria(bsections.get("done when", []), "A") if status != "cancelled" else {}
         except CriterionError as e:
@@ -1716,7 +1725,19 @@ def cmd_bind(a):
         actor = os.environ.get("PASEO_AGENT_ID")
         records = read_jsonl(home() / "guard" / "agents.jsonl")
         worker = next((r for r in reversed(records) if r.get("agentId") == a.agent), {})
-        if (not actor or worker.get("by") != actor or worker.get("provider") != role
+        prior = task_binding(d, task)
+        continuing = not scope and prior and prior["agent"] == a.agent and row.get("owner") == a.agent
+        creator = prior.get("createdBy", prior["by"]) if continuing else actor
+        transfer = None
+        if continuing and prior["by"] != actor:
+            try:
+                transfer = json.loads(path.with_suffix(".takeover.json").read_text())
+                if (transfer["to"] != actor or transfer["lanes"][task]["binding"] != prior
+                        or str(prior["round"]) != row.get("round") or rnd != prior["round"] + 1):
+                    die("assignment does not match the takeover", BLOCKED)
+            except (OSError, ValueError, TypeError, KeyError) as e:
+                die(f"cannot confirm this Lead's takeover: {e}", BLOCKED)
+        if (not actor or not creator or worker.get("by") != creator or worker.get("provider") != role
                 or worker.get("goal") != path.stem or worker.get("lane") != task):
             die(f"need the full ID of your {role} for {task}", BLOCKED)
         folder = d / "lanes" / task
@@ -1728,8 +1749,9 @@ def cmd_bind(a):
         version = check_brief(brief)
         if (front.get("id") != task or front.get("round") != str(rnd) or front.get("branch") != branch or not version):
             die("need a valid matching brief", BLOCKED)
-        prior = task_binding(d, task)
         binding = {"agent": a.agent, "round": rnd, "by": actor, "requirements": version}
+        if creator != actor:
+            binding["createdBy"] = creator
         if scope:
             binding["parentRound"] = parent["round"]
             if prior and (prior["by"] != actor or prior.get("parentRound") != parent["round"]):
@@ -1742,8 +1764,10 @@ def cmd_bind(a):
                     die("another agent owns this lane", BLOCKED)
             else:
                 last = next((r for r in reversed(accepts_of(d)) if r.get("id") == task), {})
+                inherited = (transfer and last.get("by") == transfer.get("from") and last.get("head")
+                             and transfer["lanes"][task].get("rework") == last)
                 if (not prior or prior["round"] != rnd - 1 or last.get("round") != rnd - 1
-                        or last.get("decision") != "REWORK" or last.get("by") != actor
+                        or last.get("decision") != "REWORK" or (last.get("by") != actor and not inherited)
                         or (not scope and (prior["agent"] != row.get("owner") or row.get("round") != str(rnd - 1)))
                         or (prior["agent"] != a.agent and worker.get("round") != str(rnd))):
                     die("need the previous assignment, REWORK and a continuing or newly created worker", BLOCKED)
@@ -1787,9 +1811,22 @@ def cmd_takeover(a):
     if os.environ.get("MW_ROLE") != "supervisor" or not agent:
         die("a Supervisor with PASEO_AGENT_ID is required", BLOCKED)
     _, d, _ = here_repo()
-    with locked_goal(d, a.goal) as (path, front, _):
+    with locked_goal(d, a.goal) as (path, front, sections):
         if front.get("status") not in GOAL_OPEN or front.get("supervisor") != a.previous or agent == a.previous:
             die(f"{a.goal} not transferred: re-read status and supervisor", BLOCKED)
+        # Snapshot before changing authority. A snapshot alone never authorizes a new Supervisor.
+        decisions = decisions_by_round(d)
+        lanes = {}
+        for row in table(sections.get("lanes", [])):
+            task = row.get("lane", "")
+            if not LANE_ID.fullmatch(task) or row.get("status") in ("blocked", "cancelled"):
+                continue
+            binding = task_binding(d, task)
+            if binding and binding["agent"] == row.get("owner") and str(binding["round"]) == row.get("round"):
+                last = decisions.get((task, row["round"]), {})
+                lanes[task] = {"binding": binding, "rework": last if last.get("decision") == "REWORK" else None}
+        transfer = {"from": a.previous, "to": agent, "at": now_iso(), "lanes": lanes}
+        write_atomic(path.with_suffix(".takeover.json"), json.dumps(transfer, indent=2) + "\n")
         set_front(path, "supervisor", agent)
         print(f"transferred {a.goal} from {a.previous} to {agent}; status {front['status']} unchanged")
     return PASS
@@ -2226,29 +2263,41 @@ def status_goal(gid):
     out = [f"{st['id']} {front.get('status', '?')} supervisor {front.get('supervisor', '-')} branch "
            f"{front.get('branch')} @ {(st['tip'] or '-')[:12]}  {verdict}"]
     out += [f"  problem: {p}" for p in st["problems"]]
-    # Last follow-up between these agents, not a claim about the current round or a live queue.
+    # Keep the previous sender visible across takeover, including an input arriving after the transfer.
+    senders = {front.get("supervisor"): "last"}
+    snapshot = path.with_suffix(".takeover.json")
+    if snapshot.exists():
+        try:
+            transfer = json.loads(snapshot.read_text())
+            if transfer["to"] == front.get("supervisor"):
+                senders[transfer["from"]] = "previous"
+        except (OSError, ValueError, KeyError, TypeError):
+            out.append("  previous delivery unknown: cannot read takeover record")
     sent, received = {}, set()
     try:
         events = read_jsonl(home() / "guard" / "delivery.jsonl")
     except (OSError, UnicodeError):
         events = []  # Optional diagnostics must not hide the goal or its decisions.
     for event in events:
-        if not isinstance(event, dict) or event.get("by") != front.get("supervisor"):
+        if not isinstance(event, dict):
             continue
-        target, mid = event.get("to"), event.get("messageId")
-        if not isinstance(target, str) or not isinstance(mid, str):
+        sender, target, mid = event.get("by"), event.get("to"), event.get("messageId")
+        if not all(isinstance(v, str) and v for v in (sender, target, mid)) or sender not in senders:
             continue
         if event.get("state") == "queued":
-            sent[target] = mid
+            sent[sender, target] = mid
         elif event.get("state") == "received":
-            received.add((target, mid))
+            received.add((sender, target, mid))
     for lane in st["lanes"]:
         hb = d / "lanes" / lane["id"] / f"handback-r{lane['round']}.md"
         hb_status = lane.get("handback_status") or (read_form(hb)[0].get("status", "?") if hb.is_file() else "-")
         dec = lane["decision"] or "-"
-        mid = sent.get(lane["owner"])
-        delivery = "received" if (lane["owner"], mid) in received else "queued"
-        last = f" · last send {delivery} {mid}" if mid else ""
+        last = ""
+        for sender, label in senders.items():
+            mid = sent.get((sender, lane["owner"]))
+            if mid:
+                delivery = "received" if (sender, lane["owner"], mid) in received else "queued"
+                last += f" · {label} send {delivery} {mid}"
         out.append(f"  {lane['id']} r{lane['round'] or '?'} {lane['status']:<11} owner {lane['owner'] or '-'} "
                    f"handback {hb_status} decision {dec}{last}")
     met = [k for k, v in st["ds"].items() if not v["missing"]]

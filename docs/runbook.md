@@ -47,7 +47,8 @@ Với Supervisor:
 - Hỏi Supervisor hay Director, hoặc chạy `mw status --goal G07` (`--goal M03` cho goal M): tối đa 30 dòng gồm lane
   hoặc phần, round, trạng thái, receipt mới nhất, D# đã đạt. `mw status --all`: mọi repo đã đưa vào và mọi goal M mở.
 - `last send queued <id>`: Paseo nhận xếp hàng tin gần nhất từ Supervisor hiện tại tới Lead này. `received`: Guard thấy
-  mã tin và hai ID khớp tại đầu vào Pi. Đây là lịch sử của cặp agent, không xác nhận vòng hiện tại hoặc đã chạy xong.
+  mã tin và hai ID khớp tại đầu vào Pi. `previous send` là tin gần nhất của Supervisor ngay trước khi chuyển quyền.
+  Đây là lịch sử của cặp agent, không xác nhận vòng hiện tại hoặc đã chạy xong.
   Không có dòng này cũng không chứng minh mất tin. Khi nghi ngờ, đối chiếu ID trong lịch sử Lead, không tự gửi lại.
 - File là nguồn sự thật: goal, brief, handback, receipt nằm dưới `~/.mingwei/repos/<repo_id>/`; goal M và brief của
   phần nằm dưới `~/.mingwei/director/`. Danh sách agent trong app chỉ là phản chiếu.
@@ -108,8 +109,12 @@ Paseo tự cập nhật và tự khởi động lại daemon. Lượt đang ch�
   phiên cũ. Muốn dừng hẳn thì nói STOP trước khi đóng.
 - Supervisor mới đầu phiên in danh sách goal chưa xong và chờ bạn chỉ định. Nói "nhận goal G07". Nó chạy
   `mw takeover --goal G07 --from <id-cũ>`. Nếu ID đã đổi, dừng và hỏi lại; không tự thử ID mới. Thành công thì
-  archive Supervisor cũ (Lead ở worktree riêng không bị ảnh hưởng). Chỉ tạo lại nhịp và nhắn Lead khi `mw check-active`
-  cho phép. Chuyển quyền không mở lại `waiting_owner`.
+  chỉ archive Supervisor cũ khi đã đối chiếu ID workspace của từng Lead và biết họ nằm ngoài workspace bị đóng.
+  Chạy `mw check-active` và `mw status --goal G07`; nếu `previous send` còn `queued`, đối chiếu lịch sử nhận,
+  không tự gửi lại hay mở người ghi thứ hai. Chuyển quyền không mở lại `waiting_owner`.
+- Sau `REWORK`, Supervisor mới có thể giao vòng kế cho chính Lead đang giữ lane bằng `mw bind` như thường lệ.
+  Lệnh đối chiếu `goals/G07.takeover.json`, phân công và toàn bộ quyết định trả sửa. Không khớp thì dừng, giữ
+  nguyên hồ sơ. Không kế thừa quyền gộp theo ACCEPT của người khác.
 - Không tự nhắn Lead hay tự archive Supervisor cũ: hai chỗ đó Supervisor mới làm, và làm đúng thứ tự.
 - Lead cũ bị xoá hẳn (delete, không phải archive hay đóng): goal cần một Lead mới. Lead mới sẽ báo `BLOCKED` vì
   worktree còn phần dở. Bạn chọn: bảo Lead mới giữ phần dở và làm tiếp, hoặc bỏ phần dở và làm lại từ brief.
@@ -200,6 +205,8 @@ thử lại. Supervisor và Lead chỉ điều phối con qua công cụ MCP cô
   `mw accept` một `--takeover A1=receipt:/đường/dẫn.json` cho mỗi A# chưa kiểm. Chỉ dùng `--takeover A2=read:file:42`
   nếu brief yêu cầu `read`. Có tiêu chí `not_met` thì trả sửa. Không dùng `mw takeover --goal` để xử lý ca này:
   lệnh đó đổi Supervisor. Không mở lại quyền của vòng cũ.
+- Lane `blocked` chặn giao cả goal, kể cả khi đã gộp và kiểm xanh. Giải quyết lý do dừng trước khi xét lại;
+  không đổi trạng thái chỉ để giao. Phiếu Peer `blocked` có bằng chứng tiếp quản là trường hợp khác.
 - Xung đột khi kiểm trước: giữ việc cho Lead giải ở vòng mới. Nếu Git báo lỗi sau khi bắt đầu gộp, kiểm `git status`
   và SHA cũ trước khi xử lý; không tự reset. Khi base đã đi trước, Supervisor chạy `mw integrate G01 --sync-base`
   trong worktree goal, chạy lại kiểm tra rồi mới `mw integrate G01` từ checkout chính sạch ở base. Không push.

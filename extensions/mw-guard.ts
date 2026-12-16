@@ -359,7 +359,7 @@ function modelReason(tool: string, input: any, ctx: Ctx, rules: Rules): string |
 
 // ------------------------------------------------------------------ repository lifecycle (§9)
 
-type Binding = { agent: string; round: number; by: string; parentRound?: number };
+type Binding = { agent: string; round: number; by: string; createdBy?: string; parentRound?: number };
 type Lane = { lane: string; owner: string; round: string; status: string; binding?: Binding | null };
 type Goal = { id: string; supervisor: string; active: boolean; status: string; lanes: Lane[];
   heartbeat: string | null; schedules: string[] };
@@ -387,7 +387,7 @@ function assignment(id: string, { goals, rounds, scopes }: Control, ctx: Ctx) {
   const stale = (known?.goal && known.goal !== goal.id) || (known?.lane && known.lane.replace(/\d+$/, "") !== lane.lane)
     || (lane.lane in rounds && rounds[lane.lane] !== lane.round)
     || (lane.binding && (lane.binding.agent !== lead || String(lane.binding.round) !== lane.round))
-    || (known?.provider === "mw-lead" && known.round && (!lane.binding || lane.binding.by !== known.by))
+    || (known?.provider === "mw-lead" && known.round && (!lane.binding || (lane.binding.createdBy ?? lane.binding.by) !== known.by))
     || (peer && (!scope || !lane.binding || scope.agent !== id || scope.by !== lead
       || scope.parentRound !== lane.binding.round || String(scope.round) !== rounds[known.lane!]))
     || (helper && known.lane && known.round && known.lane in rounds && known.round !== rounds[known.lane]);
